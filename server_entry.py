@@ -510,4 +510,8 @@ _install_operaciones_ac(web_app)
 from buen_fin_module import install as _install_buen_fin
 _install_buen_fin(web_app)
 
+# Módulo comercial: inactivo salvo configuración explícita de laboratorio.
+from reportes_comerciales_web import install as _install_reportes_comerciales
+_install_reportes_comerciales(web_app)
+
 app = web_app.app
