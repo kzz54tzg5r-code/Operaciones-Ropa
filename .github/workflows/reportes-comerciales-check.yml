@@ -16,11 +16,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install openpyxl==3.1.5 xlrd==2.0.2 fastapi==0.116.1 httpx==0.28.1 python-multipart==0.0.20
+      - run: python -m pip install openpyxl==3.1.5 xlrd==2.0.2 pillow==11.3.0 reportlab==4.4.3 fastapi==0.116.1 httpx==0.28.1 python-multipart==0.0.20
       - run: python -m compileall -q reportes_comerciales_*.py
       - name: Pruebas de motores
         run: |
-          for f in reportes_comerciales_rln.py reportes_comerciales_posicionamiento.py reportes_comerciales_lenceria.py reportes_comerciales_calcetas.py reportes_comerciales_ropa_mensual.py reportes_comerciales_lenceria_mensual.py reportes_comerciales_disney.py reportes_comerciales_basicos.py reportes_comerciales_proyecciones.py reportes_comerciales_paquete.py reportes_comerciales_historico.py reportes_comerciales_cargas.py reportes_comerciales_permisos_test.py reportes_comerciales_lote_test.py reportes_comerciales_vistas_excel.py reportes_comerciales_lote_demo.py reportes_comerciales_privado.py; do
+          for f in reportes_comerciales_rln.py reportes_comerciales_posicionamiento.py reportes_comerciales_lenceria.py reportes_comerciales_calcetas.py reportes_comerciales_ropa_mensual.py reportes_comerciales_lenceria_mensual.py reportes_comerciales_disney.py reportes_comerciales_basicos.py reportes_comerciales_proyecciones.py reportes_comerciales_paquete.py reportes_comerciales_historico.py reportes_comerciales_cargas.py reportes_comerciales_permisos_test.py reportes_comerciales_lote_test.py reportes_comerciales_vistas_excel.py reportes_comerciales_lote_demo.py reportes_comerciales_privado.py reportes_comerciales_posicionamiento_salida.py; do
             echo "$f"
             python "$f" $(if [ "$f" = reportes_comerciales_posicionamiento.py ]; then echo --selftest; fi) || exit 1
           done
