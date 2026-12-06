@@ -194,44 +194,47 @@ def render_table(t):
 
 CSS="""*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;background:#e9edf3;color:#111}header{background:#19365c;color:white;padding:12px 20px;display:flex;justify-content:space-between;align-items:center}header strong{font-size:20px}header small{display:block}main{max-width:1700px;margin:auto;padding:12px}nav,.views{display:flex;gap:5px;overflow:auto;padding:7px 0;white-space:nowrap}a,button,select,input{font:inherit}nav a,.views a,.btn,button{display:inline-block;text-decoration:none;border:1px solid #bcc7d5;background:white;padding:8px 11px;color:#19365c;border-radius:4px;white-space:nowrap}nav a.active,.views a.active,button{background:#002060;color:white}form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;background:white;padding:10px;border:1px solid #c4cbd7}label{display:grid;gap:4px;font-size:11px;font-weight:bold}select,input{padding:7px;border:1px solid #aeb9c8;background:white;max-width:100%}.notice{color:#705212;background:#fff5d4;border:1px solid #d7bd72;padding:8px;margin:8px 0;font-size:12px}.sheet{margin:12px 0 18px;background:#fff;border:1px solid #bdc5d1}.sheet h2{margin:0;background:#002060;color:white;font-size:15px;text-align:center;padding:8px 5px}.sheet.light h2{background:#fff;color:black;font-weight:700}.sheet.black h2{background:#222;color:white}.sheet.slate h2{background:#44546a;color:white}.scroll{overflow:auto;max-height:70vh}table{border-collapse:collapse;width:max-content;min-width:100%;font-size:12px;background:white}th,td{border:1px solid #555;padding:5px 7px;white-space:nowrap}th{background:#002060;color:white;text-align:center;white-space:normal;min-width:70px;font-weight:bold}thead{position:sticky;top:0;z-index:2}.light th{background:#b4c6e7;color:black}.black th{background:#222;color:white}.slate th{background:#44546a;color:white}th.yellow{background:#ffff00;color:black}.band th{border-bottom:1px solid #333;padding:6px}.num{text-align:right;font-variant-numeric:tabular-nums}.label{text-align:left}.neg{color:#c00000}.total td{background:#fff2cc;font-weight:bold;border-top:2px solid #333}.black .total td{background:#e5e5e5}.slate .total td{background:#d6dce5}.actions{display:flex;gap:7px;margin:10px 0;flex-wrap:wrap}h1{margin:9px 0;font-size:20px}.meta{color:#566476;font-size:12px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px}.tiles a{background:white;border:1px solid #ccd3df;padding:15px;text-decoration:none;color:#002060;font-weight:bold}.foot{font-size:12px;color:#566476;padding:12px}@media(max-width:600px){main{padding:7px}header{padding:10px}header strong{font-size:17px}table{font-size:10px}th,td{padding:4px 5px}th{min-width:57px}.sheet h2{font-size:12px}form label{flex:1 1 40%}h1{font-size:18px}}"""
 def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view="",family="TODAS"):
+    from reportes_comerciales_controles_demo import selector,SCRIPT
     params=dict(inicio=start,fin=end,tienda=shop)
     def url(id,**extra):return "/vista/"+id+"?"+urlencode({**params,**extra})
     def opt(items,current):return "".join(f'<option value="{escape(x,quote=True)}" {"selected" if x==current else ""}>{escape(x)}</option>' for x in items)
-    nav='<a href="/">Inicio</a><a href="/administracion">Administración</a>'+''.join(f'<a class="{"active" if k==rid else ""}" href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())
+    home="/?"+urlencode({**params,"familia":family})
+    nav=f'<a href="{escape(home,quote=True)}">Inicio</a><a href="/administracion">Administración</a>'+''.join(f'<a class="{"active" if k==rid else ""}" href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())
     head='<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Reportes Comerciales</title><style>'+CSS+'</style><header><div><strong>PRICE SHOES</strong><small>Operaciones Ropa · Reportes Comerciales</small></div><small>LABORATORIO</small></header><main><div class=notice><b>Demostración de estructura Excel:</b> cifras sintéticas, no oficiales. Sin datos privados ni acceso a producción.</div><nav>'+nav+'</nav>'
     if not rid:
         from reportes_comerciales_ejecutivo_demo import html
-        return HTMLResponse(head+html(start,end,shop,family)+'</main></html>',headers={"Cache-Control":"no-store"})
+        return HTMLResponse(head+html(start,end,shop,family)+SCRIPT+'</main></html>',headers={"Cache-Control":"no-store"})
 
     tables,view,period=build(rid,start,end,shop,view)
     tabs='<div class=views>'+''.join(f'<a class="{"active" if x==view else ""}" href="{escape(url(rid,vista=x),quote=True)}">{escape(x)}</a>' for x in VIEWS.get(rid,["REPORTE"]))+'</div>'
     qs=escape(urlencode({**params,"vista":view}),quote=True)
-    form=f'<form action="/vista/{rid}"><input type=hidden name=vista value="{escape(view,quote=True)}"><label>Desde<input type=date name=inicio value="{escape(start)}" required></label><label>Hasta<input type=date name=fin value="{escape(end)}" required></label><label>Tienda<select name=tienda>{opt(["TODAS"]+STORES,shop)}</select></label><button>Consultar</button></form>'
+    controls=selector(start,end,cutoff=rid in ("disney","basicos","proyecciones"))
+    form=f'<form action="/vista/{rid}"><input type=hidden name=vista value="{escape(view,quote=True)}">{controls}<label>Desde<input type=date name=inicio value="{escape(start)}" required></label><label>Hasta<input type=date name=fin value="{escape(end)}" required></label><label>Tienda<select name=tienda>{opt(["TODAS"]+STORES,shop)}</select></label><button>Consultar</button></form>'
     actions=f'<div class=actions><a class=btn href="/vista/{rid}/archivo?{qs}&formato=xlsx">Descargar Excel de muestra</a><a class=btn href="/vista/{rid}/archivo?{qs}&formato=pdf">Descargar PDF de muestra</a></div>'
     if rid=="posicionamiento":
         from reportes_comerciales_posicionamiento_salida import html,periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar imagen de porcentajes (PNG)</a></div>')
-        return HTMLResponse(head+f'<h1>Posicionamiento</h1>'+tabs+form+actions+f'<div class=meta>{escape(periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables,start,end,shop,fmt)+'</main></html>')
+        return HTMLResponse(head+f'<h1>Posicionamiento</h1>'+tabs+form+actions+f'<div class=meta>{escape(periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables,start,end,shop,fmt)+SCRIPT+'</main></html>')
     if rid in ("lenceria_semanal","calcetas"):
         from reportes_comerciales_semanal_salida import html
         from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar imagen de porcentajes (PNG)</a></div>')
-        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables[0],start,end)+''.join(render_table(t) for t in tables)+'</main></html>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables[0],start,end)+''.join(render_table(t) for t in tables)+SCRIPT+'</main></html>')
     if rid in ("ropa_mensual","lenceria_mensual"):
         from reportes_comerciales_mensual_demo import dataset,html
         from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
-        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(dataset(rid,start,end,shop),start,end)+''.join(render_table(t) for t in tables)+'</main></html>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(dataset(rid,start,end,shop),start,end)+''.join(render_table(t) for t in tables)+SCRIPT+'</main></html>')
     if rid in ("disney","basicos"):
         from reportes_comerciales_especiales_demo import html,label
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
-        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(label(rid,end))} · {escape(shop)} · Datos ficticios</div>'+html(rid,end,shop,view)+''.join(render_table(t) for t in tables)+'</main></html>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(label(rid,end))} · {escape(shop)} · Datos ficticios</div>'+html(rid,end,shop,view)+''.join(render_table(t) for t in tables)+SCRIPT+'</main></html>')
     if rid in ("levis","proyecciones"):
         from reportes_comerciales_finales_demo import summary,html,label
         tag=label(rid,start,end)
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
-        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(tag)} · {escape(shop)} · Datos ficticios</div>'+html(summary(rid,tables,start,end,shop),tag)+''.join(render_table(t) for t in tables)+'</main></html>')
-    return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{period} · {escape(shop)} · Datos ficticios</div>'+''.join(render_table(t) for t in tables)+'<div class=foot>Adaptación web de los bloques originales; fórmulas, gráficas e información privada no incluidas.</div></main></html>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(tag)} · {escape(shop)} · Datos ficticios</div>'+html(summary(rid,tables,start,end,shop),tag)+''.join(render_table(t) for t in tables)+SCRIPT+'</main></html>')
+    return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{period} · {escape(shop)} · Datos ficticios</div>'+''.join(render_table(t) for t in tables)+'<div class=foot>Adaptación web de los bloques originales; fórmulas, gráficas e información privada no incluidas.</div>'+SCRIPT+'</main></html>')
 
 def download(rid,start,end,shop,view,formato):
     tables,view,period=build(rid,start,end,shop,view)
@@ -408,4 +411,8 @@ def selftest():
                 assert all(r[8] is None for t in ts for r,k in t["rows"] if r[0]>22)
     from reportes_comerciales_ejecutivo_demo import selftest as test_ejecutivo
     test_ejecutivo()
+    from reportes_comerciales_controles_demo import selftest as test_controles
+    test_controles()
+    assert b"data-period-mode" in page("posicionamiento").body
+    assert b"data-period-mode" in page().body
 if __name__=="__main__":selftest()
