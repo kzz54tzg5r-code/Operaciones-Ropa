@@ -39,4 +39,16 @@ def selftest():
             assert 'id="carga"' not in client.get("/reportes-comerciales",headers={"X-Test-Role":"director"}).text
             assert 'id="carga"' in client.get("/reportes-comerciales",headers={"X-Test-Role":"admin"}).text
             assert client.get("/api/reportes-comerciales/reporte/disney?inicio=2026-11-01&fin=2026-11-30",headers={"X-Test-Role":"director"}).status_code==409
+            # La consulta de cierres sólo se permite a roles de compañía.
+            base="/api/reportes-comerciales"
+            assert client.get(base+"/cierres").status_code==401
+            assert client.get(base+"/cierres",headers={"X-Test-Role":"tienda"}).status_code==403
+            assert client.get(base+"/cierres",headers={"X-Test-Role":"director"}).json()=={"cierres":[]}
+            for url in (base+"/configuracion",base+"/cierres?tipo=mes&anio=2026&numero=11&reportes=disney",base+"/cierres/1/reabrir?motivo=prueba"):
+                assert client.post(url,headers={"X-Test-Role":"director","Origin":"https://prueba.example"}).status_code==403
+                assert client.post(url,headers={"X-Test-Role":"admin","X-Test-Preview":"admin","Origin":"https://prueba.example"}).status_code==403
+                assert client.post(url,headers={"X-Test-Role":"admin","Origin":"https://otro.example"}).status_code==403
+            assert client.get(base+"/cierres/1/archivo",headers={"X-Test-Role":"director"}).status_code==404
+            assert client.post(base+"/cierres?tipo=mes&anio=2026&numero=11&reportes=disney",headers={"X-Test-Role":"admin","Origin":"https://prueba.example"}).status_code==409
 if __name__=="__main__":selftest()
+
