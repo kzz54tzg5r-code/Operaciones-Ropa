@@ -48,6 +48,8 @@ def incorporar(destino,extraccion,tipo,alcance,inicio,fin,*,sha,auditoria,actor=
             for t,cs in SCHEMAS.items():
                 db.execute("CREATE TABLE IF NOT EXISTS "+t+"("+",".join('"'+k+'" '+("REAL" if k in METRICS[t] else "TEXT") for k in cs)+")")
                 db.execute("CREATE INDEX IF NOT EXISTS comercial_ix_"+t+" ON "+t+"("+cs[0]+")")
+            from reportes_comerciales_privado import bloqueado
+            if bloqueado(db,inicio,fin):raise ValueError("Periodo cerrado; requiere reapertura autorizada")
             overlap=db.execute("SELECT id,inicio,fin,sha FROM comercial_cargas WHERE activa=1 AND tipo=? AND NOT(fin<? OR inicio>?)",(tipo,inicio,fin)).fetchall()
             if len(overlap)==1 and tuple(overlap[0][1:])==(inicio,fin,sha):
                 return {"estado":"SIN_CAMBIOS","id":overlap[0][0],"tipo":tipo}
