@@ -14,7 +14,7 @@ import tempfile
 import threading
 import zipfile
 
-from fastapi import Request, HTTPException
+from fastapi import Request, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -55,6 +55,9 @@ def install(web, *, enabled=None):
     dbpath=root/"comercial_independiente.sqlite"
     cfg=root/"config.xlsx"
     templates=root/"plantillas"
+    from reportes_comerciales_privado import guardar_config, guardar_cierre, reabrir, lista, archivo_cierre, periodo
+    from reportes_comerciales_paquete import generar_paquete
+    import hashlib
 
     def read_db():
         if not dbpath.is_file():raise HTTPException(409,"Sin cargas comerciales")
@@ -139,6 +142,69 @@ def install(web, *, enabled=None):
                 else:data=exportar_pdf(rid,templates,payload,renderizar);mime="application/pdf"
             except (NotImplementedError,ValueError,RuntimeError,FileNotFoundError):raise HTTPException(409,"Formato pendiente de validar")
             return Response(content=data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="{rid}_{inicio}_{fin}.{formato}"',"Cache-Control":"no-store"})
+        finally:LOCK.release()
+
+    @web.app.get("/api/reportes-comerciales/cierres")
+    def cierres(request:Request):
+        actor(web,request)
+        return JSONResponse({"cierres":lista(dbpath)},headers={"Cache-Control":"no-store"})
+
+    @web.app.get("/api/reportes-comerciales/cierres/{id}/archivo")
+    def descargar_cierre(id:int,request:Request):
+        actor(web,request)
+        try:data=archivo_cierre(dbpath,id)
+        except ValueError:raise HTTPException(404,"Cierre no encontrado")
+        return Response(data,media_type="application/zip",headers={"Content-Disposition":f'attachment; filename="cierre_revision_{id}.zip"',"Cache-Control":"no-store"})
+
+    @web.app.post("/api/reportes-comerciales/configuracion")
+    async def publicar_config(request:Request):
+        u=actor(web,request,True);origin_guard(request,origin)
+        try:n=int(request.headers.get("content-length","0"))
+        except ValueError:raise HTTPException(422,"Tamaño inválido")
+        if not 0<n<=16*1024*1024:raise HTTPException(413,"Máximo 15 MB de Excel")
+        if not LOCK.acquire(False):raise HTTPException(409,"Otra operación comercial en curso")
+        try:
+            if shutil.disk_usage(root).free<max(100*1024*1024,n*4):raise HTTPException(507,"Espacio insuficiente")
+            async with request.form(max_files=1,max_fields=1) as form:
+                f=form.get("archivo")
+                if not hasattr(f,"read") or not (f.filename or "").lower().endswith(".xlsx"):raise HTTPException(422,"Se requiere configuración XLSX")
+                data=await f.read(15*1024*1024+1)
+                try:result=await run_in_threadpool(guardar_config,root,data,str(u["username"]))
+                except (ValueError,KeyError,TypeError,StopIteration,zipfile.BadZipFile):raise HTTPException(422,"Configuración inválida; no se publicó")
+                return JSONResponse(result,headers={"Cache-Control":"no-store"})
+        finally:LOCK.release()
+
+    @web.app.post("/api/reportes-comerciales/cierres")
+    def cerrar(request:Request,tipo:str,anio:int,numero:int,reportes:list[str]=Query(...),corte:str|None=None):
+        u=actor(web,request,True);origin_guard(request,origin)
+        ids=list(dict.fromkeys(reportes))
+        if not ids or set(ids)-set(REPORTS):raise HTTPException(422,"Selección inválida")
+        if not LOCK.acquire(False):raise HTTPException(409,"Otra operación comercial en curso")
+        try:
+            try:
+                a,b=periodo(tipo,anio,numero)
+                if corte:date.fromisoformat(corte)
+            except (ValueError,OverflowError):raise HTTPException(422,"Periodo inválido")
+            if not cfg.is_file() or not dbpath.is_file():raise HTTPException(409,"Configuración o histórico pendiente")
+            if shutil.disk_usage(root).free<300*1024*1024:raise HTTPException(507,"Espacio insuficiente para instantánea")
+            payloads={rid:report_payload(rid,a,b,corte) for rid in ids}
+            pendientes=[rid for rid,p in payloads.items() if p.get("estado")!="PRUEBA_NO_OFICIAL"]
+            if pendientes:raise HTTPException(409,detail={"motivo":"Reportes pendientes; no se cerró","reportes":pendientes})
+            data,control=generar_paquete(templates,payloads,[a,b],formato="excel")
+            try:result=guardar_cierre(dbpath,tipo,anio,numero,str(u["username"]),hashlib.sha256(cfg.read_bytes()).hexdigest(),data,control)
+            except ValueError:raise HTTPException(409,"Cierre no realizado: periodo duplicado, cobertura o exportación pendiente")
+            return JSONResponse(result,headers={"Cache-Control":"no-store"})
+        finally:LOCK.release()
+
+    @web.app.post("/api/reportes-comerciales/cierres/{id}/reabrir")
+    def reapertura(id:int,request:Request,motivo:str):
+        u=actor(web,request,True);origin_guard(request,origin)
+        if not dbpath.is_file():raise HTTPException(409,"Sin histórico")
+        if not LOCK.acquire(False):raise HTTPException(409,"Otra operación comercial en curso")
+        try:
+            try:result=reabrir(dbpath,id,str(u["username"]),motivo)
+            except ValueError:raise HTTPException(422,"Cierre activo no encontrado o motivo inválido")
+            return JSONResponse(result,headers={"Cache-Control":"no-store"})
         finally:LOCK.release()
 
     @web.app.get("/reportes-comerciales",response_class=HTMLResponse)
