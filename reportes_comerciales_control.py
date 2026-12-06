@@ -104,6 +104,8 @@ with sqlite3.connect(Path(dbpath).resolve().as_uri()+"?mode=ro",uri=True) as db:
         from reportes_comerciales_exportacion import REPORTS,catalogo,exportar_excel
         from reportes_comerciales_orquestador import config,generar
         from reportes_comerciales_paquete import generar_paquete
+        from reportes_comerciales_pdf import disponible as pdf_disponible,renderizar
+        from reportes_comerciales_exportacion import exportar_pdf
         import hashlib
         root=os.environ.get("REPORTES_COMERCIALES_PLANTILLAS","")
         st.subheader("Generador central de reportes")
@@ -149,8 +151,13 @@ with sqlite3.connect(Path(dbpath).resolve().as_uri()+"?mode=ro",uri=True) as db:
                                         data,_=exportar_excel(rid,root,p)
                                         st.download_button("Excel original · prueba",data,rid+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key="xlsx_"+rid)
                                     except Exception as exc:st.warning("Exportación no disponible: "+str(exc))
+                                if REPORTS[rid].adapter and fmt!="excel" and pdf_disponible():
+                                    try:
+                                        pdf=exportar_pdf(rid,root,p,renderizar)
+                                        st.download_button("PDF original · prueba",pdf,rid+".pdf","application/pdf",key="pdf_"+rid)
+                                    except Exception as exc:st.warning("PDF no disponible: "+str(exc))
                     if ready:
-                        data,control=generar_paquete(root,ready,period,formato=fmt)
+                        data,control=generar_paquete(root,ready,period,formato=fmt,renderer=renderizar if pdf_disponible() else None)
                         st.download_button("ZIP · reportes generados y control",data,"Reportes_prueba.zip","application/zip")
                         st.dataframe(pd.DataFrame(control),hide_index=True,use_container_width=True)
-            st.caption("Laboratorio: sólo Excel de adaptadores disponibles. PDF, permisos y almacenamiento persistente requieren validación antes de publicar.")
+            st.caption("Laboratorio: exportación de adaptadores disponibles. PDF requiere conversor habilitado en entorno aislado. Permisos y persistencia pendientes.")
