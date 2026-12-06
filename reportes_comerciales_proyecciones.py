@@ -76,6 +76,8 @@ def selftest():
     r=calcular(db,2026,11,2,{"ROPA DAMA":1000},{"ROPA DAMA":{"historico_2025":{d:100 for d in range(1,31)}}},{"ROPA DAMA":{d:0 for d in range(3,31)}})
     a=r["filas"][0]
     assert a["venta"]==300 and a["proyeccion_base"]==5900
-    assert a["tendencia"]==4500 and a["menos_30"]==4050
+    from math import isclose
+    assert isclose(a["tendencia"],4500,abs_tol=0.005) and isclose(a["menos_30"],4050,abs_tol=0.005)
+    assert isclose(a["menos_60"],3600,abs_tol=0.005)
     assert r["filas"][1]["venta"] is None
 if __name__=="__main__":selftest()
