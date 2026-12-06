@@ -96,12 +96,13 @@ def build(rid,start,end,shop,view):
                     rows.append(row(vals))
                 tables.append(table("VENTA POR TIENDA · "+sec,h,rows,["t","t"]+["$","n","$","n","%","%"]*len(shops),bands=bands))
     elif rid=="disney":
-        months=MONTHS[:a.month]
+        from reportes_comerciales_especiales_demo import dataset
+        months,source=dataset(rid,end,shop,view)
         if view=="DISNEY RANK":
             h=[];bands=[];data=[];kinds=[]
             for idx,mon in enumerate(months):
                 bands.append((mon,4 if idx==0 else 5));h+=["RANK","TDA","VENTA EN $","VENTA PZ"] if idx==0 else ["RANK","VAR","TDA","VENTA EN $","VENTA PZ"];kinds+=["n","t","$","n"] if idx==0 else ["n","n","t","$","n"]
-                data.append(sorted([(t,v(mon,t,30)) for t in shops],key=lambda z:-z[1][1]))
+                data.append(sorted([(t,xs[idx]) for t,xs,*_ in source],key=lambda z:(-z[1][1],z[0])))
             rows=[]
             for i in range(len(shops)):
                 vals=[]
@@ -115,16 +116,13 @@ def build(rid,start,end,shop,view):
         else:
             h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*(len(months)+1);bands=[("",2)]+[(m,2) for m in months]+[("VENTA TOTAL",2)]
             data=[]
-            for t in shops:
-                xs=[v(m,t,30) for m in months];data.append((t,xs,sum(x[1] for x in xs),sum(x[0] for x in xs)))
+            for t,xs,sales,p,*_ in source:data.append((t,xs,sales,p))
             rows=[row([i,t]+[z for x in xs for z in (x[1],x[0])]+[sales,p]) for i,(t,xs,sales,p) in enumerate(sorted(data,key=lambda x:-x[2]),1)]
             rows.append(row([None,"TOTAL"]+[sum(r[0][i] for r in rows) for i in range(2,len(h))],"total"));tables.append(table("LICENCIAS ROPA · DISNEY AÑO COMPLETO",h,rows,["n","t"]+["$","n"]*(len(months)+1),"black",bands))
     elif rid=="basicos":
-        months=MONTHS[4:max(5,a.month)];h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*(len(months)+1)+["EX TOTAL","SUG 7","DDI"]
+        from reportes_comerciales_especiales_demo import dataset
+        months,data=dataset(rid,end,shop,view);h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*(len(months)+1)+["EX TOTAL","SUG 7","DDI"]
         bands=[("",2)]+[(m,2) for m in months]+[("VENTA TOTAL",2),("EXISTENCIA",3)]
-        data=[]
-        for t in shops:
-            xs=[v(view+m,t,30) for m in months];p,sales,po,old,m,e,z,u,uo=v(view,t);data.append((t,xs,sum(x[1] for x in xs),sum(x[0] for x in xs),e,z))
         rows=[row([i,t]+[n for x in xs for n in (x[1],x[0])]+[sales,p,e,z,div(e,z)]) for i,(t,xs,sales,p,e,z) in enumerate(sorted(data,key=lambda x:-x[2]),1)]
         totals=[sum(r[0][i] for r in rows) for i in range(2,len(h)-1)]
         rows.append(row([None,"TOTAL"]+totals+[div(totals[-2],totals[-1])],"total"))
@@ -221,6 +219,10 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view=""):
         from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
         return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(dataset(rid,start,end,shop),start,end)+''.join(render_table(t) for t in tables)+'</main></html>')
+    if rid in ("disney","basicos"):
+        from reportes_comerciales_especiales_demo import html,label
+        actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(label(rid,end))} · {escape(shop)} · Datos ficticios</div>'+html(rid,end,shop,view)+''.join(render_table(t) for t in tables)+'</main></html>')
     return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{period} · {escape(shop)} · Datos ficticios</div>'+''.join(render_table(t) for t in tables)+'<div class=foot>Adaptación web de los bloques originales; fórmulas, gráficas e información privada no incluidas.</div></main></html>')
 
 def download(rid,start,end,shop,view,formato):
@@ -241,8 +243,31 @@ def download(rid,start,end,shop,view,formato):
     if rid in ("ropa_mensual","lenceria_mensual") and formato=="png":
         from reportes_comerciales_mensual_demo import dataset,imagen
         return Response(imagen(dataset(rid,start,end,shop),start,end,shop,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_resumen_{rid}_{start}_al_{end}.png"',"Cache-Control":"no-store"})
+    if rid in ("disney","basicos") and formato=="png":
+        from reportes_comerciales_especiales_demo import imagen,bounds
+        inicio_acum,_=bounds(rid,end)
+        suffix=f"_{VIEWS[rid].index(view)+1:02d}"
+        return Response(imagen(rid,end,shop,view,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_resumen_{rid}{suffix}_{inicio_acum}_al_{end}.png"',"Cache-Control":"no-store"})
     if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
     wb=Workbook();wb.remove(wb.active)
+    if rid in ("disney","basicos"):
+        from reportes_comerciales_especiales_demo import summary_sheet,label,bounds
+        summary_sheet(wb,rid,end,shop,view,REPORTS[rid])
+        period=label(rid,end)
+        if formato=="pdf":
+            chunks=[]
+            for t in tables:
+                # Conservar todos los meses, agrupados en bloques legibles.
+                groups=[];offset=0
+                for name,n in t["bands"]:
+                    groups.append((name,list(range(offset,offset+n))));offset+=n
+                fixed=groups[:1] if not groups[0][0] else []
+                tail=groups[1:] if fixed else groups
+                for i in range(0,len(tail),3):
+                    selected=fixed+tail[i:i+3]
+                    cols=[j for _,js in selected for j in js]
+                    chunks.append(dict(t,title=t["title"]+" · "+str(i//3+1),headers=[t["headers"][j] for j in cols],fmt=[t["fmt"][j] for j in cols],rows=[([r[j] for j in cols],k) for r,k in t["rows"]],bands=[(name,len(js)) for name,js in selected],yellow=tuple(k for k,j in enumerate(cols) if j in t["yellow"])))
+            tables=chunks
     if rid in ("ropa_mensual","lenceria_mensual"):
         from reportes_comerciales_mensual_demo import dataset,summary_sheet
         summary_sheet(wb,dataset(rid,start,end,shop),start,end,shop,REPORTS[rid])
@@ -299,7 +324,12 @@ def download(rid,start,end,shop,view,formato):
     if formato=="pdf":
         try:data=renderizar(data,names);mime="application/pdf"
         except Exception:raise HTTPException(503,"Conversor PDF no disponible para esta vista")
-    return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="DEMO_{rid}_{start}_al_{end}.{formato}"'})
+    file_start=start
+    suffix=""
+    if rid in ("disney","basicos"):
+        from reportes_comerciales_especiales_demo import bounds
+        file_start,_=bounds(rid,end);suffix=f"_{VIEWS[rid].index(view)+1:02d}"
+    return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="DEMO_{rid}{suffix}_{file_start}_al_{end}.{formato}"'})
 
 def install(app):
     from reportes_comerciales_admin_demo import install as install_admin
@@ -337,4 +367,12 @@ def selftest():
         ts,_,_=build(rid,"2026-11-01","2026-11-30","TODAS","VENTA POR TIENDA")
         assert sum(r[7] for r,k in ts[0]["rows"] if k!="total")==d[1]
         book=load_workbook(BytesIO(download(rid,"2026-11-01","2026-11-30","TODAS","","xlsx").body));assert book.sheetnames[0]=="Resumen ejecutivo";book.close()
+    from reportes_comerciales_especiales_demo import selftest as test_especiales,summary
+    test_especiales()
+    for rid in ("disney","basicos"):
+        vv=VIEWS[rid][-1]
+        s=summary(rid,"2026-11-22","TODAS",vv)
+        ts,_,_=build(rid,"2026-11-01","2026-11-22","TODAS",vv)
+        assert ts[0]["rows"][-1][0][-2 if rid=="disney" else -5]==s["total"]
+        book=load_workbook(BytesIO(download(rid,"2026-11-01","2026-11-22","TODAS",vv,"xlsx").body));assert book.sheetnames[0]=="Resumen ejecutivo";book.close()
 if __name__=="__main__":selftest()
