@@ -26,6 +26,7 @@ def calcular(registros, tiendas, metas, participaciones):
         raise ValueError("Las participaciones originales deben sumar 100%")
     agg=defaultdict(lambda:[0,0])
     excluidos=set()
+    conocidos=set()
     for familia,grupo,subcat,tienda,piezas,pesos in registros:
         if key(familia)!="OTROS":
             continue
@@ -36,21 +37,23 @@ def calcular(registros, tiendas, metas, participaciones):
         visible,activo=tiendas.get(t,(t,False))
         if not activo:
             excluidos.add(t);continue
+        conocidos.add((subcat,visible))
         agg[subcat,visible][0]+=piezas or 0
         agg[subcat,visible][1]+=pesos or 0
     visibles={g for g,a in tiendas.values() if a}|set(participaciones)
     result=[]
     for subcat,meta in metas.items():
         total=sum(agg[subcat,t][1] for t in visibles)
-        for t in sorted(visibles,key=lambda t:(-agg[subcat,t][1],t)):
+        for t in sorted(visibles,key=lambda t:((subcat,t) not in conocidos,-agg[subcat,t][1],t)):
             p,v=agg[subcat,t]
+            known=(subcat,t) in conocidos
             cuota=participaciones.get(t)
             mt=meta*cuota if cuota is not None else None
             result.append(dict(subcategoria=subcat,tienda=t,
-                posicion=(1+sum(agg[subcat,other][1]>v for other in visibles)) if v!=0 else None,
+                posicion=(1+sum(agg[subcat,other][1]>v for other in visibles if (subcat,other) in conocidos)) if known else None,
                 meta_compania=meta,participacion_tienda=cuota,meta_tienda=mt,
-                venta_piezas=p,venta_pesos=v,cumplimiento=v/mt if mt else None,
-                participacion_venta=v/total if total else None,existencia=None,ddi=None))
+                venta_piezas=p if known else None,venta_pesos=v if known else None,cumplimiento=v/mt if mt and known else None,
+                participacion_venta=v/total if total and known else None,existencia=None,ddi=None))
     return {"periodo":"2026-11","estado":"CONCILIACION","filas":result,
             "tiendas_excluidas":sorted(excluidos),
             "advertencia":"DETALLE no es la descarga original diaria; inventario pendiente de corte y RLN."}
