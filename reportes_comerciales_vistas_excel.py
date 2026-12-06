@@ -208,6 +208,11 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view=""):
         from reportes_comerciales_posicionamiento_salida import html,periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar imagen de porcentajes (PNG)</a></div>')
         return HTMLResponse(head+f'<h1>Posicionamiento</h1>'+tabs+form+actions+f'<div class=meta>{escape(periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables,start,end,shop,fmt)+'</main></html>')
+    if rid in ("lenceria_semanal","calcetas"):
+        from reportes_comerciales_semanal_salida import html
+        from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
+        actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar imagen de porcentajes (PNG)</a></div>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables[0],start,end)+''.join(render_table(t) for t in tables)+'</main></html>')
     return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{period} · {escape(shop)} · Datos ficticios</div>'+''.join(render_table(t) for t in tables)+'<div class=foot>Adaptación web de los bloques originales; fórmulas, gráficas e información privada no incluidas.</div></main></html>')
 
 def download(rid,start,end,shop,view,formato):
@@ -219,6 +224,9 @@ def download(rid,start,end,shop,view,formato):
         elif formato=="png":data=imagen(tables,start,end,shop);mime="image/png"
         else:raise HTTPException(422,"Formato inválido")
         return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="{filename(start,end,formato,formato=="png")}"',"Cache-Control":"no-store"})
+    if rid in ("lenceria_semanal","calcetas") and formato=="png":
+        from reportes_comerciales_semanal_salida import imagen
+        return Response(imagen(tables[0],start,end,shop,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_alcance_{rid}_{start}_al_{end}.png"',"Cache-Control":"no-store"})
     if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
     wb=Workbook();wb.remove(wb.active)
     for idx,t in enumerate(tables,1):
@@ -251,7 +259,7 @@ def download(rid,start,end,shop,view,formato):
     if formato=="pdf":
         try:data=renderizar(data,names);mime="application/pdf"
         except Exception:raise HTTPException(503,"Conversor PDF no disponible para esta vista")
-    return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="DEMO_{rid}.{formato}"'})
+    return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="DEMO_{rid}_{start}_al_{end}.{formato}"'})
 
 def install(app):
     from reportes_comerciales_admin_demo import install as install_admin
@@ -273,4 +281,6 @@ def selftest():
                 if t["bands"]:assert sum(n for _,n in t["bands"])==len(t["headers"])
             assert page(rid,view=view).status_code==200
     assert download("lenceria_semanal","2026-11-01","2026-11-30","TODAS","","xlsx").body.startswith(b"PK")
+    from reportes_comerciales_semanal_salida import selftest as test_semanal
+    test_semanal()
 if __name__=="__main__":selftest()
