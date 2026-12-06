@@ -101,5 +101,30 @@ with sqlite3.connect(Path(dbpath).resolve().as_uri()+"?mode=ro",uri=True) as db:
             if not excluded.empty:st.write("Canales excluidos o pendientes:",sorted(excluded.tienda.unique()))
         else:st.info("Sin inventario.")
     with tabs[5]:
-        st.dataframe(pd.DataFrame({"Reporte":["Posicionamiento","Lencería semanal","Calcetas","Ropa mensual","Lencería mensual","Disney","Básicos otoño","Levi's","Proyecciones"],"Estado":["Conciliación disponible en Excel"]+["Pendiente integración"]*8}),hide_index=True,use_container_width=True)
-        st.info("Carga de archivos, conexión con metas y generación de plantillas originales aún no integradas a esta pantalla.")
+        from reportes_comerciales_exportacion import REPORTS,catalogo,motor,exportar_excel
+        root=os.environ.get("REPORTES_COMERCIALES_PLANTILLAS","")
+        st.subheader("Generador de reportes")
+        st.caption("Plantillas originales y datos de laboratorio. Los archivos privados deben montarse fuera del repositorio.")
+        if not root or not Path(root).is_dir():
+            st.info("Configurar REPORTES_COMERCIALES_PLANTILLAS.")
+        else:
+            st.dataframe(pd.DataFrame(catalogo(root)),hide_index=True,use_container_width=True)
+            report_id=st.selectbox("Reporte",list(REPORTS),format_func=lambda x:REPORTS[x].title)
+            if report_id=="lenceria_semanal":
+                dates=st.date_input("Corte de Lencería",value=(date.fromisoformat(bounds[0]),date.fromisoformat(bounds[1])),key="lenceria_corte") if bounds[0] else ()
+                if len(dates)==2:
+                    if st.button("Calcular prueba de Lencería",key="calcular_lenceria"):
+                        from reportes_comerciales_lenceria import leer_metas
+                        try:
+                            metas,reglas=leer_metas(Path(root)/REPORTS[report_id].template)
+                            payload=motor(report_id)(db,*map(str,dates),groups,metas,reglas)
+                            st.dataframe(pd.DataFrame(payload["filas"]),hide_index=True,use_container_width=True)
+                            st.write("Venta incluida:",payload["ventas_incluidas"])
+                            st.write("Venta pendiente:",payload["ventas_pendientes"])
+                            data,sheets=exportar_excel(report_id,root,payload)
+                            st.download_button("Excel · plantilla original de prueba",data,"Lenceria_prueba.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                        except Exception as exc:
+                            st.error("No se generó el archivo. Validar configuración, cobertura y plantilla: "+str(exc))
+                st.caption("PDF: conversor de plantillas pendiente de configuración y pruebas en Render.")
+            else:
+                st.info("El motor está registrado; falta conectar parámetros y validar el mapeo a la plantilla original.")
