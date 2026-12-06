@@ -105,7 +105,7 @@ def pdf(tables,start,end,shop,fmt):
     from reportlab.lib.utils import ImageReader
     # Una sola página vertical de longitud ajustada, sin separar subcategorías.
     widths=[160,110,34,84,77,60,50,87,55,50,55,43,49]
-    w=sum(widths)+32;rh=15;summary_h=274
+    w=sum(widths)+32;rh=15;summary_h=320
     h=summary_h+rh*(sum(len(t["rows"]) for t in tables)+2)+76
     buf=BytesIO();c=canvas.Canvas(buf,pagesize=(w,h),pageCompression=1)
     c.setTitle("Posicionamiento - "+periodo(start,end)+" - DEMOSTRACIÓN")
