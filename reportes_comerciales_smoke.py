@@ -35,6 +35,11 @@ def checks():
         result["zip_demo"] = "OK"
     except Exception:
         result["zip_demo"] = "ERROR"
+    try:
+        from reportes_comerciales_privado import selftest as test_privado
+        test_privado()
+        result["cierres_privados_sinteticos"]="OK"
+    except Exception:result["cierres_privados_sinteticos"]="ERROR"
     return result
 
 @asynccontextmanager
