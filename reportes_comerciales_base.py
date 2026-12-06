@@ -131,11 +131,11 @@ def posicionamiento(db, periodo, subcat):
         p,pesos,ex,sug,monto=v
         rows.append(dict(tienda=g,posicion=1+sum(other[1]>pesos for other in agg.values()),
             piezas=p, pesos=pesos, participacion=pesos/total if total else None,
-            existencia=ex, sug7=sug, ddi=ex/sug if sug>0 else None, monto=monto,
+            existencia=ex if (ex or sug) else None, sug7=sug if (ex or sug) else None, ddi=ex/sug if sug>0 else None, monto=monto if monto else None,
             meta=None,cumplimiento=None))
     return {"periodo":periodo,"subcategoria":normaliza(subcat),"filas":rows,
         "tiendas_excluidas":sorted(excluidas),
-        "nota":"Metas por tienda pendientes de validación; no se usan metas de compañía como tienda."}
+        "nota":"Prueba con DETALLE; inventario en cero se trata como no conciliado. Metas por tienda pendientes de validación; no se usan metas de compañía como tienda."}
 
 def main():
     p=argparse.ArgumentParser()
