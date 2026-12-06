@@ -101,35 +101,56 @@ with sqlite3.connect(Path(dbpath).resolve().as_uri()+"?mode=ro",uri=True) as db:
             if not excluded.empty:st.write("Canales excluidos o pendientes:",sorted(excluded.tienda.unique()))
         else:st.info("Sin inventario.")
     with tabs[5]:
-        from reportes_comerciales_exportacion import REPORTS,catalogo,motor,exportar_excel
+        from reportes_comerciales_exportacion import REPORTS,catalogo,exportar_excel
+        from reportes_comerciales_orquestador import config,generar
+        from reportes_comerciales_paquete import generar_paquete
+        import hashlib
         root=os.environ.get("REPORTES_COMERCIALES_PLANTILLAS","")
-        st.subheader("Generador de reportes")
-        st.caption("Plantillas originales y datos de laboratorio. Los archivos privados deben montarse fuera del repositorio.")
+        st.subheader("Generador central de reportes")
         if not root or not Path(root).is_dir():
             st.info("Configurar REPORTES_COMERCIALES_PLANTILLAS.")
+        elif not bounds[0]:
+            st.info("No hay extracción de ventas.")
         else:
             st.dataframe(pd.DataFrame(catalogo(root)),hide_index=True,use_container_width=True)
-            report_id=st.selectbox("Reporte",list(REPORTS),format_func=lambda x:REPORTS[x].title)
-            if report_id=="lenceria_semanal":
-                dates=st.date_input("Corte de Lencería",value=(date.fromisoformat(bounds[0]),date.fromisoformat(bounds[1])),key="lenceria_corte") if bounds[0] else ()
-                if len(dates)==2:
-                    if st.button("Calcular prueba de Lencería",key="calcular_lenceria"):
-                        from reportes_comerciales_lenceria import leer_metas
-                        try:
-                            metas,reglas=leer_metas(Path(root)/REPORTS[report_id].template)
-                            payload=motor(report_id)(db,*map(str,dates),groups,metas,reglas)
-                            st.dataframe(pd.DataFrame(payload["filas"]),hide_index=True,use_container_width=True)
-                            st.write("Venta incluida:",payload["ventas_incluidas"])
-                            st.write("Venta pendiente:",payload["ventas_pendientes"])
-                            data,sheets=exportar_excel(report_id,root,payload)
-                            st.download_button("Excel · plantilla original de prueba",data,"Lenceria_prueba.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                            from reportes_comerciales_paquete import generar_paquete
-                            # Por ahora sólo Lencería tiene adaptador de plantilla.
-                            paquete,control=generar_paquete(root,{report_id:payload},list(map(str,dates)),formato="ambos")
-                            st.download_button("ZIP · archivos disponibles y control",paquete,"Reportes_prueba.zip","application/zip")
-                            st.dataframe(pd.DataFrame(control),hide_index=True,use_container_width=True)
-                        except Exception as exc:
-                            st.error("No se generó el archivo. Validar configuración, cobertura y plantilla: "+str(exc))
-                st.caption("PDF: conversor de plantillas pendiente de configuración y pruebas en Render.")
-            else:
-                st.info("El motor está registrado; falta conectar parámetros y validar el mapeo a la plantilla original.")
+            selected=st.multiselect("Reportes",list(REPORTS),default=list(REPORTS),format_func=lambda x:REPORTS[x].title)
+            dates=st.date_input("Periodo",value=(date.fromisoformat(bounds[0]),date.fromisoformat(bounds[1])),key="comercial_periodo")
+            cut=st.selectbox("Corte de inventario independiente",[None]+cortes,format_func=lambda v:v or "Sin inventario")
+            fmt=st.radio("Formato",["excel","pdf","ambos"],horizontal=True)
+            if len(dates)==2 and selected:
+                period=list(map(str,dates))
+                signature=hashlib.sha256(repr((selected,period,cut,fmt,groups,Path(cfgpath).stat().st_mtime,Path(dbpath).stat().st_mtime)).encode()).hexdigest()
+                if st.button("Calcular reportes seleccionados",key="calcular_comerciales"):
+                    cfg=config(cfgpath)
+                    cfg["tiendas"]=groups
+                    payloads={}
+                    errors=[]
+                    for rid in selected:
+                        try:payloads[rid]=generar(db,rid,*period,cfg,root,corte=cut)
+                        except Exception as exc:errors.append(dict(reporte=rid,estado="ERROR",motivo=str(exc)))
+                    st.session_state["comercial_resultado"]=(signature,payloads,errors)
+                cached=st.session_state.get("comercial_resultado")
+                if cached and cached[0]==signature:
+                    _,payloads,errors=cached
+                    status=errors+[dict(reporte=REPORTS[r].title,estado=p["estado"],motivo=p.get("motivo",p.get("nota",""))) for r,p in payloads.items()]
+                    st.dataframe(pd.DataFrame(status),hide_index=True,use_container_width=True)
+                    ready={}
+                    for rid,p in payloads.items():
+                        with st.expander(REPORTS[rid].title):
+                            if p["estado"]=="PENDIENTE":
+                                st.info(p["motivo"])
+                            else:
+                                ready[rid]=p
+                                for k in ("filas","grupos","subcategorias","tiendas"):
+                                    if isinstance(p.get(k),list) and p[k]:st.dataframe(pd.DataFrame(p[k]),hide_index=True,use_container_width=True)
+                                if isinstance(p.get("total"),dict):st.write(p["total"])
+                                if REPORTS[rid].adapter and fmt!="pdf":
+                                    try:
+                                        data,_=exportar_excel(rid,root,p)
+                                        st.download_button("Excel original · prueba",data,rid+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key="xlsx_"+rid)
+                                    except Exception as exc:st.warning("Exportación no disponible: "+str(exc))
+                    if ready:
+                        data,control=generar_paquete(root,ready,period,formato=fmt)
+                        st.download_button("ZIP · reportes generados y control",data,"Reportes_prueba.zip","application/zip")
+                        st.dataframe(pd.DataFrame(control),hide_index=True,use_container_width=True)
+            st.caption("Laboratorio: sólo Excel de adaptadores disponibles. PDF, permisos y almacenamiento persistente requieren validación antes de publicar.")
