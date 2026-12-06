@@ -123,6 +123,11 @@ with sqlite3.connect(Path(dbpath).resolve().as_uri()+"?mode=ro",uri=True) as db:
                             st.write("Venta pendiente:",payload["ventas_pendientes"])
                             data,sheets=exportar_excel(report_id,root,payload)
                             st.download_button("Excel · plantilla original de prueba",data,"Lenceria_prueba.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                            from reportes_comerciales_paquete import generar_paquete
+                            # Por ahora sólo Lencería tiene adaptador de plantilla.
+                            paquete,control=generar_paquete(root,{report_id:payload},list(map(str,dates)),formato="ambos")
+                            st.download_button("ZIP · archivos disponibles y control",paquete,"Reportes_prueba.zip","application/zip")
+                            st.dataframe(pd.DataFrame(control),hide_index=True,use_container_width=True)
                         except Exception as exc:
                             st.error("No se generó el archivo. Validar configuración, cobertura y plantilla: "+str(exc))
                 st.caption("PDF: conversor de plantillas pendiente de configuración y pruebas en Render.")
