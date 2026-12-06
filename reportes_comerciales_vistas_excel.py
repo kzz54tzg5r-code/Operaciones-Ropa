@@ -134,7 +134,7 @@ def build(rid,start,end,shop,view):
             for sec,cs in LEVIS.items():
                 vals=[]
                 for c in cs.split("|"):
-                    p,sales,po,old,m,e,z,u,uo=v(sec+c,shop);vals.append((c,e,e*155) if metric=="INVENTARIO FINAL" else (c,sales,None))
+                    p,sales,po,old,m,e,z,u,uo=map(sum,zip(*(v(sec+c,t) for t in shops)));vals.append((c,e,e*155) if metric=="INVENTARIO FINAL" else (c,sales,None))
                 if view=="DETALLE":
                     rows.extend(row(["",sec,c,n,k]) for c,n,k in vals)
                 tot=sum(x[1] for x in vals);cost=sum(x[2] or 0 for x in vals) if metric=="INVENTARIO FINAL" else None
@@ -146,29 +146,29 @@ def build(rid,start,end,shop,view):
                 rows.append(row([label,"","",sum(x[0] for x in xs),sum(x[1] or 0 for x in xs) if metric=="INVENTARIO FINAL" else None],"total"))
             tables.append(table(metric+" · "+month,h,rows,["t","t","t","n" if metric=="INVENTARIO FINAL" else "$","$"],"slate"))
     else:
-        groups=["ROPA DAMA","ROPA CABALLERO","ROPA INFANTIL","LENCERIA","NAVIDAD"]
+        from reportes_comerciales_finales_demo import GROUPS,SCENARIOS,daily,projection
+        groups=GROUPS;y=b.year;py=y-1
         if view=="RESUMEN":
             h=["GRUPO RLN",f"Venta {y-2} Acum total mes",f"Venta {py} Acum total mes",f"PPTO {y}",f"Venta Día {y-2}",f"Venta Día {py}",f"Venta Día {y}",f"var % {y-2} vs {y}",f"var % {py} vs {y}","Alcance PPTO","Proy",f"Proy vs {py} %","Proy vs PPTO %"]
             bands=[("",1),("VENTA ACUMULADA",2),("META",1),("VENTA AL DÍA QUE VAMOS",6),("PROYECCIÓN",3)]
-            for i,title in enumerate(["PROYECCIÓN BASE","TENDENCIA ACTUAL","SOBRE TENDENCIA -30%","SOBRE TENDENCIA -60%"]):
-                data={}
-                for g in groups:
-                    p,sales,po,old,m,e,z,u,uo=v(g,shop);full=monthrange(a.year,a.month)[1];f=full/days;prev=round(old*f);prev2=round(prev*.96);m=round(m*f);o2=round(old*.96);projection=round(sales*f) if i==0 else round(prev*(1+(div(sales,old)-1)*[1,1,.7,.4][i]));data[g]=[prev2,prev,m,o2,old,sales,projection]
+            source=projection(end,shop)
+            for i,title in enumerate(SCENARIOS):
+                data={g:[*x[:6],x[6][i]] for g,x in source.items()}
                 def rr(g,x,kind=""):
                     c,d,e,f,g0,h0,m=x
                     return row([g,c,d,e,f,g0,h0,div(h0,f)-1,div(h0,g0)-1,div(h0,e),m,div(m,d)-1,div(m,e)-1],kind)
                 rows=[rr(g,data[g]) for g in groups[:3]]
-                rows.append(rr("Subtotal ROPA:",[sum(data[g][j] for g in groups[:3]) for j in range(7)],"total"));rows.extend(rr(g,data[g]) for g in groups[3:])
-                rows.append(rr("Subtotal Lencería:",[sum(data[g][j] for g in groups[3:]) for j in range(7)],"total"));rows.append(rr("TOTAL CC:",[sum(data[g][j] for g in groups) for j in range(7)],"total"))
+                rows.append(rr("Subtotal ROPA:",[sum(data[g][j] for g in groups[:3]) for j in range(7)],"total"))
+                rows.extend(rr(g,data[g]) for g in groups[3:])
+                rows.append(rr("TOTAL CC:",[sum(data[g][j] for g in groups) for j in range(7)],"total"))
                 tables.append(table(title,h,rows,["t","$","$","$","$","$","$","%","%","%","$","%","%"],bands=bands,yellow=(10,11,12)))
         else:
             h=["DÍA","Total Pzas","Total $","DÍA","Total Pzas","Total $","DÍA","Total Pzas","Total $","% VAR","% PART"]
             bands=[(str(y-2),3),(str(py),3),(str(y),5)]
-            for g in groups:
-                rows=[]
-                for d in range(1,monthrange(a.year,a.month)[1]+1):
-                    p,sales,po,old,*_=v(g+str(d),shop,1)
-                    rows.append(row([d,po,round(old*.96),d,po,old,d,p,sales,div(sales,old)-1,div(p,31*p)]))
+            for g,records in daily(end,shop).items():
+                rows=[];total_sales=sum(r[6] or 0 for r in records)
+                for d,p24,v24,p25,v25,p26,v26,m in records:
+                    rows.append(row([d,p24,v24,d,p25,v25,d,p26,v26,div(v26,v25)-1 if v26 is not None else None,div(v26,total_sales) if v26 is not None else None]))
                 tables.append(table("PROYECCIÓN DIARIA · "+g,h,rows,["n","n","$","n","n","$","n","n","$","%","%"],bands=bands))
     return tables,view,period
 
@@ -223,6 +223,11 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view=""):
         from reportes_comerciales_especiales_demo import html,label
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
         return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(label(rid,end))} · {escape(shop)} · Datos ficticios</div>'+html(rid,end,shop,view)+''.join(render_table(t) for t in tables)+'</main></html>')
+    if rid in ("levis","proyecciones"):
+        from reportes_comerciales_finales_demo import summary,html,label
+        tag=label(rid,start,end)
+        actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(tag)} · {escape(shop)} · Datos ficticios</div>'+html(summary(rid,tables,start,end,shop),tag)+''.join(render_table(t) for t in tables)+'</main></html>')
     return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{period} · {escape(shop)} · Datos ficticios</div>'+''.join(render_table(t) for t in tables)+'<div class=foot>Adaptación web de los bloques originales; fórmulas, gráficas e información privada no incluidas.</div></main></html>')
 
 def download(rid,start,end,shop,view,formato):
@@ -248,8 +253,16 @@ def download(rid,start,end,shop,view,formato):
         inicio_acum,_=bounds(rid,end)
         suffix=f"_{VIEWS[rid].index(view)+1:02d}"
         return Response(imagen(rid,end,shop,view,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_resumen_{rid}{suffix}_{inicio_acum}_al_{end}.png"',"Cache-Control":"no-store"})
+    if rid in ("levis","proyecciones") and formato=="png":
+        from reportes_comerciales_finales_demo import summary,imagen,label
+        actual_start=date.fromisoformat(end).replace(day=1).isoformat() if rid=="proyecciones" else start
+        return Response(imagen(summary(rid,tables,start,end,shop),label(rid,start,end),shop,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_resumen_{rid}_{actual_start}_al_{end}.png"',"Cache-Control":"no-store"})
     if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
     wb=Workbook();wb.remove(wb.active)
+    if rid in ("levis","proyecciones"):
+        from reportes_comerciales_finales_demo import summary,summary_sheet,label
+        period=label(rid,start,end)
+        summary_sheet(wb,summary(rid,tables,start,end,shop),period,shop,REPORTS[rid])
     if rid in ("disney","basicos"):
         from reportes_comerciales_especiales_demo import summary_sheet,label,bounds
         summary_sheet(wb,rid,end,shop,view,REPORTS[rid])
@@ -324,8 +337,8 @@ def download(rid,start,end,shop,view,formato):
     if formato=="pdf":
         try:data=renderizar(data,names);mime="application/pdf"
         except Exception:raise HTTPException(503,"Conversor PDF no disponible para esta vista")
-    file_start=start
-    suffix=""
+    file_start=date.fromisoformat(end).replace(day=1).isoformat() if rid=="proyecciones" else start
+    suffix=f"_{VIEWS[rid].index(view)+1:02d}" if rid in ("levis","proyecciones") else ""
     if rid in ("disney","basicos"):
         from reportes_comerciales_especiales_demo import bounds
         file_start,_=bounds(rid,end);suffix=f"_{VIEWS[rid].index(view)+1:02d}"
@@ -375,4 +388,17 @@ def selftest():
         ts,_,_=build(rid,"2026-11-01","2026-11-22","TODAS",vv)
         assert ts[0]["rows"][-1][0][-2 if rid=="disney" else -5]==s["total"]
         book=load_workbook(BytesIO(download(rid,"2026-11-01","2026-11-22","TODAS",vv,"xlsx").body));assert book.sheetnames[0]=="Resumen ejecutivo";book.close()
+    from reportes_comerciales_finales_demo import summary as final_summary
+    from PIL import Image
+    for rid in ("levis","proyecciones"):
+        for vv in VIEWS[rid]:
+            ts,_,_=build(rid,"2026-11-01","2026-11-22","TODAS",vv)
+            s=final_summary(rid,ts,"2026-11-01","2026-11-22","TODAS")
+            Image.open(BytesIO(download(rid,"2026-11-01","2026-11-22","TODAS",vv,"png").body)).verify()
+            book=load_workbook(BytesIO(download(rid,"2026-11-01","2026-11-22","TODAS",vv,"xlsx").body));assert book.sheetnames[0]=="Resumen ejecutivo";book.close()
+            if rid=="proyecciones" and vv=="RESUMEN":
+                assert all(t["rows"][-1][0][10]==x[1] for t,x in zip(ts,s["rows"]))
+            if rid=="proyecciones" and vv!="RESUMEN":
+                assert sum(r[6+2] or 0 for t in ts for r,k in t["rows"])==s["metrics"][0][1]
+                assert all(r[8] is None for t in ts for r,k in t["rows"] if r[0]>22)
 if __name__=="__main__":selftest()
