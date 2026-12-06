@@ -193,13 +193,16 @@ def render_table(t):
     return "".join(out)+"</tbody></table></div></section>"
 
 CSS="""*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;background:#e9edf3;color:#111}header{background:#19365c;color:white;padding:12px 20px;display:flex;justify-content:space-between;align-items:center}header strong{font-size:20px}header small{display:block}main{max-width:1700px;margin:auto;padding:12px}nav,.views{display:flex;gap:5px;overflow:auto;padding:7px 0;white-space:nowrap}a,button,select,input{font:inherit}nav a,.views a,.btn,button{display:inline-block;text-decoration:none;border:1px solid #bcc7d5;background:white;padding:8px 11px;color:#19365c;border-radius:4px;white-space:nowrap}nav a.active,.views a.active,button{background:#002060;color:white}form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;background:white;padding:10px;border:1px solid #c4cbd7}label{display:grid;gap:4px;font-size:11px;font-weight:bold}select,input{padding:7px;border:1px solid #aeb9c8;background:white;max-width:100%}.notice{color:#705212;background:#fff5d4;border:1px solid #d7bd72;padding:8px;margin:8px 0;font-size:12px}.sheet{margin:12px 0 18px;background:#fff;border:1px solid #bdc5d1}.sheet h2{margin:0;background:#002060;color:white;font-size:15px;text-align:center;padding:8px 5px}.sheet.light h2{background:#fff;color:black;font-weight:700}.sheet.black h2{background:#222;color:white}.sheet.slate h2{background:#44546a;color:white}.scroll{overflow:auto;max-height:70vh}table{border-collapse:collapse;width:max-content;min-width:100%;font-size:12px;background:white}th,td{border:1px solid #555;padding:5px 7px;white-space:nowrap}th{background:#002060;color:white;text-align:center;white-space:normal;min-width:70px;font-weight:bold}thead{position:sticky;top:0;z-index:2}.light th{background:#b4c6e7;color:black}.black th{background:#222;color:white}.slate th{background:#44546a;color:white}th.yellow{background:#ffff00;color:black}.band th{border-bottom:1px solid #333;padding:6px}.num{text-align:right;font-variant-numeric:tabular-nums}.label{text-align:left}.neg{color:#c00000}.total td{background:#fff2cc;font-weight:bold;border-top:2px solid #333}.black .total td{background:#e5e5e5}.slate .total td{background:#d6dce5}.actions{display:flex;gap:7px;margin:10px 0;flex-wrap:wrap}h1{margin:9px 0;font-size:20px}.meta{color:#566476;font-size:12px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px}.tiles a{background:white;border:1px solid #ccd3df;padding:15px;text-decoration:none;color:#002060;font-weight:bold}.foot{font-size:12px;color:#566476;padding:12px}@media(max-width:600px){main{padding:7px}header{padding:10px}header strong{font-size:17px}table{font-size:10px}th,td{padding:4px 5px}th{min-width:57px}.sheet h2{font-size:12px}form label{flex:1 1 40%}h1{font-size:18px}}"""
-def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view=""):
+def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view="",family="TODAS"):
     params=dict(inicio=start,fin=end,tienda=shop)
     def url(id,**extra):return "/vista/"+id+"?"+urlencode({**params,**extra})
     def opt(items,current):return "".join(f'<option value="{escape(x,quote=True)}" {"selected" if x==current else ""}>{escape(x)}</option>' for x in items)
     nav='<a href="/">Inicio</a><a href="/administracion">Administración</a>'+''.join(f'<a class="{"active" if k==rid else ""}" href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())
     head='<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Reportes Comerciales</title><style>'+CSS+'</style><header><div><strong>PRICE SHOES</strong><small>Operaciones Ropa · Reportes Comerciales</small></div><small>LABORATORIO</small></header><main><div class=notice><b>Demostración de estructura Excel:</b> cifras sintéticas, no oficiales. Sin datos privados ni acceso a producción.</div><nav>'+nav+'</nav>'
-    if not rid:return HTMLResponse(head+'<h1>Reportes comerciales</h1><p class=meta>Selecciona el archivo. Cada reporte tiene su propia distribución de hojas, encabezados y subtotales.</p><div class=tiles>'+''.join(f'<a href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())+'</div><p class=foot><a href="/healthz">Estado técnico</a></p></main></html>')
+    if not rid:
+        from reportes_comerciales_ejecutivo_demo import html
+        return HTMLResponse(head+html(start,end,shop,family)+'</main></html>',headers={"Cache-Control":"no-store"})
+
     tables,view,period=build(rid,start,end,shop,view)
     tabs='<div class=views>'+''.join(f'<a class="{"active" if x==view else ""}" href="{escape(url(rid,vista=x),quote=True)}">{escape(x)}</a>' for x in VIEWS.get(rid,["REPORTE"]))+'</div>'
     qs=escape(urlencode({**params,"vista":view}),quote=True)
@@ -347,6 +350,8 @@ def download(rid,start,end,shop,view,formato):
 def install(app):
     from reportes_comerciales_admin_demo import install as install_admin
     install_admin(app)
+    from reportes_comerciales_ejecutivo_demo import install as install_ejecutivo
+    install_ejecutivo(app)
     @app.get("/vista/{rid}",response_class=HTMLResponse)
     def vista(rid:str,inicio:str="2026-11-01",fin:str="2026-11-30",tienda:str="TODAS",vista:str=""):
         return page(rid,inicio,fin,tienda,vista)
@@ -401,4 +406,6 @@ def selftest():
             if rid=="proyecciones" and vv!="RESUMEN":
                 assert sum(r[6+2] or 0 for t in ts for r,k in t["rows"])==s["metrics"][0][1]
                 assert all(r[8] is None for t in ts for r,k in t["rows"] if r[0]>22)
+    from reportes_comerciales_ejecutivo_demo import selftest as test_ejecutivo
+    test_ejecutivo()
 if __name__=="__main__":selftest()
