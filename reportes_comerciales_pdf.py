@@ -43,10 +43,29 @@ def renderizar(xlsx_bytes, hojas, *, timeout=90):
             try:
                 if not set(hojas)<=set(wb.sheetnames):
                     raise ValueError("Hoja solicitada inexistente")
-                # Ocultar auxiliares, no borrarlas: las fórmulas las necesitan.
+                # Calc puede imprimir hojas ocultas. Aislar exclusivamente las
+                # hojas de salida; no borrar dependencias silenciosamente.
+                for name in hojas:
+                    ws=wb[name]
+                    if not ws.print_area:
+                        raise ValueError("Definir área de impresión: "+name)
+                    for row in ws.iter_rows():
+                        for cell in row:
+                            if cell.data_type=="f" and ("!" in str(cell.value) or "[" in str(cell.value)):
+                                raise ValueError("Fórmula con dependencia de otra hoja: "+name+" "+cell.coordinate)
+                            if cell.data_type=="e":
+                                raise ValueError("Error de Excel en "+name+" "+cell.coordinate)
+                for ws in list(wb.worksheets):
+                    if ws.title not in hojas:
+                        wb.remove(ws)
                 for ws in wb.worksheets:
-                    ws.sheet_state="visible" if ws.title in hojas else "hidden"
+                    ws.sheet_state="visible"
                     ws.sheet_view.tabSelected=ws.title==hojas[0]
+                    ws.page_setup.orientation="landscape"
+                    ws.page_setup.paperSize=ws.PAPERSIZE_A4
+                    ws.sheet_properties.pageSetUpPr.fitToPage=True
+                    ws.page_setup.fitToWidth=1
+                    ws.page_setup.fitToHeight=0
                 wb.active=wb.sheetnames.index(hojas[0])
                 wb.save(source)
             finally:
