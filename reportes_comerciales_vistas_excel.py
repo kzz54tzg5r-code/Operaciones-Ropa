@@ -66,10 +66,13 @@ def build(rid,start,end,shop,view):
         tables.append(table(REPORTS[rid].upper()+" · "+month+" VTA",h,rows,["n","t","$","$","$","$","$","%","%","%","%","%","n","n","d"],"light",bands))
     elif rid in ("ropa_mensual","lenceria_mensual"):
         cats=ROPA if rid=="ropa_mensual" else LENC
+        from reportes_comerciales_mensual_demo import dataset,aggregate
+        monthly=dataset(rid,start,end,shop)
+        bycat=aggregate(monthly,(1,2));byshop=aggregate(monthly,(0,));bydetail=aggregate(monthly,(0,1,2))
         if view=="RESUMEN POR SECCIÓN":
             h=["TOP","SECCION","SUBCATEGORIA",f"MOD {py}",f"MOD {y}","% CREC",f"VENTA PZ {py}",f"VENTA PZ {y}","% CREC PZA",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $",f"UTILIDAD {py}",f"UTILIDAD {y}","% 80/20"]
             for sec,cs in cats.items():
-                data=sorted([(c,v(sec+c,shop)) for c in cs.split("|")],key=lambda z:-z[1][1]);total=sum(x[1] for _,x in data);rows=[]
+                data=sorted([(c,bycat[(sec,c)]) for c in cs.split("|")],key=lambda z:-z[1][1]);total=sum(x[1] for _,x in data);rows=[]
                 for i,(cat,(p,sales,po,old,m,e,z,u,uo)) in enumerate(data,1):
                     mo=max(1,po//35);mn=max(1,p//35)
                     rows.append(row([i,sec,cat,mo,mn,div(mn,mo)-1,po,p,div(p,po)-1,old,sales,div(sales,old)-1,uo,u,div(sales,total)]))
@@ -78,7 +81,7 @@ def build(rid,start,end,shop,view):
                 tables.append(table("VENTA DEL "+period+" · "+sec,h,rows,["n","t","t","n","n","%","n","n","%","$","$","%","$","$","%"],yellow=(12,13)))
         elif view=="VENTA POR TIENDA":
             h=["TOP","TIENDA",f"VENTA PZ {py}",f"VENTA PZ {y}","% VS AÑO ANT.","DIF. PZ",f"VENTA $ {py}",f"VENTA $ {y}","% VS AÑO ANT.","DIF. $",f"VENTA COSTO {py}",f"VENTA COSTO {y}","% VAR",f"UTILIDAD {py}",f"UTILIDAD {y}","% 80/20"]
-            data=sorted([(t,v(rid,t)) for t in shops],key=lambda z:-z[1][1]);tot=sum(x[1] for _,x in data)
+            data=sorted([(t,byshop[(t,)]) for t in shops],key=lambda z:-z[1][1]);tot=sum(x[1] for _,x in data)
             rows=[row([i,t,po,p,div(p,po)-1,p-po,old,sales,div(sales,old)-1,sales-old,old-uo,sales-u,div(sales-u,old-uo)-1,uo,u,div(sales,tot)]) for i,(t,(p,sales,po,old,m,e,z,u,uo)) in enumerate(data,1)]
             tables.append(table("VENTA DEL "+period+" · TIENDAS",h,rows,["n","t","n","n","%","n","$","$","%","$","$","$","%","$","$","%"],yellow=(13,14)))
         else:
@@ -89,7 +92,7 @@ def build(rid,start,end,shop,view):
                 for c in cs.split("|"):
                     vals=[sec,c]
                     for t in shops:
-                        p,sales,po,old,*_=v(sec+c,t);vals.extend([old,po,sales,p,div(sales,old)-1,div(p,po)-1])
+                        p,sales,po,old,*_=bydetail[(t,sec,c)];vals.extend([old,po,sales,p,div(sales,old)-1,div(p,po)-1])
                     rows.append(row(vals))
                 tables.append(table("VENTA POR TIENDA · "+sec,h,rows,["t","t"]+["$","n","$","n","%","%"]*len(shops),bands=bands))
     elif rid=="disney":
@@ -213,6 +216,11 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view=""):
         from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar imagen de porcentajes (PNG)</a></div>')
         return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables[0],start,end)+''.join(render_table(t) for t in tables)+'</main></html>')
+    if rid in ("ropa_mensual","lenceria_mensual"):
+        from reportes_comerciales_mensual_demo import dataset,html
+        from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
+        actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
+        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(dataset(rid,start,end,shop),start,end)+''.join(render_table(t) for t in tables)+'</main></html>')
     return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{period} · {escape(shop)} · Datos ficticios</div>'+''.join(render_table(t) for t in tables)+'<div class=foot>Adaptación web de los bloques originales; fórmulas, gráficas e información privada no incluidas.</div></main></html>')
 
 def download(rid,start,end,shop,view,formato):
@@ -230,8 +238,22 @@ def download(rid,start,end,shop,view,formato):
     if rid in ("lenceria_semanal","calcetas") and formato=="png":
         from reportes_comerciales_semanal_salida import imagen
         return Response(imagen(tables[0],start,end,shop,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_alcance_{rid}_{start}_al_{end}.png"',"Cache-Control":"no-store"})
+    if rid in ("ropa_mensual","lenceria_mensual") and formato=="png":
+        from reportes_comerciales_mensual_demo import dataset,imagen
+        return Response(imagen(dataset(rid,start,end,shop),start,end,shop,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_resumen_{rid}_{start}_al_{end}.png"',"Cache-Control":"no-store"})
     if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
     wb=Workbook();wb.remove(wb.active)
+    if rid in ("ropa_mensual","lenceria_mensual"):
+        from reportes_comerciales_mensual_demo import dataset,summary_sheet
+        summary_sheet(wb,dataset(rid,start,end,shop),start,end,shop,REPORTS[rid])
+        if formato=="pdf" and view=="DETALLE TIENDA / SUBCATEGORÍA":
+            # Mantener el detalle completo pero dividir las columnas en grupos de 3 tiendas para lectura.
+            chunks=[]
+            for t in tables:
+                for i in range(0,len(t["bands"])-1,3):
+                    selected=[0,1]+list(range(2+6*i,min(len(t["headers"]),2+6*(i+3))))
+                    chunks.append(dict(t,title=t["title"]+" · "+" / ".join(x[0] for x in t["bands"][i+1:i+4]),headers=[t["headers"][j] for j in selected],fmt=[t["fmt"][j] for j in selected],rows=[([r[j] for j in selected],k) for r,k in t["rows"]],bands=[t["bands"][0]]+t["bands"][i+1:i+4]))
+            tables=chunks
     for idx,t in enumerate(tables,1):
         ws=wb.create_sheet(f"Bloque {idx}");n=len(t["headers"]);theme=t["theme"];bg={"blue":"002060","black":"222222","light":"B4C6E7","slate":"44546A"}[theme]
         ws.append([t["title"]+" · DATOS FICTICIOS"]);ws.merge_cells(start_row=1,start_column=1,end_row=1,end_column=n)
@@ -306,4 +328,13 @@ def selftest():
         assert download(rid,"2026-11-01","2026-11-30","TODAS","","pdf").body.startswith(b"%PDF-")
     from reportes_comerciales_semanal_salida import selftest as test_semanal
     test_semanal()
+    from reportes_comerciales_mensual_demo import selftest as test_mensual,dataset,summary
+    test_mensual()
+    for rid in ("ropa_mensual","lenceria_mensual"):
+        d=summary(dataset(rid,"2026-11-01","2026-11-30","TODAS"))["total"]
+        ts,_,_=build(rid,"2026-11-01","2026-11-30","TODAS","RESUMEN POR SECCIÓN")
+        assert sum(t["rows"][-1][0][10] for t in ts)==d[1]
+        ts,_,_=build(rid,"2026-11-01","2026-11-30","TODAS","VENTA POR TIENDA")
+        assert sum(r[7] for r,k in ts[0]["rows"] if k!="total")==d[1]
+        book=load_workbook(BytesIO(download(rid,"2026-11-01","2026-11-30","TODAS","","xlsx").body));assert book.sheetnames[0]=="Resumen ejecutivo";book.close()
 if __name__=="__main__":selftest()
