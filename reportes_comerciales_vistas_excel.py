@@ -204,10 +204,21 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view=""):
     qs=escape(urlencode({**params,"vista":view}),quote=True)
     form=f'<form action="/vista/{rid}"><input type=hidden name=vista value="{escape(view,quote=True)}"><label>Desde<input type=date name=inicio value="{escape(start)}" required></label><label>Hasta<input type=date name=fin value="{escape(end)}" required></label><label>Tienda<select name=tienda>{opt(["TODAS"]+STORES,shop)}</select></label><button>Consultar</button></form>'
     actions=f'<div class=actions><a class=btn href="/vista/{rid}/archivo?{qs}&formato=xlsx">Descargar Excel de muestra</a><a class=btn href="/vista/{rid}/archivo?{qs}&formato=pdf">Descargar PDF de muestra</a></div>'
+    if rid=="posicionamiento":
+        from reportes_comerciales_posicionamiento_salida import html,periodo
+        actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar imagen de porcentajes (PNG)</a></div>')
+        return HTMLResponse(head+f'<h1>Posicionamiento</h1>'+tabs+form+actions+f'<div class=meta>{escape(periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables,start,end,shop,fmt)+'</main></html>')
     return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{period} · {escape(shop)} · Datos ficticios</div>'+''.join(render_table(t) for t in tables)+'<div class=foot>Adaptación web de los bloques originales; fórmulas, gráficas e información privada no incluidas.</div></main></html>')
 
 def download(rid,start,end,shop,view,formato):
     tables,view,period=build(rid,start,end,shop,view)
+    if rid=="posicionamiento":
+        from reportes_comerciales_posicionamiento_salida import excel,pdf,imagen,filename
+        if formato=="xlsx":data=excel(tables,start,end,shop);mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        elif formato=="pdf":data=pdf(tables,start,end,shop,fmt);mime="application/pdf"
+        elif formato=="png":data=imagen(tables,start,end,shop);mime="image/png"
+        else:raise HTTPException(422,"Formato inválido")
+        return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="{filename(start,end,formato,formato=="png")}"',"Cache-Control":"no-store"})
     if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
     wb=Workbook();wb.remove(wb.active)
     for idx,t in enumerate(tables,1):
