@@ -196,7 +196,7 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view=""):
     params=dict(inicio=start,fin=end,tienda=shop)
     def url(id,**extra):return "/vista/"+id+"?"+urlencode({**params,**extra})
     def opt(items,current):return "".join(f'<option value="{escape(x,quote=True)}" {"selected" if x==current else ""}>{escape(x)}</option>' for x in items)
-    nav='<a href="/">Inicio</a>'+''.join(f'<a class="{"active" if k==rid else ""}" href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())
+    nav='<a href="/">Inicio</a><a href="/administracion">Administración</a>'+''.join(f'<a class="{"active" if k==rid else ""}" href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())
     head='<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Reportes Comerciales</title><style>'+CSS+'</style><header><div><strong>PRICE SHOES</strong><small>Operaciones Ropa · Reportes Comerciales</small></div><small>LABORATORIO</small></header><main><div class=notice><b>Demostración de estructura Excel:</b> cifras sintéticas, no oficiales. Sin datos privados ni acceso a producción.</div><nav>'+nav+'</nav>'
     if not rid:return HTMLResponse(head+'<h1>Reportes comerciales</h1><p class=meta>Selecciona el archivo. Cada reporte tiene su propia distribución de hojas, encabezados y subtotales.</p><div class=tiles>'+''.join(f'<a href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())+'</div><p class=foot><a href="/healthz">Estado técnico</a></p></main></html>')
     tables,view,period=build(rid,start,end,shop,view)
@@ -243,6 +243,8 @@ def download(rid,start,end,shop,view,formato):
     return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="DEMO_{rid}.{formato}"'})
 
 def install(app):
+    from reportes_comerciales_admin_demo import install as install_admin
+    install_admin(app)
     @app.get("/vista/{rid}",response_class=HTMLResponse)
     def vista(rid:str,inicio:str="2026-11-01",fin:str="2026-11-30",tienda:str="TODAS",vista:str=""):
         return page(rid,inicio,fin,tienda,vista)
