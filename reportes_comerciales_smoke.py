@@ -29,6 +29,12 @@ def checks():
         assert pdf.startswith(b"%PDF-")
         result["pdf_sintetico"]="OK"
     except Exception:result["pdf_sintetico"]="ERROR"
+    try:
+        from reportes_comerciales_lote_demo import selftest as test_lote_demo
+        test_lote_demo()
+        result["zip_demo"] = "OK"
+    except Exception:
+        result["zip_demo"] = "ERROR"
     return result
 
 @asynccontextmanager
