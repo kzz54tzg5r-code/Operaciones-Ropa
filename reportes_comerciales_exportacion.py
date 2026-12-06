@@ -21,12 +21,12 @@ REPORTS = {
     "posicionamiento": Report("Posicionamiento", "VTAS VS META OTRAS LINEAS SEM 49.xlsx", ("POSICIONAMIENTO",), "reportes_comerciales_posicionamiento", "calcular", "posicionamiento_v1"),
     "lenceria_semanal": Report("Lencería semanal", "LENCERIA SEM 49.xlsx", ("NOVIEMBRE",), "reportes_comerciales_lenceria", "calcular", "lenceria_v1"),
     "calcetas": Report("Calcetas", "CALCETAS SEM 48.xlsx", ("OCT TDA GRANDES",), "reportes_comerciales_calcetas", "calcular", "calcetas_v1"),
-    "ropa_mensual": Report("Ropa mensual", "ROPA DICIEMBRE 2026.xlsx", ("NOV","DIC"), "reportes_comerciales_ropa_mensual", "calcular"),
-    "lenceria_mensual": Report("Lencería mensual", "LENCERIA NOVIEMBRE.xlsx", ("NOVIEMBRE","DICIEMBRE"), "reportes_comerciales_lenceria_mensual", "calcular"),
-    "disney": Report("Disney", "VENTA DISNEY ROPA X MESx.xlsx", ("DISNEY RANK","DISNEY AÑO COMPLETO"), "reportes_comerciales_disney", "calcular"),
-    "basicos": Report("Básicos Otoño", "VENTA BASICOS OTOÑO.xlsx", ("S148","S149","1022","3014","NOEL","0345","SID","NGER","L18D","V96","3001","1214","178M","HOLI","9240","HC10","COBIJA LICENCIA","CALCETAS","CATALOGO JEANS"), "reportes_comerciales_basicos", "calcular"),
-    "levis": Report("Levi's", "VENTAS LEVIS DIC 2025 Y ENE FEB 2026.xlsx", ("DICIEMBRE GRAL","ENERO GRAL","FEBRERO GRAL","DICIEMBRE","ENERO","FEBRERO"), "reportes_comerciales_levis", "consultar"),
-    "proyecciones": Report("Proyecciones", "Proyecciones Diciembre.xlsx", ("RESUMEN","DIC"), "reportes_comerciales_proyecciones", "calcular"),
+    "ropa_mensual": Report("Ropa mensual", "ROPA DICIEMBRE 2026.xlsx", ("NOV","DIC"), "reportes_comerciales_ropa_mensual", "calcular", "ropa_mensual_v1"),
+    "lenceria_mensual": Report("Lencería mensual", "LENCERIA NOVIEMBRE.xlsx", ("NOVIEMBRE","DICIEMBRE"), "reportes_comerciales_lenceria_mensual", "calcular", "lenceria_mensual_v1"),
+    "disney": Report("Disney", "VENTA DISNEY ROPA X MESx.xlsx", ("DISNEY RANK","DISNEY AÑO COMPLETO"), "reportes_comerciales_disney", "calcular", "disney_v1"),
+    "basicos": Report("Básicos Otoño", "VENTA BASICOS OTOÑO.xlsx", ("S148","S149","1022","3014","NOEL","0345","SID","NGER","L18D","V96","3001","1214","178M","HOLI","9240","HC10","COBIJA LICENCIA","CALCETAS","CATALOGO JEANS"), "reportes_comerciales_basicos", "calcular", "basicos_v1"),
+    "levis": Report("Levi's", "VENTAS LEVIS DIC 2025 Y ENE FEB 2026.xlsx", ("DICIEMBRE GRAL","ENERO GRAL","FEBRERO GRAL","DICIEMBRE","ENERO","FEBRERO"), "reportes_comerciales_levis", "consultar", "levis_v1"),
+    "proyecciones": Report("Proyecciones", "Proyecciones Diciembre.xlsx", ("RESUMEN","DIC"), "reportes_comerciales_proyecciones", "calcular", "proyecciones_v1"),
 }
 
 def catalogo(root):
@@ -93,7 +93,13 @@ def exportar_excel(report_id,root,payload):
     from openpyxl import load_workbook
     report=REPORTS[report_id]
     from reportes_comerciales_plantillas_otros import calcetas,posicionamiento
-    adapters={"lenceria_v1":lenceria_v1,"calcetas_v1":calcetas,"posicionamiento_v1":posicionamiento}
+    from reportes_comerciales_plantillas_mensuales import ropa_mensual,lenceria_mensual,disney,proyecciones
+    from reportes_comerciales_plantillas_articulos import basicos,levis
+    adapters={"lenceria_v1":lenceria_v1,"calcetas_v1":calcetas,"posicionamiento_v1":posicionamiento,
+        "ropa_mensual_v1":ropa_mensual,"lenceria_mensual_v1":lenceria_mensual,"disney_v1":disney,
+        "proyecciones_v1":proyecciones,"basicos_v1":basicos,"levis_v1":levis}
+    if payload.get("estado")=="PENDIENTE":
+        raise ValueError("No exportar información incompleta como reporte generado")
     if report.adapter not in adapters:
         raise NotImplementedError("Mapeo de plantilla aún no validado")
     path=Path(root)/report.template
