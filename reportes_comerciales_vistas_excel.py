@@ -224,6 +224,9 @@ def download(rid,start,end,shop,view,formato):
         elif formato=="png":data=imagen(tables,start,end,shop);mime="image/png"
         else:raise HTTPException(422,"Formato inválido")
         return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="{filename(start,end,formato,formato=="png")}"',"Cache-Control":"no-store"})
+    if rid in ("lenceria_semanal","calcetas") and formato=="pdf":
+        from reportes_comerciales_semanal_salida import pdf
+        return Response(pdf(tables[0],start,end,shop,REPORTS[rid],fmt),media_type="application/pdf",headers={"Content-Disposition":f'attachment; filename="DEMO_{rid}_{start}_al_{end}.pdf"',"Cache-Control":"no-store"})
     if rid in ("lenceria_semanal","calcetas") and formato=="png":
         from reportes_comerciales_semanal_salida import imagen
         return Response(imagen(tables[0],start,end,shop,REPORTS[rid]),media_type="image/png",headers={"Content-Disposition":f'attachment; filename="DEMO_alcance_{rid}_{start}_al_{end}.png"',"Cache-Control":"no-store"})
@@ -232,10 +235,24 @@ def download(rid,start,end,shop,view,formato):
     for idx,t in enumerate(tables,1):
         ws=wb.create_sheet(f"Bloque {idx}");n=len(t["headers"]);theme=t["theme"];bg={"blue":"002060","black":"222222","light":"B4C6E7","slate":"44546A"}[theme]
         ws.append([t["title"]+" · DATOS FICTICIOS"]);ws.merge_cells(start_row=1,start_column=1,end_row=1,end_column=n)
-        ws.append([period+" · "+shop]);ws.merge_cells(start_row=2,start_column=1,end_row=2,end_column=n)
+        if rid in ("lenceria_semanal","calcetas"):
+            from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
+            ws.append([etiqueta_periodo(start,end)+" · "+shop])
+        else:ws.append([period+" · "+shop])
+        ws.merge_cells(start_row=2,start_column=1,end_row=2,end_column=n)
         ws["A1"].font=Font(bold=True,color="FFFFFF");ws["A1"].fill=PatternFill("solid",fgColor="002060")
+        if rid in ("lenceria_semanal","calcetas"):
+            from reportes_comerciales_semanal_salida import indicadores
+            total=t["rows"][-1][0]
+            metrics=[(total[4],'"$"#,##0'),(total[3],'"$"#,##0'),(total[4]/total[3] if total[3] else None,"0%"),((total[4]-total[2])/total[2] if total[2] else None,"0%")]
+            for i,((label,_),(value,number_format)) in enumerate(zip(indicadores(t),metrics)):
+                left=1+i*3;right=left+2 if i<3 else n
+                for rr in (3,4):ws.merge_cells(start_row=rr,start_column=left,end_row=rr,end_column=right)
+                cc=ws.cell(3,left,label);cc.fill=PatternFill("solid",fgColor="B4C6E7");cc.font=Font(bold=True);cc.alignment=Alignment(horizontal="center")
+                cc=ws.cell(4,left,value);cc.number_format=number_format;cc.font=Font(size=15,bold=True,color="19365C");cc.alignment=Alignment(horizontal="center")
+            ws.row_dimensions[4].height=24
         if t["bands"]:
-            line=3;col=1
+            line=ws.max_row+1;col=1
             for label,count in t["bands"]:
                 ws.cell(line,col,label)
                 if count>1:ws.merge_cells(start_row=line,start_column=col,end_row=line,end_column=col+count-1)
@@ -250,6 +267,7 @@ def download(rid,start,end,shop,view,formato):
                 c.border=Border(bottom=Side(style="thin",color="888888"),left=Side(style="thin",color="BBBBBB"))
                 c.font=Font(bold=kind=="total",color="C00000" if isinstance(c.value,(int,float)) and c.value<0 else "000000")
                 if kind=="total":c.fill=PatternFill("solid",fgColor="FFF2CC")
+                if rid in ("lenceria_semanal","calcetas") and c.column in (8,9,12) and isinstance(c.value,(int,float)):c.fill=PatternFill("solid",fgColor="A9D9AD" if c.value>=0 else "F8C5BC")
                 c.number_format={"%":"0.00%","$":'"$"#,##0;[Red]-"$"#,##0',"n":"#,##0","d":"#,##0.0"}.get(f,"General")
         for i,f in enumerate(t["fmt"],1):ws.column_dimensions[get_column_letter(i)].width=29 if f=="t" else 15
         ws.print_area=f"A1:{get_column_letter(n)}{ws.max_row}";ws.print_title_rows=f"1:{header}";ws.freeze_panes=f"A{header+1}"
@@ -281,6 +299,11 @@ def selftest():
                 if t["bands"]:assert sum(n for _,n in t["bands"])==len(t["headers"])
             assert page(rid,view=view).status_code==200
     assert download("lenceria_semanal","2026-11-01","2026-11-30","TODAS","","xlsx").body.startswith(b"PK")
+    from openpyxl import load_workbook
+    for rid in ("lenceria_semanal","calcetas"):
+        data=download(rid,"2026-11-01","2026-11-30","TODAS","","xlsx").body
+        book=load_workbook(BytesIO(data));assert book.active["A3"].value=="Venta neta" and book.active["D3"].value=="Meta";book.close()
+        assert download(rid,"2026-11-01","2026-11-30","TODAS","","pdf").body.startswith(b"%PDF-")
     from reportes_comerciales_semanal_salida import selftest as test_semanal
     test_semanal()
 if __name__=="__main__":selftest()
