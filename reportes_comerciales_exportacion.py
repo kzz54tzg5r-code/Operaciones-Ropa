@@ -104,7 +104,10 @@ def exportar_excel(report_id,root,payload):
         raise NotImplementedError("Mapeo de plantilla aún no validado")
     path=Path(root)/report.template
     if not path.is_file():raise FileNotFoundError(report.template)
-    wb=load_workbook(path)
+    if report_id=="posicionamiento":
+        from reportes_comerciales_posicionamiento_compacto import exportar
+        return exportar(path,payload)
+    wb=load_workbook(path,keep_links=False)
     try:
         selected=adapters[report.adapter](wb,payload)
         result=BytesIO()
