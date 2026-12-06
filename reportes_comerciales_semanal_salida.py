@@ -45,8 +45,56 @@ def imagen(t,start,end,shop,title):
     center(shop+" · DEMOSTRACIÓN - DATOS FICTICIOS",w/2,h-20,font(18),"#526982")
     b=BytesIO();im.save(b,format="PNG");return b.getvalue()
 
+def indicadores(t):
+    r=t["rows"][-1][0]
+    return [("Venta neta",f"${r[4]:,.0f}"),("Meta",f"${r[3]:,.0f}"),("Alcance",pct(ratio(r[4],r[3]))),("Crecimiento",pct(ratio(r[4]-r[2],r[2])))]
+
+def pdf(t,start,end,shop,title,fmt):
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.colors import HexColor
+    widths=[30,123,83,83,83,82,82,63,63,54,54,54,58,55,49]
+    w=sum(widths)+28;rh=16;header_h=34
+    # Compact summary at the top, followed by the complete ranking.
+    h=170+header_h+rh*(len(t["rows"])+1)
+    buf=BytesIO();c=canvas.Canvas(buf,pagesize=(w,h),pageCompression=1)
+    c.setTitle(title+" - "+periodo(start,end)+" - DEMOSTRACIÓN")
+    def box(x,y,ww,hh,text,fill="#FFFFFF",bold=False,align="center",size=8):
+        c.setFillColor(HexColor(fill));c.setStrokeColor(HexColor("#9AABBE"));c.setLineWidth(.4)
+        c.rect(x,y,ww,hh,fill=1,stroke=1)
+        c.setFillColor(HexColor("#172C48"));fn="Helvetica-Bold" if bold else "Helvetica"
+        while c.stringWidth(str(text),fn,size)>ww-5 and size>4.5:size-=.25
+        c.setFont(fn,size)
+        yy=y+(hh-size)/2+1
+        if align=="left":c.drawString(x+3,yy,str(text))
+        elif align=="right":c.drawRightString(x+ww-3,yy,str(text))
+        else:c.drawCentredString(x+ww/2,yy,str(text))
+    c.setFillColor(HexColor("#19365C"));c.setFont("Helvetica-Bold",16);c.drawCentredString(w/2,h-23,title.upper())
+    c.setFont("Helvetica",11);c.drawCentredString(w/2,h-40,periodo(start,end)+" · "+shop)
+    c.setFont("Helvetica-Bold",9);c.drawCentredString(w/2,h-55,"DEMOSTRACIÓN - DATOS FICTICIOS")
+    kw=(w-28)/4
+    for i,(name,val) in enumerate(indicadores(t)):
+        x=14+i*kw;box(x,h-80,kw,16,name,"#B4C6E7",True);box(x,h-110,kw,30,val,"#F0F4F9",True,size=15)
+    y=h-134
+    x=14;i=0
+    for label,n in t["bands"]:
+        ww=sum(widths[i:i+n]);box(x,y,ww,rh,label,"#DCE8F4",True);x+=ww;i+=n
+    y-=header_h
+    x=14
+    for i,name in enumerate(t["headers"]):
+        box(x,y,widths[i],header_h,name,"#B4C6E7",True);x+=widths[i]
+    y-=rh
+    for r,k in t["rows"]:
+        x=14
+        for i,(v,f) in enumerate(zip(r,t["fmt"])):
+            fill="#FFF2CC" if k=="total" else "#FFFFFF"
+            if i in (7,8,11) and isinstance(v,(int,float)):fill="#A9D9AD" if v>=0 else "#F8C5BC"
+            box(x,y,widths[i],rh,fmt(v,f),fill,k=="total","left" if i==1 else "right" if f!="t" else "center")
+            x+=widths[i]
+        y-=rh
+    c.showPage();c.save();return buf.getvalue()
+
 def selftest():
-    from reportes_comerciales_vistas_excel import build
+    from reportes_comerciales_vistas_excel import build,fmt
     from PIL import Image
     for rid in ("lenceria_semanal","calcetas"):
         t,_,_=build(rid,"2026-11-01","2026-11-30","TODAS","")
@@ -54,4 +102,5 @@ def selftest():
         assert abs(total[4]/total[3]-1-total[8])<1e-9
         assert "Alcance por tienda" in html(t[0],"2026-11-01","2026-11-30")
         Image.open(BytesIO(imagen(t[0],"2026-11-01","2026-11-30","TODAS",rid))).verify()
+        assert pdf(t[0],"2026-11-01","2026-11-30","TODAS",rid,fmt).startswith(b"%PDF-")
 if __name__=="__main__":selftest()
