@@ -41,10 +41,10 @@ def filename(start,end,ext,summary=False):
 
 def html(tables,start,end,shop,fmt):
     head=escape(periodo(start,end))
-    out=['<section class="sheet light"><h2 style="background:#006568;color:white">ALCANCE POR SUBCATEGORÍA · '+head+'</h2><div class="scroll"><table style="width:100%;min-width:360px"><thead><tr><th>Subcategoría</th><th>Alcance</th></tr></thead><tbody>']
+    out=['<style>.alcance-compacto{width:100%;max-width:500px;margin:8px auto 12px}.alcance-compacto h2{font-size:12px;padding:5px 7px;line-height:1.25}.alcance-compacto table{width:100%;min-width:0;table-layout:fixed;font-size:11px}.alcance-compacto th,.alcance-compacto td{padding:3px 5px;line-height:1.2;min-width:0;white-space:normal}.alcance-compacto th:first-child{width:72%}.alcance-compacto th:last-child{width:28%}@media(max-width:600px){.alcance-compacto{max-width:340px;width:96%}.alcance-compacto h2{font-size:11px;padding:4px}.alcance-compacto table{font-size:10px}.alcance-compacto th,.alcance-compacto td{padding:3px 4px}}</style><section class="sheet light alcance-compacto"><h2 style="background:#006568;color:white">ALCANCE POR SUBCATEGORÍA · '+head+'</h2><div class="scroll"><table><thead><tr><th>Subcategoría</th><th>Alcance</th></tr></thead><tbody>']
     for name,v in resumen(tables):
         width=max(0,min(100,100*(v or 0)))
-        out.append(f'<tr><td style="background:#dce8f4;text-align:center">{escape(name)}</td><td style="min-width:110px;text-align:center;font-weight:bold;background:linear-gradient(90deg,#79c995 {width}%,white {width}%)">{pct(v)}</td></tr>')
+        out.append(f'<tr><td style="background:#dce8f4;text-align:center">{escape(name)}</td><td style="text-align:center;font-weight:bold;background:linear-gradient(90deg,#79c995 {width}%,white {width}%)">{pct(v)}</td></tr>')
     out.append('</tbody></table></div></section><section class="sheet light"><h2>POSICIONAMIENTO POR SUBCATEGORÍA · '+head+'</h2><div class="scroll" style="max-height:none"><table><thead><tr>')
     out.extend(f'<th>{escape(h)}</th>' for h in tables[0]["headers"])
     out.append('</tr></thead><tbody>')
@@ -194,6 +194,7 @@ def selftest():
     assert periodo(a,b)=="Del 1 al 22 de noviembre de 2026"
     assert len(resumen(t))==7 and total(t)[3]==sum(x["rows"][-1][0][3] for x in t)
     assert html(t,a,b,"TODAS",fmt).count('rowspan="19"')==7
+    assert 'sheet light alcance-compacto' in html(t,a,b,"TODAS",fmt)
     im=Image.open(BytesIO(imagen(t,a,b,"TODAS")));assert im.format=="PNG";im.verify()
     assert pdf(t,a,b,"TODAS",fmt).startswith(b"%PDF-")
     wb=load_workbook(BytesIO(excel(t,a,b,"TODAS")));assert len(wb.sheetnames)==1
