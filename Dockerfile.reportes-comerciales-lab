@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-calc fonts-liberation && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir fastapi==0.116.1 uvicorn==0.35.0 httpx==0.28.1 python-multipart==0.0.20 openpyxl==3.1.5 xlrd==2.0.2
+COPY reportes_comerciales_*.py /app/
+ENV REPORTES_COMERCIALES_PDF=1 PYTHONUNBUFFERED=1 PORT=10000
+RUN python -m compileall -q /app
+CMD ["sh","-c","exec uvicorn reportes_comerciales_smoke:app --host 0.0.0.0 --port ${PORT} --workers 1"]
