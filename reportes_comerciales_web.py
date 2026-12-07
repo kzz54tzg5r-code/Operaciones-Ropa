@@ -38,6 +38,7 @@ def install(web, *, enabled=None):
     if enabled is None:enabled=os.environ.get("REPORTES_COMERCIALES_ENABLED")=="1"
     if not enabled:return
     from reportes_comerciales_cargas import importar,cobertura
+    from reportes_comerciales_lote import autorizaciones
     from reportes_comerciales_orquestador import config,generar
     from reportes_comerciales_exportacion import REPORTS,catalogo,exportar_excel,exportar_pdf
     from reportes_comerciales_pdf import disponible,renderizar
@@ -72,7 +73,8 @@ def install(web, *, enabled=None):
         with closing(read_db()) as db:
             if rid!="levis" and not cobertura(db,"ventas",inicio,fin):
                 return dict(estado="PENDIENTE",periodo=[inicio,fin],motivo="Faltan fechas en el histórico",filas=[])
-            return generar(db,rid,inicio,fin,config(cfg),templates,corte=corte)
+            auth=autorizaciones(templates,inicio)
+            return generar(db,rid,inicio,fin,config(cfg),templates,corte=corte,autorizaciones=auth)
 
     @web.app.get("/api/reportes-comerciales/estado")
     def estado(request:Request):
@@ -82,7 +84,8 @@ def install(web, *, enabled=None):
             with closing(read_db()) as db:
                 rows=[dict(tipo=t,inicio=a,fin=b,actor=who,fecha=f) for t,a,b,who,f in db.execute("SELECT tipo,inicio,fin,actor,creado FROM comercial_cargas WHERE activa=1 ORDER BY inicio DESC")]
         return JSONResponse(dict(estado="LABORATORIO",alcance=scope,puede_cargar=u["role"] in WRITE_ROLES and not u.get("view_role"),
-             configuracion=cfg.is_file(),plantillas=catalogo(templates),cargas=rows,pdf=disponible()),headers={"Cache-Control":"no-store"})
+             configuracion=cfg.is_file(),plantillas=catalogo(templates),cargas=rows,pdf=disponible(),
+             autorizaciones={n:(templates/n).is_file() for n in ("Basicos_Otono_Conciliacion.xlsx","Levis_Conciliacion.xlsx","Autorizaciones_Comerciales.xlsx")}),headers={"Cache-Control":"no-store"})
 
     @web.app.post("/api/reportes-comerciales/carga")
     async def carga(request:Request):
@@ -134,7 +137,7 @@ def install(web, *, enabled=None):
         if not LOCK.acquire(blocking=False):raise HTTPException(409,"Otra operación comercial en curso")
         try:
             try:payload=report_payload(rid,inicio,fin,corte)
-            except ValueError:raise HTTPException(422,"Periodo o configuración inválida")
+            except (ValueError,KeyError,TypeError,StopIteration):raise HTTPException(422,"Periodo, configuración o autorizaciones inválidos")
             if formato=="json":return JSONResponse(payload,headers={"Cache-Control":"no-store"})
             if payload.get("estado")=="PENDIENTE":raise HTTPException(409,payload.get("motivo","Datos pendientes"))
             try:
@@ -187,11 +190,17 @@ def install(web, *, enabled=None):
             except (ValueError,OverflowError):raise HTTPException(422,"Periodo inválido")
             if not cfg.is_file() or not dbpath.is_file():raise HTTPException(409,"Configuración o histórico pendiente")
             if shutil.disk_usage(root).free<300*1024*1024:raise HTTPException(507,"Espacio insuficiente para instantánea")
-            payloads={rid:report_payload(rid,a,b,corte) for rid in ids}
+            try:payloads={rid:report_payload(rid,a,b,corte) for rid in ids}
+            except (ValueError,KeyError,TypeError,StopIteration):raise HTTPException(409,"Catálogos o autorizaciones inválidos; no se cerró")
             pendientes=[rid for rid,p in payloads.items() if p.get("estado")!="PRUEBA_NO_OFICIAL"]
             if pendientes:raise HTTPException(409,detail={"motivo":"Reportes pendientes; no se cerró","reportes":pendientes})
             data,control=generar_paquete(templates,payloads,[a,b],formato="excel")
-            try:result=guardar_cierre(dbpath,tipo,anio,numero,str(u["username"]),hashlib.sha256(cfg.read_bytes()).hexdigest(),data,control)
+            version=hashlib.sha256()
+            for path in [cfg]+[templates/n for n in ("Basicos_Otono_Conciliacion.xlsx","Levis_Conciliacion.xlsx","Autorizaciones_Comerciales.xlsx") if (templates/n).is_file()]:
+                version.update(path.name.encode()+b"\\0")
+                with path.open("rb") as source:
+                    while chunk:=source.read(1024*1024):version.update(chunk)
+            try:result=guardar_cierre(dbpath,tipo,anio,numero,str(u["username"]),version.hexdigest(),data,control)
             except ValueError:raise HTTPException(409,"Cierre no realizado: periodo duplicado, cobertura o exportación pendiente")
             return JSONResponse(result,headers={"Cache-Control":"no-store"})
         finally:LOCK.release()
