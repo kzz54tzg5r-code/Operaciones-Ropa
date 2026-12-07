@@ -175,7 +175,7 @@ def download(start,end,shop,family,formato):
     elif formato in ("xlsx","pdf"):
         data,names=workbook(d,start,end,shop,family);mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         if formato=="pdf":
-            from reportes_comerciales_pdf import renderizar
+            from reportes_comerciales_pdf_demo import renderizar_demo as renderizar
             try:data=renderizar(data,names);mime="application/pdf"
             except Exception:raise HTTPException(503,"Conversor PDF ocupado o no disponible")
     else:raise HTTPException(422,"Formato inválido")
