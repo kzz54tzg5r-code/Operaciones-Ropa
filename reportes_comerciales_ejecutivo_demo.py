@@ -78,11 +78,13 @@ NOTE="Universo parcial de demostración: Ropa, Lencería y siete subcategorías 
 
 def html(start,end,shop,family):
     from reportes_comerciales_vistas_excel import STORES,REPORTS
+    from reportes_comerciales_controles_demo import selector,narrative_html
+    controls=selector(start,end)
     d=summary(dataset(start,end,shop,family));t=d["total"]
     q=urlencode(dict(inicio=start,fin=end,tienda=shop,familia=family))
     def options(items,value):return "".join(f'<option {"selected" if x==value else ""}>{escape(x)}</option>' for x in items)
     out=['<style>.ej-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:6px;margin:8px 0}.ej-card{background:white;border:1px solid #c5d2e0;padding:9px;color:#19365c}.ej-card b{display:block;font-size:19px;margin-top:4px;overflow-wrap:anywhere}.ej-tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:8px}.ej-tables section{min-width:0}.ej-tables table{font-size:11px}.ej-tables td,.ej-tables th{padding:4px 6px}.ej-tables .scroll{max-height:370px}.ej-compact td:first-child{white-space:normal}@media(max-width:600px){.ej-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.ej-card b{font-size:17px}}</style><h1>Centro Ejecutivo Comercial</h1><p class="meta">'+escape(periodo(start,end))+' · '+escape(shop)+' · '+escape(family)+'</p>']
-    out.append(f'<form action="/"><label>Desde<input type=date name=inicio value="{escape(start)}" required></label><label>Hasta<input type=date name=fin value="{escape(end)}" required></label><label>Tienda<select name=tienda>{options(["TODAS"]+STORES,shop)}</select></label><label>Familia RLN<select name=familia>{options(FAMILIES,family)}</select></label><button>Consultar</button></form>')
+    out.append(f'<form action="/">{controls}<label>Desde<input type=date name=inicio value="{escape(start)}" required></label><label>Hasta<input type=date name=fin value="{escape(end)}" required></label><label>Tienda<select name=tienda>{options(["TODAS"]+STORES,shop)}</select></label><label>Familia RLN<select name=familia>{options(FAMILIES,family)}</select></label><button>Consultar</button></form>')
     out.append('<div class=actions>'+''.join(f'<a class=btn href="/ejecutivo/archivo?{escape(q,quote=True)}&amp;formato={ext}">Descargar {label}</a>' for ext,label in (("xlsx","Excel"),("pdf","PDF"),("png","imagen PNG")))+'</div><div class=ej-cards>')
     for n,v,k in metrics(t):out.append(f'<div class=ej-card><small>{escape(n)}</small><b>{format_value(v,k)}</b></div>')
     out.append('</div><div class=ej-cards>')
@@ -108,7 +110,7 @@ def html(start,end,shop,family):
     section("Tiendas bajo meta · mayor brecha",d["focus"],[0,1,2,3,10])
     section("Top 10 subcategorías",d["cats"][:10],[0,1,3,5,9])
     section("Alertas de inventario · DDI > 120",sorted(d["ddi_alerts"],key=lambda x:-x[1][5]/x[1][6]),[0,8,9,3])
-    out.append('</div><p class=meta>'+escape(NOTE)+'</p><h2>Acceso a los nueve reportes</h2><div class=tiles>')
+    out.append('</div><p class=meta>'+escape(NOTE)+'</p>'+narrative_html(d,start,end,shop,family)+'<h2>Acceso a los nueve reportes</h2><div class=tiles>')
     for rid,name in REPORTS.items():
         url="/vista/"+rid+"?"+urlencode(dict(inicio=start,fin=end,tienda=shop))
         out.append(f'<a href="{escape(url,quote=True)}">{escape(name)}</a>')
@@ -194,5 +196,6 @@ def selftest():
     assert len(d["stores"])==19 and len(d["families"])==2
     assert sum(summary(dataset(a,b,"TODAS",f))["total"][1] for f in FAMILIES[1:])==d["total"][1]
     assert "Centro Ejecutivo Comercial" in html(a,b,"TODAS","TODAS")
+    assert "Copiar resumen" in html(a,b,"TODAS","TODAS")
     wb=load_workbook(BytesIO(download(a,b,"TODAS","TODAS","xlsx").body));assert len(wb.sheetnames)==7;wb.close()
     Image.open(BytesIO(download(a,b,"TODAS","TODAS","png").body)).verify()
