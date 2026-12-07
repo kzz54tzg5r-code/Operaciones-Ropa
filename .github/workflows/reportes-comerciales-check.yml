@@ -10,7 +10,7 @@ permissions:
 jobs:
   prueba:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,3 +35,9 @@ jobs:
           PY
       - name: Validación HTTP integral de todas las vistas y formatos
         run: python reportes_comerciales_integral_demo_test.py
+      - name: Preparar navegador de pruebas
+        run: |
+          python -m pip install playwright==1.56.0 uvicorn==0.35.0
+          python -m playwright install chromium
+      - name: Validación en escritorio y móvil
+        run: python reportes_comerciales_navegador_demo_test.py
