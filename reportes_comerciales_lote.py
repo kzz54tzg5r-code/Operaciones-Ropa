@@ -16,7 +16,7 @@ from reportes_comerciales_orquestador import config,generar
 from reportes_comerciales_paquete import generar_paquete
 from reportes_comerciales_pdf import disponible,renderizar
 
-def autorizaciones(root):
+def autorizaciones(root,inicio=None):
     """Lee catálogos editables de forma explícita, sin aprobar candidatos automáticamente."""
     from openpyxl import load_workbook
     from reportes_comerciales_rln import key
@@ -37,8 +37,31 @@ def autorizaciones(root):
         result["basicos_ids"]=dict(cat)
     if (root/"Levis_Conciliacion.xlsx").is_file():
         result["levis_ids"]={ident(r["ID artículo"]) for r in rows("Levis_Conciliacion.xlsx","Catalogo candidatos") if key(r["Incluir"])=="SI"}
-    # Distribuciones y clasificación parte alta/baja deben venir de un catálogo
-    # aprobado para el periodo, no inferirse de un nombre ni de otro mes.
+    # Reglas privadas opcionales, nunca inferidas. Sólo filas explícitamente autorizadas.
+    if (root/"Autorizaciones_Comerciales.xlsx").is_file():
+        import math
+        from collections import defaultdict
+        shares=defaultdict(dict)
+        for r in rows("Autorizaciones_Comerciales.xlsx","Calcetas REGLA"):
+            if key(r["Autorización"])!="SI":continue
+            y,m=int(r["Año"]),int(r["Mes"]);t=key(r["Tienda"]);v=r["Regla"]
+            if not 2000<=y<=2100 or not 1<=m<=12 or not t or isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or not 0<=v<=1:
+                raise ValueError("Regla Calcetas inválida; usar porcentaje decimal")
+            if t in shares[y,m]:raise ValueError("Regla Calcetas duplicada")
+            shares[y,m][t]=v
+        if any(abs(sum(s.values())-1)>1e-8 for s in shares.values()):raise ValueError("Regla Calcetas debe sumar 100% por mes")
+        if inicio:
+            d=date.fromisoformat(inicio)
+            if (d.year,d.month) in shares:result["calcetas_participaciones"]=shares[d.year,d.month]
+        parts={}
+        for r in rows("Autorizaciones_Comerciales.xlsx","Levis clasificación"):
+            if key(r["Autorización"])!="SI":continue
+            f,g,s,part=(key(r[k]) for k in ("Familia RLN","Grupo RLN","Subcategoría","Parte"))
+            if g=="ROPA CAB":g="ROPA CABALLERO"
+            if not f or not g or not s or part not in ("PARTE ALTA","PARTE BAJA","ACCESORIOS"):raise ValueError("Clasificación Levi's inválida")
+            if (f,g,s) in parts:raise ValueError("Clasificación Levi's duplicada")
+            parts[f,g,s]=part
+        if parts:result["levis_clasificacion"]=parts
     return result
 
 def ejecutar(dbpath,cfgpath,root,inicio,fin,output,*,corte=None,formato="excel",selected=None,auth=None):
@@ -51,9 +74,10 @@ def ejecutar(dbpath,cfgpath,root,inicio,fin,output,*,corte=None,formato="excel",
     ids=list(REPORTS) if selected is None else list(dict.fromkeys(selected))
     if not ids or set(ids)-set(REPORTS):raise ValueError("Selección de reportes inválida")
     payloads={}
+    auth=auth if auth is not None else autorizaciones(root,inicio)
     with closing(sqlite3.connect(Path(dbpath).resolve().as_uri()+"?mode=ro",uri=True)) as db:
         for rid in ids:
-            try:payloads[rid]=generar(db,rid,inicio,fin,cfg,root,corte=corte,autorizaciones=auth if auth is not None else autorizaciones(root))
+            try:payloads[rid]=generar(db,rid,inicio,fin,cfg,root,corte=corte,autorizaciones=auth)
             except Exception as exc:payloads[rid]=dict(periodo=[inicio,fin],estado="PENDIENTE",motivo=type(exc).__name__+": "+str(exc),filas=[])
     # El paquete conserva un registro de TODOS los reportes solicitados.
     data,control=generar_paquete(root,payloads,[inicio,fin],formato=formato,renderer=renderizar if disponible() else None)
