@@ -1,0 +1,59 @@
+"""Validación aislada de la integración: sin usuarios ni bases de producción."""
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from types import SimpleNamespace
+import gzip,json
+from fastapi import FastAPI,HTTPException,Request
+from fastapi.testclient import TestClient
+from reportes_privados_integracion import install,import_package,open_db,query_data
+
+def run():
+    with TemporaryDirectory() as tmp:
+        root=Path(tmp);app=FastAPI()
+        def current(request):
+            role=request.headers.get("X-Test-Role")
+            if not role:return None
+            return dict(username="prueba",role=role,real_role=role,view_role=request.headers.get("X-Test-Preview",""),must_change_password=request.headers.get("X-Test-Password")=="1")
+        def require(request,roles=None):
+            u=current(request)
+            if not u:raise HTTPException(401,"Sesión requerida")
+            if roles and u["role"] not in roles:raise HTTPException(403,"No autorizado")
+            return u
+        m=SimpleNamespace(app=app,DATA_ROOT=root,current_user=current,require_user=require)
+        install(m)
+        src=root/"test.gz"
+        rows=[["v","2025-11-01","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,5,1,100,60],["v","2026-11-01","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,10,2,150,90],["v","2026-11-01","TIENDA A","OTROS","CALCETINES","CALCETAS",0,3,0,50,20],["i","2026-12-07","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,30,2,32,1000,3,0]]
+        with gzip.open(src,"wt") as f:
+            for x in [{"schema":"PS_RC_AGREGADO_1","estado":"REVISION_NO_OFICIAL"},*rows,{"fin":True,"filas":{"v":3,"i":1},"totales":{"v":[18,3,300,170],"i":[30,2,32,1000,3,0]}}]:f.write(json.dumps(x)+"\n")
+        with TestClient(app) as c:
+            admin={"X-Test-Role":"admin"};director={"X-Test-Role":"director"};store={"X-Test-Role":"tienda"}
+            assert c.get("/menu",follow_redirects=False).status_code==303
+            assert c.get("/menu",headers=store,follow_redirects=False).status_code==303
+            assert "Entrar a Reportes" in c.get("/menu",headers=admin).text
+            assert c.get("/reportes-comerciales").status_code==401
+            assert c.get("/reportes-comerciales",headers=store).status_code==403
+            assert c.get("/reportes-comerciales/administracion",headers=director).status_code==403
+            assert c.get("/reportes-comerciales",headers={**admin,"X-Test-Password":"1"}).status_code==403
+            assert "Sin base publicada" in c.get("/reportes-comerciales",headers=admin).text
+            endpoint="/api/reportes-comerciales/cargar-agregado"
+            origin={"Origin":"https://operaciones-ropa.onrender.com"}
+            assert c.post(endpoint,headers={**admin,"Origin":"https://otro.example"},content=src.read_bytes()).status_code==403
+            assert c.post(endpoint,headers={**director,**origin},content=src.read_bytes()).status_code==403
+            assert c.post(endpoint,headers={**admin,**origin,"X-Test-Preview":"admin"},content=src.read_bytes()).status_code==403
+            r=c.post(endpoint,headers={**admin,**origin},content=src.read_bytes())
+            assert r.status_code==200,r.text
+            assert c.post(endpoint,headers={**admin,**origin},content=src.read_bytes()).status_code==422
+            path=root/"reportes_comerciales_independiente"/"agregado.sqlite"
+            before=path.read_bytes()
+            assert c.post(endpoint+"?reemplazar=true",headers={**admin,**origin},content=b"bad").status_code==422
+            assert path.read_bytes()==before
+            with open_db(path) as db:
+                d=query_data(db,"2026-11-01","2026-11-01","ejecutivo","TODAS","TODAS","")
+                assert d["total"][0]==200 and d["old"][0]==100
+                assert query_data(db,"2026-11-01","2026-11-01","disney","TODAS","TODAS","")["total"][0]==150
+            assert "$200" in c.get("/reportes-comerciales?inicio=2026-11-01&fin=2026-11-01",headers=director).text
+            assert "pendiente" in c.get("/reportes-comerciales?reporte=basicos",headers=director).text.lower()
+            assert c.get("/reportes-comerciales?inicio=mal",headers=admin).status_code==422
+        assert not (root/"operaciones_ropa_users.sqlite3").exists()
+    print("OK: menú, roles, sesión, origen, carga, reemplazo atómico, venta y Disney")
+if __name__=="__main__":run()
