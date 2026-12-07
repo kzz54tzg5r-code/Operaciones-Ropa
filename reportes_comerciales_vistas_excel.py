@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse,Response
 from openpyxl import Workbook
 from openpyxl.styles import Font,PatternFill,Border,Side,Alignment
 from openpyxl.utils import get_column_letter
-from reportes_comerciales_pdf import renderizar
+from reportes_comerciales_pdf_demo import renderizar_demo as renderizar
 
 REPORTS={"posicionamiento":"Posicionamiento","lenceria_semanal":"Lencería semanal","calcetas":"Calcetas","ropa_mensual":"Ropa mensual","lenceria_mensual":"Lencería mensual","disney":"Disney","basicos":"Básicos Otoño","levis":"Levi’s","proyecciones":"Proyecciones"}
 STORES="IZTAPALAPA|VALLEJO|ECATEPEC|TOLUCA|ARCO NORTE|IXTAPALUCA|PUEBLA|PUEBLA SUR|QUERÉTARO|CENTRO HISTÓRICO|OLIVAR DEL CONDE|LEÓN|AGUASCALIENTES|VERACRUZ|NAUCALPAN|MIRAVALLE|ATEMAJAC|COM|DARKSTORE".split("|")
@@ -424,4 +424,6 @@ def selftest():
     assert b"data-period-mode" in page().body
     assert b'data-report="ejecutivo"' in page().body
     assert b'data-report="posicionamiento"' in page("posicionamiento").body
+    from reportes_comerciales_diseno_demo import page as design_page
+    assert b"design-catalog" in design_page().body
 if __name__=="__main__":selftest()
