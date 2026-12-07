@@ -17,20 +17,25 @@ def paquete(ids,inicio,fin,tienda,formato="xlsx",alcance="principal",exporter=do
     if not 1<=(b-a).days+1<=366 or tienda not in ["TODAS"]+STORES:
         raise HTTPException(422,"Periodo o tienda inválidos")
     ids=list(dict.fromkeys(ids))
-    if not ids or set(ids)-set(REPORTS) or formato not in ("xlsx","pdf","ambos") or alcance not in ("principal","todas"):
+    if not ids or set(ids)-set(REPORTS) or formato not in ("xlsx","pdf","png","ambos","todos") or alcance not in ("principal","todas"):
         raise HTTPException(422,"Selección inválida")
     views=[(rid,i,v) for rid in ids for i,v in enumerate(VIEWS.get(rid,["REPORTE"]) if alcance=="todas" else VIEWS.get(rid,["REPORTE"])[:1],1)]
-    if formato in ("pdf","ambos") and len(views)>3:
-        raise HTTPException(422,"En este laboratorio gratuito, PDF se limita a tres vistas por ZIP. Usa Excel para todas las vistas.")
+    if formato in ("pdf","ambos","todos") and len(views)>12:
+        raise HTTPException(422,"Por estabilidad del laboratorio gratuito, divide los PDF en paquetes de hasta 12 vistas. Los nueve reportes principales caben en un paquete.")
+    formats={"ambos":("xlsx","pdf"),"todos":("xlsx","pdf","png")}.get(formato,(formato,))
     out=BytesIO();control=[]
     with ZipFile(out,"w",ZIP_DEFLATED) as z:
         for rid,i,v in views:
-            for ext in ("xlsx","pdf") if formato=="ambos" else (formato,):
-                filename=f"DEMO_{rid}_{i:02d}_{inicio}_{fin}.{ext}"
-                item=dict(reporte=rid,vista=v,formato=ext)
+            for ext in formats:
+                effective_start=inicio
+                if rid=="disney":effective_start=date.fromisoformat(fin).replace(month=1,day=1).isoformat()
+                if rid=="basicos":effective_start=date.fromisoformat(fin).replace(month=5,day=1).isoformat()
+                if rid=="proyecciones":effective_start=date.fromisoformat(fin).replace(day=1).isoformat()
+                filename=f"DEMO_{rid}_{i:02d}_{effective_start}_{fin}.{ext}"
+                item=dict(reporte=rid,vista=v,formato=ext,periodo_efectivo=[effective_start,fin])
                 try:
                     data=exporter(rid,inicio,fin,tienda,v,ext).body
-                    if not data.startswith(b"PK" if ext=="xlsx" else b"%PDF-"):raise ValueError("Formato inválido")
+                    if not data.startswith({"xlsx":b"PK","pdf":b"%PDF-","png":b"\x89PNG"}[ext]):raise ValueError("Formato inválido")
                     z.writestr(filename,data);item.update(estado="GENERADO",archivo=filename)
                 except Exception:item.update(estado="PENDIENTE",motivo="No se pudo generar esta vista")
                 control.append(item)
@@ -54,7 +59,7 @@ def selftest():
         assert len(json.loads(z.read("CONTROL.json"))["archivos"])==9
     data=paquete(["disney"],"2026-11-01","2026-11-30","TODAS","ambos","todas",fake)
     with ZipFile(BytesIO(data)) as z:assert len(z.namelist())==5
-    try:paquete(list(REPORTS),"2026-11-01","2026-11-30","TODAS","pdf",exporter=fake)
+    try:paquete(list(REPORTS),"2026-11-01","2026-11-30","TODAS","pdf","todas",fake)
     except HTTPException as exc:assert exc.status_code==422
     else:raise AssertionError("Debe limitar PDF")
     # Una descarga real de Excel, además del control de selección.
