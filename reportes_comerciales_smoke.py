@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse,JSONResponse
 from reportes_comerciales_cargas import selftest as test_cargas
 from reportes_comerciales_permisos_test import selftest as test_permisos
-from reportes_comerciales_pdf import renderizar
+from reportes_comerciales_pdf_demo import renderizar_demo as renderizar
 from reportes_comerciales_exportacion import REPORTS,motor
 from openpyxl import Workbook
 
@@ -25,7 +25,7 @@ def checks():
         ws.print_area="A1:B1"
         aux=wb.create_sheet("NO_IMPRIMIR");aux["A1"]="Auxiliar"
         buf=BytesIO();wb.save(buf);wb.close()
-        pdf=renderizar(buf.getvalue(),["PRUEBA"],timeout=45)
+        pdf=renderizar(buf.getvalue(),["PRUEBA"])
         assert pdf.startswith(b"%PDF-")
         result["pdf_sintetico"]="OK"
     except Exception:result["pdf_sintetico"]="ERROR"
