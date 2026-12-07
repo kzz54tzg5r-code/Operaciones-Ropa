@@ -85,7 +85,7 @@ def html(start,end,shop,family):
     def options(items,value):return "".join(f'<option {"selected" if x==value else ""}>{escape(x)}</option>' for x in items)
     out=['<style>.ej-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:6px;margin:8px 0}.ej-card{background:white;border:1px solid #c5d2e0;padding:9px;color:#19365c}.ej-card b{display:block;font-size:19px;margin-top:4px;overflow-wrap:anywhere}.ej-tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:8px}.ej-tables section{min-width:0}.ej-tables table{font-size:11px}.ej-tables td,.ej-tables th{padding:4px 6px}.ej-tables .scroll{max-height:370px}.ej-compact td:first-child{white-space:normal}@media(max-width:600px){.ej-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.ej-card b{font-size:17px}}</style><h1>Centro Ejecutivo Comercial</h1><p class="meta">'+escape(periodo(start,end))+' · '+escape(shop)+' · '+escape(family)+'</p>']
     out.append(f'<form action="/">{controls}<label>Desde<input type=date name=inicio value="{escape(start)}" required></label><label>Hasta<input type=date name=fin value="{escape(end)}" required></label><label>Tienda<select name=tienda>{options(["TODAS"]+STORES,shop)}</select></label><label>Familia RLN<select name=familia>{options(FAMILIES,family)}</select></label><button>Consultar</button></form>')
-    out.append('<div class=actions>'+''.join(f'<a class=btn href="/ejecutivo/archivo?{escape(q,quote=True)}&amp;formato={ext}">Descargar {label}</a>' for ext,label in (("xlsx","Excel"),("pdf","PDF"),("png","imagen PNG")))+'</div><div class=ej-cards>')
+    out.append('<div class=actions>'+''.join(f'<a class=btn href="/ejecutivo/archivo?{escape(q,quote=True)}&amp;formato={ext}">Descargar {label}</a>' for ext,label in (("xlsx","Excel"),("pdf","PDF"),("png","imagen PNG")))+f'<a class="btn" style="background:#19365c;color:white" href="/ejecutivo/storytelling?{escape(q,quote=True)}">Ver Storytelling Ejecutivo</a></div><div class=ej-cards>')
     for n,v,k in metrics(t):out.append(f'<div class=ej-card><small>{escape(n)}</small><b>{format_value(v,k)}</b></div>')
     out.append('</div><div class=ej-cards>')
     for n,v in (("Tiendas bajo meta",len(d["focus"])),("Subcategorías/grupos con DDI > 120",len(d["ddi_alerts"]))):
@@ -182,6 +182,8 @@ def download(start,end,shop,family,formato):
     return Response(data,media_type=mime,headers={"Content-Disposition":f'attachment; filename="DEMO_ejecutivo_{start}_al_{end}.{formato}"',"Cache-Control":"no-store"})
 
 def install(app):
+    from reportes_comerciales_storytelling_demo import install as install_storytelling
+    install_storytelling(app)
     @app.get("/ejecutivo/archivo")
     def archivo(inicio:str="2026-11-01",fin:str="2026-11-30",tienda:str="TODAS",familia:str="TODAS",formato:str="xlsx"):
         return download(inicio,fin,tienda,familia,formato)
@@ -197,5 +199,8 @@ def selftest():
     assert sum(summary(dataset(a,b,"TODAS",f))["total"][1] for f in FAMILIES[1:])==d["total"][1]
     assert "Centro Ejecutivo Comercial" in html(a,b,"TODAS","TODAS")
     assert "Copiar resumen" in html(a,b,"TODAS","TODAS")
+    assert "Ver Storytelling Ejecutivo" in html(a,b,"TODAS","TODAS")
+    from reportes_comerciales_storytelling_demo import selftest as test_storytelling
+    test_storytelling()
     wb=load_workbook(BytesIO(download(a,b,"TODAS","TODAS","xlsx").body));assert len(wb.sheetnames)==7;wb.close()
     Image.open(BytesIO(download(a,b,"TODAS","TODAS","png").body)).verify()
