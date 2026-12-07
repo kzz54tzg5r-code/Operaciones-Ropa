@@ -510,4 +510,8 @@ _install_operaciones_ac(web_app)
 from buen_fin_module import install as _install_buen_fin
 _install_buen_fin(web_app)
 
+# Integración aislada de áreas, sesión y almacenamiento comercial propios.
+from reportes_privados_integracion import install as _install_reportes_privados
+_install_reportes_privados(web_app)
+
 app = web_app.app
