@@ -1,0 +1,185 @@
+"""Menú de áreas y consultas comerciales privadas. No comparte tablas con Operativo.
+Carga agregada validada desde el paquete local; nunca recibe bases SQLite externas.
+"""
+from datetime import date
+from pathlib import Path
+from html import escape
+from urllib.parse import urlencode
+from contextlib import closing
+from io import BytesIO
+import gzip,json,math,os,sqlite3,shutil,tempfile,threading
+from fastapi import Request,HTTPException
+from fastapi.responses import HTMLResponse,Response,RedirectResponse
+from starlette.concurrency import run_in_threadpool
+
+READ=("superadmin","admin","director")
+WRITE=("superadmin","admin")
+REPORTS={"ejecutivo":"Centro Ejecutivo","posicionamiento":"Posicionamiento","lenceria_semanal":"Lencería semanal","calcetas":"Calcetas","ropa_mensual":"Ropa mensual","lenceria_mensual":"Lencería mensual","disney":"Disney","basicos":"Básicos Otoño","levis":"Levi's","proyecciones":"Proyecciones"}
+MAX_COMPRESSED=16*1024*1024
+MAX_EXPANDED=160*1024*1024
+RESERVE=200*1024*1024
+LOCK=threading.Lock()
+HEADERS={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex","Referrer-Policy":"same-origin","X-Frame-Options":"DENY"}
+CSS="""*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;color:#19365c;background:#eef1f6}header{background:#19365c;color:white;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:10px}header a{color:white}main{max-width:1450px;margin:auto;padding:16px}h1{font-size:24px;margin:12px 0}h2{font-size:17px}nav{display:flex;gap:6px;overflow:auto;padding:9px 0}a,button,select,input{font:inherit}a.btn,button{display:inline-block;padding:9px 13px;border:1px solid #b5c4d5;border-radius:6px;background:white;color:#19365c;text-decoration:none;white-space:nowrap;cursor:pointer}.primary,button{background:#19365c!important;color:white!important}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}.panel{background:white;border:1px solid #c8d2df;padding:16px;border-radius:8px;min-width:0;margin:8px 0}.hero{padding:24px;text-align:center}.hero h2{font-size:26px}.hero a{display:block;margin-top:20px}.notice{background:#fff4d7;padding:12px;color:#745111;margin:9px 0}.muted{font-size:12px;color:#586e87}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.card{background:white;border-top:4px solid #006568;padding:10px;overflow-wrap:anywhere}.card b{display:block;font-size:22px;margin-top:7px}.filters{display:flex;flex-wrap:wrap;align-items:end;gap:8px}label{display:grid;gap:4px;font-weight:bold;font-size:12px;min-width:0}input,select{padding:8px;border:1px solid #b5c4d5;max-width:100%}.scroll{max-width:100%;overflow:auto;max-height:430px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:6px;border:1px solid #c2d0e0;text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{background:#b4c6e7;position:sticky;top:0}tr:nth-child(even){background:#f4f6f9}@media(max-width:600px){main{padding:9px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.card b{font-size:18px}.filters label{flex:1 1 42%}h1{font-size:20px}}@media print{header,nav,form,button,.no-print{display:none!important}.scroll{max-height:none}body{background:white}}"""
+def e(v):return escape(str(v),quote=True)
+def html(title,body):
+    return HTMLResponse('<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'+e(title)+'</title><style>'+CSS+'</style><header><div><b>PRICE SHOES</b><br>Operaciones Ropa</div><a href="/menu">Menú principal</a></header><main>'+body+'</main></html>',headers=HEADERS)
+def actor(m,request,write=False):
+    u=m.require_user(request,WRITE if write else READ)
+    if u.get("must_change_password"):raise HTTPException(403,"Actualiza tu contraseña")
+    if write and (u.get("view_role") or u.get("real_role",u["role"])!=u["role"]):raise HTTPException(403,"Vista temporal no puede cargar")
+    return u
+def menu(m,request):
+    u=m.current_user(request)
+    if not u or u.get("must_change_password"):return RedirectResponse("/?area=operativo",status_code=303,headers=HEADERS)
+    m.require_user(request)
+    if u["role"] not in READ:return RedirectResponse("/?area=operativo",status_code=303,headers=HEADERS)
+    return html("Seleccionar área",'<h1>Selecciona tu área de trabajo</h1><p>Bienvenido, '+e(u["username"])+'</p><div class=grid><section class="panel hero"><h2>OPERATIVO</h2><p>Cambios y Muertos · Operación · Productividad · Recorridos · Análisis Comercial · Bonos · Checklist</p><a class="btn primary" href="/?area=operativo">Entrar a Operativo</a></section><section class="panel hero"><h2>REPORTES</h2><p>Centro Ejecutivo · Posicionamiento · Lencería · Calcetas · Ropa mensual · Disney · Básicos · Levi’s · Proyecciones</p><a class="btn primary" href="/reportes-comerciales">Entrar a Reportes</a></section></div>')
+def open_db(path):
+    return sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)
+def validate_date(v):
+    if not isinstance(v,str) or date.fromisoformat(v).isoformat()!=v:raise ValueError("Fecha inválida")
+    return v
+def import_package(source,dest,username,replace):
+    if dest.exists() and not replace:raise ValueError("Ya existe una carga; autoriza su sustitución")
+    free=shutil.disk_usage(dest.parent).free
+    if free<RESERVE+100*1024*1024:raise ValueError("Espacio insuficiente: se protege el histórico operativo (reserva 200 MB)")
+    fd,tmp=tempfile.mkstemp(prefix="rc-agregado-",suffix=".sqlite",dir=dest.parent);os.close(fd)
+    p=Path(tmp)
+    try:
+        counts={"v":0,"i":0};tot={"v":[0.]*4,"i":[0.]*6};expanded=0;done=False
+        with closing(sqlite3.connect(p)) as db, gzip.open(source,"rb") as f:
+            db.execute("PRAGMA journal_mode=DELETE");db.execute("PRAGMA cache_size=-4096");db.execute("PRAGMA temp_store=FILE")
+            db.execute("CREATE TABLE v(fecha TEXT,tienda TEXT,familia TEXT,grupo TEXT,subcat TEXT,disney INTEGER,piezas REAL,dev REAL,pesos REAL,costo REAL,PRIMARY KEY(fecha,tienda,familia,grupo,subcat,disney)) WITHOUT ROWID")
+            db.execute("CREATE TABLE i(fecha TEXT,tienda TEXT,familia TEXT,grupo TEXT,subcat TEXT,disney INTEGER,existencia REAL,transito REAL,total REAL,inversion REAL,sug7 REAL,invalidas REAL,PRIMARY KEY(fecha,tienda,familia,grupo,subcat,disney)) WITHOUT ROWID")
+            db.execute("CREATE TABLE meta(json TEXT)")
+            raw=f.readline(65537);expanded+=len(raw)
+            if len(raw)>65536:raise ValueError("Encabezado demasiado grande")
+            meta=json.loads(raw)
+            if not isinstance(meta,dict) or meta.get("schema")!="PS_RC_AGREGADO_1" or meta.get("estado")!="REVISION_NO_OFICIAL":raise ValueError("Paquete no reconocido")
+            while True:
+                raw=f.readline(4097)
+                if not raw:break
+                expanded+=len(raw)
+                if len(raw)>4096 or expanded>MAX_EXPANDED:raise ValueError("Paquete expandido fuera de límites")
+                row=json.loads(raw)
+                if isinstance(row,dict):
+                    if row.get("fin") is not True or row.get("filas")!=counts or not all(counts.values()):raise ValueError("Control de filas no coincide")
+                    for k in counts:
+                        values=row["totales"][k]
+                        if len(values)!=len(tot[k]) or any(not math.isfinite(v) or abs(a-v)>max(.1,abs(v)*1e-9) for a,v in zip(tot[k],values)):raise ValueError("Control de totales no coincide")
+                    if f.read(1):raise ValueError("Contenido adicional")
+                    done=True;break
+                if not isinstance(row,list) or len(row)<7 or row[0] not in counts:raise ValueError("Fila inválida")
+                k,*values=row
+                if len(values)!=(10 if k=="v" else 12):raise ValueError("Columnas inválidas")
+                validate_date(values[0])
+                if any(not isinstance(v,str) or len(v)>200 or "\x00" in v for v in values[:5]) or values[2] not in ("ROPA","OTROS") or type(values[5]) is not int or values[5] not in (0,1):raise ValueError("Dimensiones inválidas")
+                for j,v in enumerate(values[6:]):
+                    if type(v) not in (int,float) or not math.isfinite(v) or abs(v)>1e15:raise ValueError("Importe inválido")
+                    tot[k][j]+=v
+                counts[k]+=1
+                if sum(counts.values())>800000:raise ValueError("Demasiadas filas para este servicio")
+                db.execute("INSERT INTO "+k+" VALUES("+",".join("?" for _ in values)+")",values)
+                if sum(counts.values())%5000==0 and shutil.disk_usage(dest.parent).free<RESERVE:raise ValueError("Reserva de disco insuficiente")
+            if not done:raise ValueError("Paquete incompleto")
+            meta["actor"]=str(username);meta["filas"]=counts;meta["totales"]=tot
+            db.execute("INSERT INTO meta VALUES (?)",(json.dumps(meta,ensure_ascii=False),));db.commit()
+            if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":raise ValueError("Integridad de base incorrecta")
+        os.chmod(p,0o600)
+        if shutil.disk_usage(dest.parent).free<RESERVE:raise ValueError("Reserva insuficiente")
+        os.replace(p,dest)
+        return {"estado":"INCORPORADO_REVISION","filas":counts}
+    finally:p.unlink(missing_ok=True)
+def fmt(v,kind="$"):
+    if v is None:return "—"
+    return f"${v:,.0f}" if kind=="$" else f"{v:,.0f}" if kind=="n" else f"{v:.1%}"
+def prev(v):
+    d=date.fromisoformat(v)
+    try:return d.replace(year=d.year-1).isoformat()
+    except ValueError:return d.replace(year=d.year-1,day=28).isoformat()
+def options(items,value):
+    return "".join(f'<option value="{e(v)}" {"selected" if v==value else ""}>{e(n)}</option>' for v,n in items)
+def query_data(db,a,b,r,f,t,cut):
+    validate_date(a);validate_date(b)
+    if not 0<=(date.fromisoformat(b)-date.fromisoformat(a)).days<=366 or r not in REPORTS or f not in ("TODAS","ROPA","OTROS"):raise ValueError("Consulta inválida")
+    stores=[z[0] for z in db.execute("SELECT DISTINCT tienda FROM v ORDER BY tienda")];cuts=[z[0] for z in db.execute("SELECT DISTINCT fecha FROM i ORDER BY fecha DESC")]
+    if t!="TODAS" and t not in stores:raise ValueError("Tienda desconocida")
+    if cut and cut not in cuts:raise ValueError("Corte no disponible")
+    if not cut:cut=cuts[0] if cuts else ""
+    result=dict(stores=stores,cuts=cuts,cut=cut)
+    if r in ("basicos","levis","proyecciones"):
+        result["blocked"]={"basicos":"Catálogo autorizado por modelo pendiente.","levis":"IDs y clasificación parte alta/baja pendientes.","proyecciones":"Metas y factores originales pendientes de conciliar."}[r];return result
+    filters=[];args=[]
+    if f!="TODAS":filters.append("familia=?");args.append(f)
+    if t!="TODAS":filters.append("tienda=?");args.append(t)
+    if r in ("lenceria_semanal","lenceria_mensual"):filters.append("familia='ROPA' AND grupo='LENCERIA'")
+    if r=="ropa_mensual":filters.append("familia='ROPA' AND grupo<>'LENCERIA'")
+    if r=="calcetas":filters.append("familia='OTROS' AND grupo='CALCETINES'")
+    if r=="disney":filters.append("disney=1")
+    if r=="posicionamiento":filters.append("familia='OTROS' AND subcat IN ('BOLSA','BOLSAS','BACK PACKS','BACK PACK','BOLSA/MOCHILA','FRAGANCIA','SET DE PERFUME','SET DE FRAGANCIAS','CALCETAS','PELUCHE','RECIPIENTE PARA BEBIDAS','ALMOHADA/COJIN','ALMACENAMIENTO DE ALIMENTOS')")
+    where=" AND "+" AND ".join(filters) if filters else ""
+    def coverage(x,y):
+        n=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE fecha BETWEEN ? AND ?",(x,y)).fetchone()[0]
+        return n==(date.fromisoformat(y)-date.fromisoformat(x)).days+1
+    def q(x,y,g=""):
+        return db.execute("SELECT "+(g+"," if g else "")+"SUM(pesos),SUM(piezas),SUM(dev),SUM(costo) FROM v WHERE fecha BETWEEN ? AND ?"+where+(" GROUP BY "+g+" ORDER BY SUM(pesos) DESC" if g else ""),(x,y,*args)).fetchall()
+    x,y=prev(a),prev(b);current=q(a,b)[0];old=q(x,y)[0] if coverage(x,y) else (None,)*4
+    result.update(total=current,old=old,complete=coverage(a,b),compare=(x,y),groups=q(a,b,"familia || ' / ' || grupo"),stores_rank=q(a,b,"tienda"),subs=q(a,b,"subcat"))
+    result["inventory"]=db.execute("SELECT SUM(existencia),SUM(transito),SUM(inversion),SUM(sug7),SUM(invalidas) FROM i WHERE fecha=?"+where,(cut,*args)).fetchone() if cut else (None,)*5
+    return result
+def report_table(title,rows):
+    return '<section class=panel><h2>'+e(title)+'</h2><div class=scroll><table><tr><th>Clasificación</th><th>Venta $</th><th>Piezas</th><th>Dev.</th><th>Utilidad $</th></tr>'+''.join('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (n,fmt(s),fmt(p,"n"),fmt(d,"n"),fmt(s-c) if s is not None and c is not None else "—"))+'</tr>' for n,s,p,d,c in rows)+'</table></div></section>'
+def install(m):
+    root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"
+    dest=root/"agregado.sqlite"
+    @m.app.get("/menu",include_in_schema=False)
+    def menu_route(request:Request):return menu(m,request)
+    @m.app.get("/reportes-comerciales",include_in_schema=False)
+    def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str=""):
+        u=actor(m,request);can_write=u["role"] in WRITE and not u.get("view_role")
+        nav='<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'</nav>'
+        if can_write:nav+='<p><a class="btn primary" href="/reportes-comerciales/administracion">Administración · Carga privada</a></p>'
+        if not dest.is_file():return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. Carga el paquete privado desde Administración. No se muestran datos ficticios.</p>')
+        try:
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte)
+        except ValueError as ex:raise HTTPException(422,str(ex))
+        form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+        out=nav+'<h1>'+e(REPORTS[reporte])+'</h1><p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>'+form
+        if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
+        v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None
+        items=[("Venta neta",fmt(v)),("Año anterior",fmt(o)),("Crecimiento",fmt(v/o-1,"%") if o and v is not None and d["complete"] else "—"),("Piezas",fmt(p,"n")),("Devoluciones",fmt(dev,"n")),("Utilidad",fmt(profit)),("Margen",fmt(profit/v,"%") if v and profit is not None else "—"),("Existencia",fmt(ex,"n")),("Tránsito",fmt(tr,"n")),("Inversión",fmt(inv)),("DDI S7",f"{ex/s7:.1f}" if ex is not None and s7 and not bad else "Pendiente")]
+        if not d["complete"]:out+='<p class=notice>Periodo incompleto: no interpretar como cierre.</p>'
+        out+='<div class=cards>'+''.join(f'<div class=card>{e(n)}<b>{e(value)}</b></div>' for n,value in items)+'</div><p class=muted>Comparativo '+e(" / ".join(d["compare"]))+' · corte independiente '+e(d["cut"])+'</p><button class=no-print onclick="window.print()">Imprimir / guardar PDF</button><div class=grid>'+report_table("Familia / Grupo RLN",d["groups"])+report_table("Tiendas y canales de origen",d["stores_rank"])+report_table("Subcategorías",d["subs"])+'</div>'
+        return html("Reportes",out)
+    @m.app.get("/reportes-comerciales/administracion",include_in_schema=False)
+    def admin(request:Request):
+        actor(m,request,True)
+        free=shutil.disk_usage(m.DATA_ROOT).free//(1024*1024)
+        state="Sin carga" if not dest.is_file() else "Base agregada disponible"
+        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p><p class=notice>Selecciona el paquete agregado .jsonl.gz generado localmente. La base detallada Excel todavía se procesa fuera de Render. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Paquete<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución completa</label><button>Validar e incorporar</button></form><p id=status role=status></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;if(r&&!confirm('Sustituir la base comercial agregada completa?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const res=await fetch('/api/reportes-comerciales/cargar-agregado?reemplazar='+r,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const data=await res.json();s.textContent=res.ok?'Carga incorporada para revisión.':(data.detail||'Carga rechazada');}catch(ex){s.textContent='No se pudo completar la carga.'}finally{b.disabled=false}};</script>""")
+    @m.app.post("/api/reportes-comerciales/cargar-agregado")
+    async def upload(request:Request,reemplazar:bool=False):
+        u=actor(m,request,True)
+        from urllib.parse import urlsplit
+        origin=request.headers.get("origin","")
+        # En producción exige HTTPS y el host exacto del proyecto.
+        if origin.rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
+        try:n=int(request.headers.get("content-length","0"))
+        except ValueError:raise HTTPException(422,"Tamaño inválido")
+        if not 0<n<=MAX_COMPRESSED:raise HTTPException(413,"Paquete máximo 16 MB")
+        if not LOCK.acquire(False):raise HTTPException(409,"Otra carga en proceso")
+        try:
+            root.mkdir(mode=0o700,parents=True,exist_ok=True)
+            if shutil.disk_usage(root).free<RESERVE+100*1024*1024:raise HTTPException(507,"Espacio insuficiente; no se afectará Operativo")
+            with tempfile.TemporaryDirectory(dir=root,prefix="carga-") as temp:
+                src=Path(temp)/"fuente.gz";size=0
+                with src.open("wb") as fh:
+                    async for chunk in request.stream():
+                        size+=len(chunk)
+                        if size>n or size>MAX_COMPRESSED:raise HTTPException(413,"Paquete demasiado grande")
+                        fh.write(chunk)
+                if size!=n:raise HTTPException(422,"Carga incompleta")
+                try:return await run_in_threadpool(import_package,src,dest,u["username"],reemplazar)
+                except (ValueError,KeyError,TypeError,EOFError,OSError,sqlite3.Error):raise HTTPException(422,"Paquete inválido, duplicado o sin espacio suficiente; base anterior conservada")
+        finally:LOCK.release()

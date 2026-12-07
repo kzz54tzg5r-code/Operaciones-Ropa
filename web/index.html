@@ -453,7 +453,7 @@ html body #loginView .login-v15-card{
  }
 }
 </style>
-</head>
+<style>.rc-mobile-entry{display:none}@media(max-width:900px){.rc-mobile-entry:not(.hidden){display:block;position:fixed;right:10px;top:9px;z-index:1200;background:#19365c;color:white;border:1px solid #ffffff70;border-radius:5px;padding:6px 8px;font-size:11px;text-decoration:none}}</style></head>
 <body>
 
 <section id="loginView" class="login-v15">
@@ -509,7 +509,7 @@ html body #loginView .login-v15-card{
   </div>
 </div>
 
-<div id="appView" class="hidden"><div class="shell"><aside class="side" id="sidebar"><button id="sidebarToggle" class="sidebar-toggle" title="Contraer / expandir menú">☰</button><div class="sidebrand"><img src="/static/price_shoes_white.svg?v=403" alt="Price Shoes" width="211" height="121" style="width:88px;height:auto;object-fit:contain"><div class="sidebrand-text"><b>Operaciones Ropa</b><small>Producto Ropa</small></div></div><div class="group">Menú principal</div>
+<div id="appView" class="hidden"><a class="rc-area-entry rc-mobile-entry hidden" href="/menu" aria-label="Cambiar área de trabajo">Cambiar área</a><div class="shell"><aside class="side" id="sidebar"><button id="sidebarToggle" class="sidebar-toggle" title="Contraer / expandir menú">☰</button><div class="sidebrand"><img src="/static/price_shoes_white.svg?v=403" alt="Price Shoes" width="211" height="121" style="width:88px;height:auto;object-fit:contain"><div class="sidebrand-text"><b>Operaciones Ropa</b><small>Producto Ropa</small></div></div><div class="group">Menú principal</div><a class="nav rc-area-entry hidden" href="/menu" style="text-decoration:none">↔ Cambiar área<small>Operativo / Reportes</small></a>
 <button class="nav active" data-main="operativo">Cambios y Muertos<small>Recuperación, recolección y conversión</small></button>
 <button class="nav" data-main="analysis">Análisis Comercial<small>Venta, sugerido y utilidad</small></button>
 
@@ -1106,6 +1106,12 @@ setInterval(refreshHeaderClock,60000);
 
 async function enter(u){
   USER=u;
+  // El acceso operativo conserva sus pantallas y reglas de roles.
+  const canOpenReports=['superadmin','admin','director'].includes(u.role)&&!u.must_change_password;
+  document.querySelectorAll('.rc-area-entry').forEach(el=>el.classList.toggle('hidden',!canOpenReports));
+  if(canOpenReports && location.pathname==='/' && !location.search && !location.hash){
+    location.replace('/menu');return;
+  }
   // V408: sesiones que ya existían antes de instalar la bitácora deben ser
   // visibles como "sesión vigente", NO como inicios de sesión inventados.
   window.__v408ObservePromise=fetch('/api/access/session-observed-v408',
