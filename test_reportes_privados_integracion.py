@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 """Validación aislada de la integración: sin usuarios ni bases de producción."""
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -193,9 +195,17 @@ def run():
                 d=query_data(db,"2026-11-01","2026-11-01","posicionamiento","OTROS","TODAS","")
                 rows=d["recortes"][0]["rows"]
                 assert len(rows)==127
+                assert len(d["recortes"][0]["h"])==12 and d["recortes"][0]["center"]
+                from reportes_posicionamiento_metas import SUBS,subcat_expr
+                assert all(SUBS[k]=="BOLSA/MOCHILA" for k in ("BOLSA","BACKPACK","BACK PACK","BOLSA LICENCIA","BACKPACK LICENCIA")) and SUBS["BODY"]=="FRAGANCIA"
+                with closing(sqlite3.connect(":memory:")) as tmpdb:
+                    tmpdb.execute("CREATE TABLE x(subcat TEXT, pesos INTEGER)")
+                    tmpdb.executemany("INSERT INTO x VALUES (?,?)",[(s,1) for s in SUBS]+[("SET DE PERFUME",99)])
+                    rr=dict(tmpdb.execute("SELECT "+subcat_expr()+",sum(pesos) FROM x GROUP BY 1"))
+                    assert rr["BOLSA/MOCHILA"]==7 and rr["FRAGANCIA"]==2 and rr["SET DE PERFUME"]==99
                 assert [row[0][0] for row in rows if row[1]=="total"]==["Total "+s for s in ORDER]
                 assert {row[0][1] for row in rows if row[1]==""}==set(STORES)
-                assert abs(rows[0][0][3]-1000000/17)<.001 and rows[0][0][4]==1000
+                assert abs(rows[0][0][3]-1000000/17)<.001 and "MTA TDA (MILES)" not in d["recortes"][0]["h"]
                 assert abs(rows[-1][0][3]-7000000)<.001
                 assert len(json.loads(db.execute("SELECT json FROM meta").fetchone()[0])["scorecard"]["metas"])==24
                 assert query_data(db,"2026-12-01","2026-12-01","posicionamiento","OTROS","TODAS","")["recortes"][0]["rows"][0][0][3] is None
