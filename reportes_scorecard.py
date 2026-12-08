@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from reportes_comprador import read_xml,NS,RID
 from reportes_proyecciones_lineas import cells
 from reportes_privados_recortes import table,html as matrix_html,pdf,png,fmt
+import reportes_scorecard_manual as manual
 KINDS={"ropa":"Ropa","ol":"OL"}
 MONTHS="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
 MAX=8*1024*1024
@@ -64,7 +65,7 @@ def parse(blob,tipo):
                 if i in hidden or not isinstance(label,str) or not label.strip():continue
                 label=label.strip();n=norm(label)
                 if n in ("NOMINA","NOMBRE:","NOMBRE","SUPERVISOR","ANTIGUEDAD:","ANTIGUEDAD"):continue
-                if not any(d.get((i,j)) is not None for j in cols):continue
+                if not any(d.get((i,j)) is not None for j in cols) and not (role=="Supervisor" and n.startswith("RESULTADO FINDE")):continue
                 k=row_format(label,group);vals=[]
                 for j in cols:
                     v=d.get((i,j))
@@ -108,27 +109,52 @@ def install(m,auth,layout,e):
         return (json.loads((folder/(periodo+".json")).read_text(encoding="utf-8")) if periodo in periods else None),periods
     @m.app.get("/reportes-comerciales/scorecard")
     def page(request:Request,tipo:str="ropa",periodo:str="",vista:int=0):
-        auth(m,request);d,periods=get(tipo,periodo)
+        u=auth(m,request);d,periods=get(tipo,periodo)
         nav='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a>'+''.join(f'<a class="btn {"primary" if k==tipo else ""}" href="/reportes-comerciales/scorecard?tipo={k}">{e(v)}</a>' for k,v in KINDS.items())+'</nav>'
         out=nav+'<h1>Scorecard · '+e(KINDS[tipo])+'</h1>'
         if not d:return layout("Scorecard",out+'<section class=panel>Sin cierre publicado para esta línea y periodo. <a class="btn primary" href="/reportes-comerciales/administracion">Cargar Excel original</a></section>')
         if not 0<=vista<len(d["vistas"]):raise HTTPException(422,"Vista inválida")
         v=d["vistas"][vista];periodo=d["periodo"]
+        ctx=manual.context(d,v,norm);record=manual.latest(root,d,ctx)
+        can_write=u["role"] in ("admin","superadmin") and not u.get("view_role") and u.get("real_role",u["role"])==u["role"]
         out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Cierre mensual<select name=periodo>'+''.join(f'<option {"selected" if p==periodo else ""}>{e(p)}</option>' for p in periods)+'</select></label><button>Consultar</button></form>'
         out+='<div class=cards><div class=card>Cumplimiento total publicado<b>'+e(fmt(v["score"],"%"))+'</b></div><div class=card>Tiendas<b>'+str(v["tiendas"])+'</b></div><div class=card>Cierre<b>'+e(periodo)+'</b></div></div><p class=muted>Fuente: '+e(d["archivo"])+'</p>'
         out+=''.join('<p class=notice>'+e(a)+'</p>' for a in d["advertencias"])
         tabs=''.join(f'<a class="btn {"primary" if i==vista else ""}" href="/reportes-comerciales/scorecard?{urlencode(dict(tipo=tipo,periodo=periodo,vista=i))}">{e(t["rol"])}</a>' for i,t in enumerate(d["vistas"]))
         links=''.join(f'<a class=btn href="/reportes-comerciales/scorecard/archivo?{urlencode(dict(tipo=tipo,periodo=periodo,vista=vista,formato=k))}">Descargar {name}</a>' for k,name in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
-        return layout("Scorecard",out+matrix_html(v["tabla"],"Cierre "+periodo+" | "+v["rol"]+" | "+d["archivo"],links,tabs))
+        out+=manual.panel(d,v,ctx,record,can_write)
+        return layout("Scorecard",out+matrix_html(manual.matrix(v,ctx,record),"Cierre "+periodo+" | "+v["rol"]+" | "+d["archivo"],links,tabs))
     @m.app.get("/reportes-comerciales/scorecard/archivo")
     def archivo(request:Request,tipo:str="ropa",periodo:str="",vista:int=0,formato:str="pdf"):
         auth(m,request);d,_=get(tipo,periodo)
         if not d:raise HTTPException(409,"Sin cierre publicado")
         if formato not in ("pdf","png") or not 0<=vista<len(d["vistas"]):raise HTTPException(422,"Vista o formato inválido")
         v=d["vistas"][vista]
-        try:b=(pdf if formato=="pdf" else png)(v["tabla"],"Cierre "+d["periodo"]+" | "+v["rol"])
+        ctx=manual.context(d,v,norm);record=manual.latest(root,d,ctx)
+        try:b=(pdf if formato=="pdf" else png)(manual.matrix(v,ctx,record),"Cierre "+d["periodo"]+" | "+v["rol"])
         except ValueError as ex:raise HTTPException(422,str(ex))
         return Response(b,media_type="application/pdf" if formato=="pdf" else "image/png",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="SCORECARD_{tipo}_{d["periodo"]}_{vista+1}.{formato}"'})
+    @m.app.post("/api/reportes-comerciales/scorecard/manual")
+    async def capture(request:Request,tipo:str,periodo:str,vista:int):
+        u=auth(m,request,True)
+        if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
+        if not periodo:raise HTTPException(422,"Periodo requerido")
+        blob=bytearray()
+        async for chunk in request.stream():
+            blob.extend(chunk)
+            if len(blob)>32768:raise HTTPException(413,"Captura demasiado grande")
+        try:payload=json.loads(blob)
+        except (ValueError,UnicodeError):raise HTTPException(422,"Captura inválida")
+        if not LOCK.acquire(False):raise HTTPException(409,"Otra carga o captura en curso")
+        try:
+            d,_=get(tipo,periodo)
+            if not d or not 0<=vista<len(d["vistas"]):raise HTTPException(422,"Cierre o vista inválida")
+            ctx=manual.context(d,d["vistas"][vista],norm)
+            if not ctx:raise HTTPException(422,"Indicador no habilitado en esta vista")
+            try:revision=await run_in_threadpool(manual.save,root,d,ctx,payload,u["username"])
+            except ValueError as ex:raise HTTPException(422,str(ex))
+            return {"estado":"GUARDADO","revision":revision}
+        finally:LOCK.release()
     @m.app.post("/api/reportes-comerciales/scorecard/cargar")
     async def upload(request:Request,tipo:str,nombre:str,reemplazar:bool=False):
         u=auth(m,request,True)
