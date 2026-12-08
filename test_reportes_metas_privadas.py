@@ -2,7 +2,7 @@ import os,json,sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from contextlib import closing
-from reportes_metas_privadas import initialize,seed,apply,ENV
+from reportes_metas_privadas import initialize,seed,apply,ENV,POS_ENV
 from reportes_posicionamiento_metas import ORDER,STORES
 
 def run():
@@ -31,10 +31,22 @@ def run():
                 assert stored==new
                 assert db.execute("SELECT x FROM v").fetchone()[0]==999
                 assert db.execute("SELECT x FROM i").fetchone()[0]==123
+            updated={s:2000 for s in ORDER}
+            os.environ[POS_ENV]=json.dumps({"2026-12":updated})
+            initialize(path)
+            with closing(sqlite3.connect(path)) as db:
+                new=json.loads(db.execute("SELECT json FROM meta").fetchone()[0])
+                assert new["posicionamiento"]["2026-12"]["metas_miles"]==updated
+                assert new["posicionamiento"]["2026-12"]["participacion"]==pos["participacion"]
+                assert new["posicionamiento_revision"]=="LICENCIAS_BODY_V2"
+                assert db.execute("SELECT x FROM v").fetchone()[0]==999
+                assert db.execute("SELECT x FROM i").fetchone()[0]==123
+            revised,n,p,conflicts=apply(new,seed());assert revised==new and n==0 and p==0
+            os.environ.pop(POS_ENV)
             os.environ.pop(ENV)
             initialize(path)
             with closing(sqlite3.connect(path)) as db:
                 assert json.loads(db.execute("SELECT json FROM meta").fetchone()[0])==new
-    finally:os.environ.pop(ENV,None)
+    finally:os.environ.pop(ENV,None);os.environ.pop(POS_ENV,None)
     print("OK: metas automáticas persistentes; sin modificar ventas, inventario ni metas actualizadas")
 if __name__=="__main__":run()

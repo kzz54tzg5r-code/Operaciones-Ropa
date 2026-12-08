@@ -61,11 +61,10 @@ def build(db,d,a,b,r,where,args,previous):
         rows=[(line(n,k[0],cc,oo,ii),"") for n,(k,cc,oo,ii) in enumerate(src,1)]+[(line(None,"TOTAL",c,o,i),"total")]
         return [table("VENTA POR TIENDA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,[("CLASIFICACIÓN",2),("VENTA",7),("PARTICIPACIÓN",3),("EXISTENCIA",3)],sem=(7,8,11),ddi=(14,))]
     if r=="posicionamiento":
-        from reportes_posicionamiento_metas import ORDER,STORES,SUBS
-        # Exactamente las categorías de SUBCATS; SET DE PERFUMERIA es independiente.
-        expr="CASE WHEN subcat IN ('BOLSA','BACKPACK','BOLSA/MOCHILA') THEN 'BOLSA/MOCHILA' ELSE subcat END"
+        from reportes_posicionamiento_metas import ORDER,STORES,subcat_expr
+        expr=subcat_expr()
         data={k:(cc,oo,ii) for k,cc,oo,ii in sources([expr,"tienda"])}
-        h=["SUBCAT2","TIENDA","POS","MTA TDA","MTA TDA (MILES)","VTA PZS","% TDA","VTA $","% CUMP","% PART","EX","S7","DDI S7"]
+        h=["SUBCAT2","TIENDA","POS","MTA TDA","VTA PZS","% TDA","VTA $","% CUMP","% PART","EX","S7","DDI S7"]
         month=a[:7] if a[:7]==b[:7] else ""
         plan=d.get("posicionamiento",{}).get(month,{})
         targets=plan.get("metas_miles",{});shares=plan.get("participacion",{})
@@ -83,13 +82,14 @@ def build(db,d,a,b,r,where,args,previous):
             for n,(k,cc,oo,ii) in enumerate(items,1):
                 share=shares.get(k[1]);goal=target*share*1000 if target is not None and share is not None else None
                 goals.append(goal)
-                rows.append(([name if n==1 else "",k[1],n,goal,target,cc[1],share,cc[0],div(cc[0],goal),div(cc[0],c[0]),*stocks(ii)],""))
+                rows.append(([name if n==1 else "",k[1],n,goal,cc[1],share,cc[0],div(cc[0],goal),div(cc[0],c[0]),*stocks(ii)],""))
             goal=strict_sum(goals);allgoals.extend(goals)
-            rows.append((["Total "+name,"",None,goal,target,c[1],strict_sum([shares.get(code) for code,_ in stores]),c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"total"))
+            rows.append((["Total "+name,"",None,goal,c[1],strict_sum([shares.get(code) for code,_ in stores]),c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"total"))
         c,o,i=combine(allrows);goal=strict_sum(allgoals)
-        rows.append((["TOTAL GENERAL","",None,goal,strict_sum([targets.get(s) for s in ORDER]),c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
-        t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(8,),ddi=(12,),yellow=(4,))
-        t["note"]="BASE CENTRAL · Meta mensual según POSICIONAMIENTO; meta tienda = meta miles × % TDA × 1000. "+("Metas verificadas del mes "+month+"; no prorrateadas." if plan else "Sin metas verificadas para el periodo; no se reutilizan metas de otro mes.")+" Venta e inventario de la base central; REVISIÓN NO OFICIAL."
+        rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
+        t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(11,))
+        t["center"]=True
+        t["note"]="BASE CENTRAL · Meta mensual según SegmPerf y clasificación autorizada; meta tienda = meta miles × % TDA × 1000. "+("Metas verificadas del mes "+month+"; no prorrateadas." if plan else "Sin metas verificadas para el periodo; no se reutilizan metas de otro mes.")+" Venta e inventario de la base central; REVISIÓN NO OFICIAL."
         return [t]
     if r in ("ropa_mensual","lenceria_mensual"):
         src=sorted_rows(sources([group_expr(),"subcat"]));c,o,i=combine(src);groups=defaultdict(list)
@@ -225,7 +225,7 @@ function size(){
  const w=vp.clientWidth, height=inner.scrollHeight;
  const available=Math.max(120,window.innerHeight-(el.querySelector('.rc-actions').offsetHeight||0)-(el.querySelector('.rc-fit-note').offsetHeight||0)-(el.querySelector('.rc-sheet h2').offsetHeight||0)-[...el.querySelectorAll('.rc-note')].reduce((n,p)=>n+p.offsetHeight,0)-44);
  const scale=mode===2?1:Math.min(1,w/natural,mode===1?available/Math.max(1,height):1);
- inner.style.transform='scale('+scale+')';vp.style.height=Math.ceil(height*scale)+'px';vp.style.overflowX=mode===2?'auto':'hidden';
+ inner.style.marginLeft=t.dataset.center==='1'?Math.max(0,(w-natural*scale)/2)+'px':'0px';inner.style.transform='scale('+scale+')';vp.style.height=Math.ceil(height*scale)+'px';vp.style.overflowX=mode===2?'auto':'hidden';
  vp.dataset.fitMode=['ancho','hoja','detalle'][mode];
  fit.textContent=['Ver hoja completa','Ampliar / deslizar','Ajustar al ancho'][mode];
 }
@@ -236,7 +236,7 @@ window.addEventListener('resize',size);window.addEventListener('orientationchang
 })();</script>"""
 def html(t,tag,links,tabs):
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
-    out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p><div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'"><colgroup>']
+    out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p><div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
