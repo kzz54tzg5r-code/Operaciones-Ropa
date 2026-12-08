@@ -99,16 +99,18 @@ def build(db,d,a,b,r,where,args,previous):
         # Presupuesto mensual exacto y avance acumulado; no inventar factores de cierre.
         import json
         meta=json.loads(db.execute("SELECT json FROM meta").fetchone()[0])
+        from reportes_scorecard_automatico import canonical
+        from collections import Counter
         family=d["familia"];targets={}
         for period,f,shop,amount,source in meta.get("scorecard",{}).get("metas",[]):
-            if f==family:targets[period,shop]=amount
-        from reportes_scorecard_automatico import canonical
+            if f==family:targets[period,canonical(shop)]=amount
         shops=sorted_rows(sources(["tienda"]));c,o,i=combine(shops)
+        aliases=Counter(canonical(k[0]) for k,cc,oo,ii in shops)
         month=a[:7] if a[:7]==b[:7] else None
         h=["TIENDA / CANAL","VENTA AA $","VENTA REAL $","% CREC","PIEZAS","META MENSUAL $","% ALCANCE","PENDIENTE META $","PROYECCIÓN CIERRE $","EX","SUG 7","DDI"]
         def line(name,cc,oo,ii,goal):
             return [name,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],goal,div(cc[0],goal) if current_ok and a.endswith("-01") else None,diff(goal,cc[0]) if current_ok and a.endswith("-01") else None,None,*stocks(ii)]
-        rows=[(line(k[0],cc,oo,ii,targets.get((month,canonical(k[0]))) if month else None),"") for k,cc,oo,ii in shops]
+        rows=[(line(k[0],cc,oo,ii,targets.get((month,canonical(k[0]))) if month and aliases[canonical(k[0])]==1 else None),"") for k,cc,oo,ii in shops]
         # El total de compañía no se asigna a canales ni se mezcla con un subtotal de tiendas.
         goals=[r[0][5] for r in rows]
         total_goal=sum(goals) if goals and all(v is not None for v in goals) else None
