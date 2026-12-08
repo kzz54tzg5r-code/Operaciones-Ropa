@@ -155,15 +155,15 @@ def query_data(db,a,b,r,f,t,cut):
     return result
 def report_table(title,rows):
     return '<section class=panel><h2>'+e(title)+'</h2><div class=scroll><table><tr><th>Clasificación</th><th>Venta $</th><th>Piezas</th><th>Dev.</th><th>Utilidad $</th></tr>'+''.join('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (n,fmt(s),fmt(p,"n"),fmt(d,"n"),fmt(s-c) if s is not None and c is not None else "—"))+'</tr>' for n,s,p,d,c in rows)+'</table></div></section>'
-def install(m):
+def install(m,legacy_imports=False):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"
     dest=root/"agregado.sqlite"
     from reportes_comprador import install as install_compradores
-    install_compradores(m,actor,html,e)
+    install_compradores(m,actor,html,e,allow_import=legacy_imports)
     from reportes_proyecciones_lineas import install as install_proyecciones
-    install_proyecciones(m,actor,html,e)
+    install_proyecciones(m,actor,html,e,allow_import=legacy_imports)
     from reportes_scorecard import install as install_scorecard
-    install_scorecard(m,actor,html,e)
+    install_scorecard(m,actor,html,e,allow_import=legacy_imports)
     from reportes_scorecard_automatico import install as install_scorecard_auto
     install_scorecard_auto(m,actor,html,e)
     from reportes_compradores_mensual import install as install_comprador_mensual
