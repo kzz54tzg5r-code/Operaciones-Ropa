@@ -162,6 +162,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                 counts={k:db.execute("SELECT COUNT(*) FROM "+k).fetchone()[0] for k in ("v","i")}
                 if sum(counts.values())>800000:raise ValueError("Demasiadas filas para el servicio")
                 tot={k:list(db.execute("SELECT "+",".join("COALESCE(SUM("+n+"),0)" for n in cols)+" FROM "+k).fetchone()) for k,cols in (("v",("piezas","dev","pesos","costo")),("i",("existencia","transito","total","inversion","sug7","invalidas")))}
+            from reportes_metas_privadas import seed,apply as apply_seed
+            meta,_,_,_=apply_seed(meta,seed())
             meta["actor"]=str(username);meta["filas"]=counts;meta["totales"]=tot
             db.execute("INSERT INTO meta VALUES (?)",(json.dumps(meta,ensure_ascii=False),));db.commit()
             if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":raise ValueError("Integridad de base incorrecta")
@@ -225,6 +227,8 @@ def report_table(title,rows):
 def install(m,legacy_imports=False):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"
     dest=root/"agregado.sqlite"
+    from reportes_metas_privadas import initialize as initialize_metas
+    initialize_metas(dest)
     from reportes_comprador import install as install_compradores
     install_compradores(m,actor,html,e,allow_import=legacy_imports)
     from reportes_proyecciones_lineas import install as install_proyecciones
