@@ -132,6 +132,33 @@ def run():
                 assert db.execute("SELECT COUNT(*) FROM i").fetchone()[0]==2
                 assert json.loads(db.execute("SELECT json FROM meta").fetchone()[0])["scorecard"]["metas"][0][3]==1000
             assert c.post(endpoint,params={"fuente":"ventas"},headers={**admin,**origin},content=goals).status_code==422
+            # Excel original de Plan Global, sin fórmulas ejecutadas.
+            import zipfile
+            from xml.sax.saxutils import escape
+            ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+            rr="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            pkg="http://schemas.openxmlformats.org/package/2006/relationships"
+            buf=BytesIO()
+            def cell(ref,v):
+                return f'<c r="{ref}" t="inlineStr"><is><t>{escape(v)}</t></is></c>' if isinstance(v,str) else f'<c r="{ref}"><v>{v}</v></c>'
+            with zipfile.ZipFile(buf,"w",zipfile.ZIP_DEFLATED) as z:
+                z.writestr("xl/workbook.xml",f'<workbook xmlns="{ns}" xmlns:r="{rr}"><sheets><sheet name="ROPA" sheetId="1" r:id="rId1"/><sheet name="OTROS" sheetId="2" r:id="rId2"/></sheets></workbook>')
+                z.writestr("xl/_rels/workbook.xml.rels",f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>')
+                for ix in (1,2):
+                    heads="".join(cell(col+"2",month) for col,month in zip("CDEFGHIJKLMN","Ene Feb Mar Abr May Jun Jul Ago Sep Oct Nov Dic".split()))
+                    vals=cell("A11","Venta Neta (Miles)")+cell("B11","Plan 2026")+"".join(cell(col+"11",ix*100+i) for i,col in enumerate("CDEFGHIJKLMN"))
+                    z.writestr(f"xl/worksheets/sheet{ix}.xml",f'<worksheet xmlns="{ns}"><sheetData><row r="2">{heads}</row><row r="11">{vals}</row></sheetData></worksheet>')
+            xlsx=buf.getvalue()
+            assert c.post(endpoint,params={"fuente":"metas"},headers={**admin,**origin},content=xlsx).status_code==422
+            assert c.post(endpoint,params={"fuente":"ventas","reemplazar":True},headers={**admin,**origin},content=xlsx).status_code==422
+            result=c.post(endpoint,params={"fuente":"metas","reemplazar":True},headers={**admin,**origin},content=xlsx)
+            assert result.status_code==200,result.text
+            with open_db(path) as db:
+                meta=json.loads(db.execute("SELECT json FROM meta").fetchone()[0])
+                assert len(meta["scorecard"]["metas"])==24
+                assert next(x[3] for x in meta["scorecard"]["metas"] if x[:3]==["2026-01","ROPA","CIA"])==100000
+                assert db.execute("SELECT COUNT(*) FROM v").fetchone()[0]==4
+                assert db.execute("SELECT COUNT(*) FROM i").fetchone()[0]==2
             for old in ("compradores","proyecciones","scorecard"):
                 assert c.post("/api/reportes-comerciales/"+old+"/cargar",params={"tipo":"ropa","nombre":"original.xlsx"},headers={**admin,**origin},content=b"test").status_code==410
 
