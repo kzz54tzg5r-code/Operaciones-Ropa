@@ -75,6 +75,8 @@ def import_package(source,dest,username,replace):
             if len(raw)>65536:raise ValueError("Encabezado demasiado grande")
             meta=json.loads(raw)
             if not isinstance(meta,dict) or meta.get("schema")!="PS_RC_AGREGADO_1" or meta.get("estado")!="REVISION_NO_OFICIAL":raise ValueError("Paquete no reconocido")
+            from reportes_scorecard_automatico import validate_metadata
+            validate_metadata(meta)
             while True:
                 raw=f.readline(4097)
                 if not raw:break
