@@ -178,8 +178,27 @@ def run():
                 assert c.post("/api/reportes-comerciales/"+old+"/cargar",params={"tipo":"ropa","nombre":"original.xlsx"},headers={**admin,**origin},content=b"test").status_code==410
 
             with open_db(path) as db:
-                assert query_data(db,"2026-11-01","2026-11-01","posicionamiento","ROPA","TODAS","")["total"][0]==50
+                assert query_data(db,"2026-11-01","2026-11-01","posicionamiento","ROPA","TODAS","")["total"][0] is None
                 assert query_data(db,"2026-11-01","2026-11-01","calcetas","ROPA","TODAS","")["total"][0]==50
+            from reportes_posicionamiento_metas import ORDER,STORES
+            pos={"metas_miles":{s:1000 for s in ORDER},"participacion":{s:1/17 for s in STORES}}
+            p=root/"posicionamiento.gz"
+            with gzip.open(p,"wt") as f:
+                for x in [{"schema":"PS_RC_AGREGADO_1","estado":"REVISION_NO_OFICIAL","posicionamiento":{"2026-11":pos}},{"fin":True,"filas":{"v":0,"i":0},"totales":{"v":[0]*4,"i":[0]*6}}]:f.write(json.dumps(x)+"\n")
+            res=c.post(endpoint,params={"fuente":"metas"},headers={**admin,**origin},content=p.read_bytes())
+            assert res.status_code==200 and res.json()["posicionamiento_cambios"]==1,res.text
+            same=c.post(endpoint,params={"fuente":"metas"},headers={**admin,**origin},content=p.read_bytes())
+            assert same.status_code==200 and same.json()["estado"]=="YA_INCORPORADO"
+            with open_db(path) as db:
+                d=query_data(db,"2026-11-01","2026-11-01","posicionamiento","OTROS","TODAS","")
+                rows=d["recortes"][0]["rows"]
+                assert len(rows)==127
+                assert [row[0][0] for row in rows if row[1]=="total"]==["Total "+s for s in ORDER]
+                assert {row[0][1] for row in rows if row[1]==""}==set(STORES)
+                assert abs(rows[0][0][3]-1000000/17)<.001 and rows[0][0][4]==1000
+                assert abs(rows[-1][0][3]-7000000)<.001
+                assert len(json.loads(db.execute("SELECT json FROM meta").fetchone()[0])["scorecard"]["metas"])==24
+                assert query_data(db,"2026-12-01","2026-12-01","posicionamiento","OTROS","TODAS","")["recortes"][0]["rows"][0][0][3] is None
             assert c.get("/reportes-comerciales?inicio=mal",headers=admin).status_code==422
         assert not (root/"operaciones_ropa_users.sqlite3").exists()
     print("OK: menú, roles, sesión, origen, carga, reemplazo atómico, venta y Disney")
