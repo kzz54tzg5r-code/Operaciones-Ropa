@@ -20,6 +20,7 @@ def total(items,n):
     return tuple(sum(xs) if (xs:=[v[i] for v in items if v[i] is not None]) else None for i in range(n))
 def fmt(v,k):
     if v is None:return "—"
+    if isinstance(v,str):return v
     if k=="t":return str(v)
     if k=="$":return f"${v:,.0f}"
     if k=="%":return f"{v:.1%}"
@@ -139,10 +140,11 @@ def build(db,d,a,b,r,where,args,previous):
     return [groups,ranking]
 
 def cell_color(t,j,v,kind):
+    if kind=="variation" and j>=2 and isinstance(v,str) and v.endswith("%"):return "#f9cbca" if v.startswith("-") else "#c6e6bd"
     if kind=="grand":return "#d3dfed"
     if kind=="total":return "#e9dfcc"
-    if v is not None and j in t["sem"]:return "#f9cbca" if v<0 else "#c6e6bd"
-    if v is not None and j in t["ddi"]:return "#c6e6bd" if v<=90 else "#ffe8a1" if v<=120 else "#f9cbca"
+    if isinstance(v,(int,float)) and j in t["sem"]:return "#f9cbca" if v<0 else "#c6e6bd"
+    if isinstance(v,(int,float)) and j in t["ddi"]:return "#c6e6bd" if v<=90 else "#ffe8a1" if v<=120 else "#f9cbca"
     if j in t["yellow"]:return "#fff2cc"
     return "#ffffff"
 def row_spans(t):
@@ -202,12 +204,12 @@ def html(t,tag,links,tabs):
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
             out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)}">{escape(fmt(v,f))}</td>')
         out.append('</tr>')
-    return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(NOTE)+'</p></div></section>'+SCRIPT
+    return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
 
 def geometry(t,tag):
     from reportlab.pdfbase.pdfmetrics import stringWidth
     widths=layout(t);rw=sum(widths);pad=12;rh=14;head=16;bands=16 if t["bands"] else 0
-    w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(NOTE,"Helvetica",8)+2*pad)
+    w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(t.get("note",NOTE),"Helvetica",8)+2*pad)
     h=80+bands+head+rh*len(t["rows"])
     return widths,w,h,pad,rh,head,bands
 def pdf(t,tag):
@@ -251,7 +253,7 @@ def pdf(t,tag):
             if j==0 and i in skip:x+=ww;continue
             hh=rh*spans.get(i,1) if j==0 else rh;y0=top-i*rh-hh
             rect(x,y0,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,y0,ww,hh,"left" if k=="t" else "right","Helvetica-Bold" if kind else "Helvetica");x+=ww
-    txt(NOTE,12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
+    txt(t.get("note",NOTE),12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
 
 def png(t,tag):
     if not _PNG_LOCK.acquire(blocking=False):raise ValueError("Hay otro recorte PNG en generación. Intenta nuevamente.")
@@ -299,4 +301,4 @@ def _png(t,tag):
             if j==0 and i in skip:x+=ww;continue
             hh=rh*spans.get(i,1) if j==0 else rh;yy=top+i*rh
             rect(x,yy,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,yy,ww,hh,"left" if k=="t" else "right",bool(kind));x+=ww
-    txt(NOTE,12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
+    txt(t.get("note",NOTE),12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
