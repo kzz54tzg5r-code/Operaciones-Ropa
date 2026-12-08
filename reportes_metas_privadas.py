@@ -8,16 +8,27 @@ from reportes_scorecard_automatico import validate_metadata,canonical
 from reportes_posicionamiento_metas import validate as validate_pos
 
 ENV="RC_METAS_PRIVADAS_INICIALES"
+POS_ENV="RC_POSICIONAMIENTO_CLASIFICACION_V2"
 log=logging.getLogger("uvicorn.error")
 def seed():
     raw=os.environ.get(ENV,"")
-    if not raw:return None
+    revision=os.environ.get(POS_ENV,"")
+    if not raw and not revision:return None
+    if not raw:raw='{"scorecard":{"version":1,"metas":[],"modelos":[]},"posicionamiento":{}}'
     if len(raw)>65536:raise ValueError("Configuración de metas demasiado grande")
     d=json.loads(raw)
     if not isinstance(d,dict) or not {"scorecard","posicionamiento"}.issubset(d) or set(d)-{"scorecard","posicionamiento","metas_grupos"}:raise ValueError("Configuración de metas inválida")
     validate_metadata(d);validate_pos(d)
     if d["scorecard"]["modelos"]:raise ValueError("Sólo se inicializan metas")
     validate_groups(d.get("metas_grupos",{}))
+    if revision:
+        from reportes_posicionamiento_metas import ORDER
+        if len(revision)>16384:raise ValueError("Revisión Posicionamiento demasiado grande")
+        correction=json.loads(revision)
+        if not isinstance(correction,dict) or not correction or len(correction)>120:raise ValueError("Revisión inválida")
+        for month,targets in correction.items():
+            if not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])",month) or not isinstance(targets,dict) or set(targets)!=set(ORDER) or any(type(x) not in (int,float) or not math.isfinite(x) or not 0<=x<1e10 for x in targets.values()):raise ValueError("Revisión Posicionamiento inválida")
+        d["posicionamiento_v2"]=correction
     return d
 
 def validate_groups(groups):
@@ -44,6 +55,13 @@ def apply(meta,initial):
         if k not in groups:groups[k]=values;p+=1
         elif groups[k]!=values:conflicts+=1
     out=dict(meta,scorecard=sc,posicionamiento=pos,metas_grupos=groups)
+    correction=initial.get("posicionamiento_v2",{})
+    if correction and meta.get("posicionamiento_revision")!="LICENCIAS_BODY_V2":
+        if not set(correction).issubset(pos):raise ValueError("Faltan participaciones de Posicionamiento")
+        for month,targets in correction.items():
+            pos[month]=dict(pos[month],metas_miles=targets,origen="SegmPerf / suma de subcategorías autorizadas; participación de referencia conservada")
+            p+=1
+        out["posicionamiento_revision"]="LICENCIAS_BODY_V2"
     validate_metadata(out);validate_pos(out)
     return out,n,p,conflicts
 def initialize(dest):
