@@ -184,11 +184,15 @@ def options(items,value):
 def query_data(db,a,b,r,f,t,cut):
     validate_date(a);validate_date(b)
     f=report_family(r,f)
+    if r=="disney":
+        from reportes_disney_grupos import GROUPS,expr,origins,year_range
+        a,b=year_range(a,b)
     if not 0<=(date.fromisoformat(b)-date.fromisoformat(a)).days<=366 or r not in REPORTS or f not in ("TODAS","ROPA","OTROS"):raise ValueError("Consulta inválida")
     stores=[z[0] for z in db.execute("SELECT DISTINCT tienda FROM v ORDER BY tienda")];cuts=[z[0] for z in db.execute("SELECT DISTINCT fecha FROM i ORDER BY fecha DESC")]
     if r=="posicionamiento":
         from reportes_posicionamiento_metas import STORES,SUBS
         stores=list(STORES.values())
+    if r=="disney":stores=list(GROUPS)
     if t!="TODAS" and t not in stores:raise ValueError("Tienda desconocida")
     if cut and cut not in cuts:raise ValueError("Corte no disponible")
     if not cut:cut=cuts[0] if cuts else ""
@@ -197,11 +201,15 @@ def query_data(db,a,b,r,f,t,cut):
         result["blocked"]={"basicos":"Catálogo autorizado por modelo pendiente.","levis":"Sólo marca LEVIS: ropa de dama y caballero por partes altas/bajas, sin accesorios; todos los accesorios de la marca en bloque independiente. La base agregada no contiene marca/ID; falta la fuente detallada."}[r];return result
     filters=[];args=[]
     if f!="TODAS":filters.append("familia=?");args.append(f)
-    if t!="TODAS":filters.append("tienda=?");args.append(t)
+    if t!="TODAS":filters.append((expr() if r=="disney" else "tienda")+"=?");args.append(t)
     if r in ("lenceria_semanal","lenceria_mensual"):filters.append("familia='ROPA' AND grupo='LENCERIA'")
     if r=="ropa_mensual":filters.append("familia='ROPA' AND grupo<>'LENCERIA'")
     if r=="calcetas":filters.append("familia='OTROS' AND grupo='CALCETINES'")
-    if r=="disney":filters.append("disney=1")
+    if r=="disney":
+        filters.append("disney=1")
+        filters.append("tienda IN ("+",".join("?" for _ in origins())+")");args.extend(origins())
+        result["disney_tienda"]=t
+        result["years"]=[z[0] for z in db.execute("SELECT DISTINCT substr(fecha,1,4) FROM v WHERE familia=? ORDER BY 1 DESC",(f,))]
     if r=="disney" and f=="OTROS":result["blocked"]="Disney OL: falta homologar los IDs de licencias en la base central. No se utilizarán las cifras del Excel de ejemplo.";return result
     if r=="posicionamiento":
         filters.append("subcat IN ("+",".join("?" for _ in SUBS)+") AND tienda IN ("+",".join("?" for _ in STORES)+")")
@@ -216,7 +224,7 @@ def query_data(db,a,b,r,f,t,cut):
     def q(x,y,g=""):
         return db.execute("SELECT "+(g+"," if g else "")+"SUM(pesos),SUM(piezas),SUM(dev),SUM(costo) FROM v WHERE fecha BETWEEN ? AND ?"+where+(" GROUP BY "+g+" ORDER BY SUM(pesos) DESC" if g else ""),(x,y,*args)).fetchall()
     x,y=prev(a),prev(b);current=q(a,b)[0];old=q(x,y)[0] if coverage(x,y) else (None,)*4
-    result.update(total=current,old=old,complete=coverage(a,b),compare=(x,y),groups=q(a,b,"familia || ' / ' || grupo"),stores_rank=q(a,b,"tienda"),subs=q(a,b,"subcat"))
+    result.update(total=current,old=old,complete=coverage(a,b),compare=(x,y),groups=q(a,b,"familia || ' / ' || grupo"),stores_rank=q(a,b,expr() if r=="disney" else "tienda"),subs=q(a,b,"subcat"))
     result["inventory"]=db.execute("SELECT SUM(existencia),SUM(transito),SUM(inversion),SUM(sug7),SUM(invalidas) FROM i WHERE fecha=?"+where,(cut,*args)).fetchone() if cut else (None,)*5
     from reportes_privados_recortes import build
     result["familia"]=f
@@ -247,6 +255,12 @@ def install(m,legacy_imports=False):
         if reporte in REMOVED:return RedirectResponse("/reportes-comerciales",status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
         familia=report_family(reporte,familia)
+        if reporte=="disney":
+            try:
+                from reportes_disney_grupos import year_range,GROUPS
+                inicio,fin=year_range(inicio,fin)
+                if tienda not in GROUPS:tienda="TODAS"
+            except ValueError as ex:raise HTTPException(422,str(ex))
         nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Ventas por comprador</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=lenceria">Lencería por comprador</a></nav>'
         if reporte in ("disney","proyecciones"):
             nav+='<nav aria-label="Línea">'+''.join(f'<a class="btn {"primary" if familia==f else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=f,tienda="TODAS",corte=corte,vista=0)))}">{label}</a>' for f,label in (("ROPA","Ropa"),("OTROS","OL")))+'</nav>'
@@ -256,6 +270,10 @@ def install(m,legacy_imports=False):
             with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte)
         except ValueError as ex:raise HTTPException(422,str(ex))
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+        if reporte=="disney":
+            years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
+            opts=options([(y,y) for y in years],inicio[:4])
+            form=f'<form class="filters panel"><input type=hidden name=reporte value="disney"><input type=hidden name=vista value="{vista}"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="{e(familia)}"><label>Año<select name=anio onchange="this.form.inicio.value=this.value+\'-01-01\';this.form.fin.value=this.value+\'-12-31\'">{opts}</select></label><label>Tienda / grupo<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         out=nav+'<h1>'+e(REPORTS[reporte])+'</h1><p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>'+form
         if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
         v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None
@@ -273,6 +291,12 @@ def install(m,legacy_imports=False):
     @m.app.get("/reportes-comerciales/archivo")
     def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf"):
         actor(m,request)
+        if reporte=="disney":
+            try:
+                from reportes_disney_grupos import year_range,GROUPS
+                inicio,fin=year_range(inicio,fin)
+                if tienda not in GROUPS:tienda="TODAS"
+            except ValueError as ex:raise HTTPException(422,str(ex))
         if reporte in REMOVED:raise HTTPException(404,"Reporte retirado")
         if not dest.is_file():raise HTTPException(409,"Sin base publicada")
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
