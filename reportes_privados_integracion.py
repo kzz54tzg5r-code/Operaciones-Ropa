@@ -129,7 +129,7 @@ def query_data(db,a,b,r,f,t,cut):
     if r=="ropa_mensual":filters.append("familia='ROPA' AND grupo<>'LENCERIA'")
     if r=="calcetas":filters.append("familia='OTROS' AND grupo='CALCETINES'")
     if r=="disney":filters.append("disney=1")
-    if r=="posicionamiento":filters.append("familia='OTROS' AND subcat IN ('BOLSA','BOLSAS','BACK PACKS','BACK PACK','BOLSA/MOCHILA','FRAGANCIA','SET DE PERFUME','SET DE FRAGANCIAS','CALCETAS','PELUCHE','RECIPIENTE PARA BEBIDAS','ALMOHADA/COJIN','ALMACENAMIENTO DE ALIMENTOS')")
+    if r=="posicionamiento":filters.append("familia='OTROS' AND subcat IN ('BOLSA','BOLSAS','BACK PACKS','BACK PACK','BACKPACK','BACKPACKS','BOLSA/MOCHILA','FRAGANCIA','SET DE PERFUME','SET DE FRAGANCIAS','CALCETAS','PELUCHE','RECIPIENTE PARA BEBIDAS','ALMOHADA/COJIN','ALMACENAMIENTO DE ALIMENTOS')")
     where=" AND "+" AND ".join(filters) if filters else ""
     def coverage(x,y):
         n=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE fecha BETWEEN ? AND ?",(x,y)).fetchone()[0]
@@ -139,6 +139,8 @@ def query_data(db,a,b,r,f,t,cut):
     x,y=prev(a),prev(b);current=q(a,b)[0];old=q(x,y)[0] if coverage(x,y) else (None,)*4
     result.update(total=current,old=old,complete=coverage(a,b),compare=(x,y),groups=q(a,b,"familia || ' / ' || grupo"),stores_rank=q(a,b,"tienda"),subs=q(a,b,"subcat"))
     result["inventory"]=db.execute("SELECT SUM(existencia),SUM(transito),SUM(inversion),SUM(sug7),SUM(invalidas) FROM i WHERE fecha=?"+where,(cut,*args)).fetchone() if cut else (None,)*5
+    from reportes_privados_recortes import build
+    result["recortes"]=build(db,result,a,b,r,where,args,(x,y))
     return result
 def report_table(title,rows):
     return '<section class=panel><h2>'+e(title)+'</h2><div class=scroll><table><tr><th>Clasificación</th><th>Venta $</th><th>Piezas</th><th>Dev.</th><th>Utilidad $</th></tr>'+''.join('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (n,fmt(s),fmt(p,"n"),fmt(d,"n"),fmt(s-c) if s is not None and c is not None else "—"))+'</tr>' for n,s,p,d,c in rows)+'</table></div></section>'
@@ -148,7 +150,7 @@ def install(m):
     @m.app.get("/menu",include_in_schema=False)
     def menu_route(request:Request):return menu(m,request)
     @m.app.get("/reportes-comerciales",include_in_schema=False)
-    def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str=""):
+    def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0):
         u=actor(m,request)
         nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'</nav>'
         if not dest.is_file():
@@ -156,14 +158,35 @@ def install(m):
         try:
             with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte)
         except ValueError as ex:raise HTTPException(422,str(ex))
-        form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+        form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         out=nav+'<h1>'+e(REPORTS[reporte])+'</h1><p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>'+form
         if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
         v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None
         items=[("Venta neta",fmt(v)),("Año anterior",fmt(o)),("Crecimiento",fmt(v/o-1,"%") if o and v is not None and d["complete"] else "—"),("Piezas",fmt(p,"n")),("Devoluciones",fmt(dev,"n")),("Utilidad",fmt(profit)),("Margen",fmt(profit/v,"%") if v and profit is not None else "—"),("Existencia",fmt(ex,"n")),("Tránsito",fmt(tr,"n")),("Inversión",fmt(inv)),("DDI S7",f"{ex/s7:.1f}" if ex is not None and s7 and not bad else "Pendiente")]
         if not d["complete"]:out+='<p class=notice>Periodo incompleto: no interpretar como cierre.</p>'
-        out+='<div class=cards>'+''.join(f'<div class=card>{e(n)}<b>{e(value)}</b></div>' for n,value in items)+'</div><p class=muted>Comparativo '+e(" / ".join(d["compare"]))+' · corte independiente '+e(d["cut"])+'</p><button class=no-print onclick="window.print()">Imprimir / guardar PDF</button><div class=grid>'+report_table("Familia / Grupo RLN",d["groups"])+report_table("Tiendas y canales de origen",d["stores_rank"])+report_table("Subcategorías",d["subs"])+'</div>'
+        from reportes_privados_recortes import html as matrix_html,note
+        tables=d["recortes"]
+        if not 0<=vista<len(tables):raise HTTPException(422,"Vista inválida")
+        params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"])
+        tabs="".join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables)) if len(tables)>1 else ""
+        links="".join(f'<a class=btn href="/reportes-comerciales/archivo?{e(urlencode(dict(params,vista=vista,formato=ext)))}">Descargar {label}</a>' for ext,label in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
+        out+='<div class=cards>'+''.join(f'<div class=card>{e(n)}<b>{e(value)}</b></div>' for n,value in items)+'</div>'
+        out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
         return html("Reportes",out)
+    @m.app.get("/reportes-comerciales/archivo")
+    def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf"):
+        actor(m,request)
+        if not dest.is_file():raise HTTPException(409,"Sin base publicada")
+        if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
+        from reportes_privados_recortes import pdf,png,note
+        try:
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte)
+            if "blocked" in d:raise HTTPException(409,d["blocked"])
+            tables=d["recortes"]
+            if not 0<=vista<len(tables):raise ValueError("Vista inválida")
+            data=(pdf if formato=="pdf" else png)(tables[vista],note(d,inicio,fin,tienda,familia))
+        except ValueError as ex:raise HTTPException(422,str(ex))
+        return Response(data,media_type="application/pdf" if formato=="pdf" else "image/png",headers={**HEADERS,"Content-Disposition":f'attachment; filename="REVISION_{reporte}_{vista+1}_{inicio}_al_{fin}.{formato}"'})
     @m.app.get("/reportes-comerciales/administracion",include_in_schema=False)
     def admin(request:Request):
         u=actor(m,request)
