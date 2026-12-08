@@ -35,6 +35,18 @@ def run():
             assert c.get("/reportes-comerciales/administracion",headers=director).status_code==403
             assert c.get("/reportes-comerciales",headers={**admin,"X-Test-Password":"1"}).status_code==403
             assert "Sin base publicada" in c.get("/reportes-comerciales",headers=admin).text
+            superadmin={"X-Test-Role":"superadmin"}
+            page=c.get("/reportes-comerciales",headers=superadmin)
+            assert page.status_code==200 and "Administración / Cargar datos" in page.text and "Carga habilitada" in page.text
+            assert "Ir al centro de carga" in page.text
+            assert 'id=file' in c.get("/reportes-comerciales/administracion",headers=superadmin).text
+            preview={**admin,"X-Test-Preview":"admin"}
+            page=c.get("/reportes-comerciales",headers=preview)
+            assert "Vista temporal activa" in page.text and "Administración / Cargar datos" in page.text
+            page=c.get("/reportes-comerciales/administracion",headers=preview)
+            assert page.status_code==403 and "Vista temporal activa" in page.text and 'id=file' not in page.text
+            page=c.get("/reportes-comerciales/administracion",headers=director)
+            assert page.status_code==403 and "sesión actual es de consulta" in page.text and 'id=file' not in page.text
             endpoint="/api/reportes-comerciales/cargar-agregado"
             origin={"Origin":"https://operaciones-ropa.onrender.com"}
             assert c.post(endpoint,headers={**admin,"Origin":"https://otro.example"},content=src.read_bytes()).status_code==403
