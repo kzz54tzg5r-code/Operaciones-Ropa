@@ -14,4 +14,4 @@ services:
     disk:
       name: operaciones-ropa-data
       mountPath: /var/data
-      sizeGB: 1
+      sizeGB: 2
