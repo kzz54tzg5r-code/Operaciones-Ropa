@@ -61,17 +61,36 @@ def build(db,d,a,b,r,where,args,previous):
         rows=[(line(n,k[0],cc,oo,ii),"") for n,(k,cc,oo,ii) in enumerate(src,1)]+[(line(None,"TOTAL",c,o,i),"total")]
         return [table("VENTA POR TIENDA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,[("CLASIFICACIÓN",2),("VENTA",7),("PARTICIPACIÓN",3),("EXISTENCIA",3)],sem=(7,8,11),ddi=(14,))]
     if r=="posicionamiento":
-        src=sources([alias("subcat"),"tienda"]);groups=defaultdict(list)
-        for row in src:groups[row[0][0]].append(row)
+        from reportes_posicionamiento_metas import ORDER,STORES,SUBS
+        # Exactamente las categorías de SUBCATS; SET DE PERFUMERIA es independiente.
+        expr="CASE WHEN subcat IN ('BOLSA','BACKPACK','BOLSA/MOCHILA') THEN 'BOLSA/MOCHILA' ELSE subcat END"
+        data={k:(cc,oo,ii) for k,cc,oo,ii in sources([expr,"tienda"])}
         h=["SUBCAT2","TIENDA","POS","MTA TDA","MTA TDA (MILES)","VTA PZS","% TDA","VTA $","% CUMP","% PART","EX","S7","DDI S7"]
-        rows=[]
-        for name,items in sorted(groups.items()):
-            items=sorted_rows(items);c,o,i=combine(items)
+        month=a[:7] if a[:7]==b[:7] else ""
+        plan=d.get("posicionamiento",{}).get(month,{})
+        targets=plan.get("metas_miles",{});shares=plan.get("participacion",{})
+        stores=[(code,name) for code,name in STORES.items() if d.get("tienda","TODAS") in ("TODAS",name)]
+        def strict_sum(values):
+            return sum(values) if values and all(x is not None for x in values) else None
+        rows=[];allrows=[];allgoals=[]
+        for name in ORDER:
+            items=[]
+            for code,store in stores:
+                cc,oo,ii=data.get((name,store),((0,)*4 if current_ok else (None,)*4,(None,)*4,(None,)*3))
+                items.append(((name,code),cc,oo,ii))
+            items=sorted_rows(items);c,o,i=combine(items);allrows.extend(items)
+            target=targets.get(name);goals=[]
             for n,(k,cc,oo,ii) in enumerate(items,1):
-                rows.append(([name if n==1 else "",k[1],n,None,None,cc[1],None,cc[0],None,div(cc[0],c[0]),*stocks(ii)],""))
-            rows.append((["Total "+name,"",None,None,None,c[1],None,c[0],None,1 if c[0] else None,*stocks(i)],"total"))
-        c,o,i=combine(src);rows.append((["TOTAL GENERAL","",None,None,None,c[1],None,c[0],None,1 if c[0] else None,*stocks(i)],"grand"))
-        return [table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(8,),ddi=(12,),yellow=(4,))]
+                share=shares.get(k[1]);goal=target*share*1000 if target is not None and share is not None else None
+                goals.append(goal)
+                rows.append(([name if n==1 else "",k[1],n,goal,target,cc[1],share,cc[0],div(cc[0],goal),div(cc[0],c[0]),*stocks(ii)],""))
+            goal=strict_sum(goals);allgoals.extend(goals)
+            rows.append((["Total "+name,"",None,goal,target,c[1],strict_sum([shares.get(code) for code,_ in stores]),c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"total"))
+        c,o,i=combine(allrows);goal=strict_sum(allgoals)
+        rows.append((["TOTAL GENERAL","",None,goal,strict_sum([targets.get(s) for s in ORDER]),c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
+        t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(8,),ddi=(12,),yellow=(4,))
+        t["note"]="BASE CENTRAL · Meta mensual según POSICIONAMIENTO; meta tienda = meta miles × % TDA × 1000. "+("Metas verificadas del mes "+month+"; no prorrateadas." if plan else "Sin metas verificadas para el periodo; no se reutilizan metas de otro mes.")+" Venta e inventario de la base central; REVISIÓN NO OFICIAL."
+        return [t]
     if r in ("ropa_mensual","lenceria_mensual"):
         src=sorted_rows(sources([group_expr(),"subcat"]));c,o,i=combine(src);groups=defaultdict(list)
         for rr in src:groups[rr[0][0]].append(rr)
