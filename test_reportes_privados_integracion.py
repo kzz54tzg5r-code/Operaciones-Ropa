@@ -95,9 +95,23 @@ def run():
                 assert c.get("/reportes-comerciales",params={"reporte":rid},headers=director,follow_redirects=False).status_code==303
                 assert c.get(base,params={**q,"reporte":rid},headers=director).status_code==404
             for rid in ("disney","proyecciones"):
-                for family,tipo in (("ROPA","ropa"),("OTROS","ol")):
-                    response=c.get("/reportes-comerciales",params={"reporte":rid,"familia":family},headers=director,follow_redirects=False)
-                    assert response.status_code==303 and "tipo="+tipo in response.headers["location"]
+                for family in ("ROPA","OTROS"):
+                    params={**q,"reporte":rid,"familia":family}
+                    response=c.get("/reportes-comerciales",params=params,headers=director,follow_redirects=False)
+                    assert response.status_code==200 and 'aria-label="Línea"' in response.text
+                    if rid=="disney" and family=="OTROS":
+                        assert "homologar los IDs" in response.text
+                        assert c.get(base,params=params,headers=director).status_code==409
+                    else:
+                        assert "Pantalla completa" in response.text
+                        p=c.get(base,params=params,headers=director)
+                        assert p.status_code==200 and len(PdfReader(BytesIO(p.content)).pages)==1
+            admin_page=c.get("/reportes-comerciales/administracion",headers=admin).text
+            assert all(f'value="{v}"' in admin_page for v in ("agregado","mensual_vero","mensual_lenceria"))
+            assert not any(f'value="{v}"' in admin_page for v in ("ropa","ol","proy_ropa","score_ol"))
+            for old in ("compradores","proyecciones","scorecard"):
+                assert c.post("/api/reportes-comerciales/"+old+"/cargar",params={"tipo":"ropa","nombre":"original.xlsx"},headers={**admin,**origin},content=b"test").status_code==410
+
             with open_db(path) as db:
                 assert query_data(db,"2026-11-01","2026-11-01","posicionamiento","ROPA","TODAS","")["total"][0]==50
                 assert query_data(db,"2026-11-01","2026-11-01","calcetas","ROPA","TODAS","")["total"][0]==50
