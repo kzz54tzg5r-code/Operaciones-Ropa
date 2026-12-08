@@ -111,7 +111,7 @@ def install(m,auth,layout,e):
     def page(request:Request,tipo:str="ropa",periodo:str="",vista:int=0):
         u=auth(m,request);d,periods=get(tipo,periodo)
         nav='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a>'+''.join(f'<a class="btn {"primary" if k==tipo else ""}" href="/reportes-comerciales/scorecard?tipo={k}">{e(v)}</a>' for k,v in KINDS.items())+'</nav>'
-        out=nav+'<h1>Scorecard · '+e(KINDS[tipo])+'</h1>'
+        out=nav+'<h1>Scorecard · '+e(KINDS[tipo])+'</h1>'+'<p><a class="btn primary" href="/reportes-comerciales/scorecard/automatico?tipo='+tipo+'">Scorecard automático · Ventas, metas y existencias</a></p>'
         if not d:return layout("Scorecard",out+'<section class=panel>Sin cierre publicado para esta línea y periodo. <a class="btn primary" href="/reportes-comerciales/administracion">Cargar Excel original</a></section>')
         if not 0<=vista<len(d["vistas"]):raise HTTPException(422,"Vista inválida")
         v=d["vistas"][vista];periodo=d["periodo"]
