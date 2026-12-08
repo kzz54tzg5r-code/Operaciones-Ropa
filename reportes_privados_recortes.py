@@ -27,7 +27,8 @@ def table(title,h,k,rows,bands=(),merge=False,sem=(),ddi=(),yellow=(),black=Fals
     assert len(h)==len(k) and all(len(x)==len(h) for x,_ in rows)
     return dict(title=title,h=h,k=k,rows=rows,bands=bands,merge=merge,sem=sem,ddi=ddi,yellow=yellow,black=black)
 def alias(col):
-    return "CASE WHEN "+col+" IN ('BOLSA','BOLSAS','BACK PACK','BACK PACKS','BOLSA/MOCHILA') THEN 'BOLSA/MOCHILA' WHEN "+col+" IN ('SET DE PERFUME','SET DE FRAGANCIAS','FRAGANCIA') THEN 'FRAGANCIA' ELSE "+col+" END"
+    return "CASE WHEN "+col+" IN ('BOLSA','BOLSAS','BACK PACK','BACK PACKS','BACKPACK','BACKPACKS','BOLSA/MOCHILA') THEN 'BOLSA/MOCHILA' WHEN "+col+" IN ('SET DE PERFUME','SET DE FRAGANCIAS','FRAGANCIA') THEN 'FRAGANCIA' ELSE "+col+" END"
+def group_expr():return "CASE WHEN grupo='ROPA CAB' THEN 'ROPA CABALLERO' ELSE grupo END"
 def build(db,d,a,b,r,where,args,previous):
     """where y args provienen exclusivamente de los filtros validados del servidor."""
     if "blocked" in d:return []
@@ -69,7 +70,7 @@ def build(db,d,a,b,r,where,args,previous):
         c,o,i=combine(src);rows.append((["TOTAL GENERAL","",None,None,None,c[1],None,c[0],None,1 if c[0] else None,*stocks(i)],"grand"))
         return [table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(8,),ddi=(12,),yellow=(4,))]
     if r in ("ropa_mensual","lenceria_mensual"):
-        src=sorted_rows(sources(["grupo","subcat"]));c,o,i=combine(src);groups=defaultdict(list)
+        src=sorted_rows(sources([group_expr(),"subcat"]));c,o,i=combine(src);groups=defaultdict(list)
         for rr in src:groups[rr[0][0]].append(rr)
         rows=[]
         h=["TOP","SECCIÓN / GRUPO RLN","SUBCATEGORÍA",f"MOD {py}",f"MOD {y}","% CREC",f"VENTA PZ {py}",f"VENTA PZ {y}","% CREC PZA",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $",f"UTILIDAD {py}",f"UTILIDAD {y}","% PART."]
@@ -86,7 +87,7 @@ def build(db,d,a,b,r,where,args,previous):
         def line(n,g,cc,oo):return [n,g,oo[1],cc[1],growth(cc[1],oo[1]) if current_ok else None,diff(cc[1],oo[1]),oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,diff(cc[0],oo[0]),oo[3],cc[3],growth(cc[3],oo[3]) if current_ok else None,diff(oo[0],oo[3]),diff(cc[0],cc[3]),div(cc[0],c[0])]
         rows=[(line(n,k[0],cc,oo),"") for n,(k,cc,oo,ii) in enumerate(src,1)]+[(line(None,"TOTAL",c,o),"grand")]
         second=table("VENTA POR TIENDA",h,["n","t","n","n","%","n","$","$","%","$","$","$","%","$","$","%"],rows,sem=(4,8,12),yellow=(13,14))
-        src=sorted(sources(["tienda","grupo","subcat"]),key=lambda rr:rr[0]);c,o,i=combine(src)
+        src=sorted(sources(["tienda",group_expr(),"subcat"]),key=lambda rr:rr[0]);c,o,i=combine(src)
         h=["TIENDA","GRUPO RLN","SUBCATEGORÍA",f"$ {py}",f"PZ {py}",f"$ {y}",f"PZ {y}","% $","% PZ"]
         def line(k,cc,oo):return [*k,oo[0],oo[1],cc[0],cc[1],growth(cc[0],oo[0]) if current_ok else None,growth(cc[1],oo[1]) if current_ok else None]
         third=table("DETALLE TIENDA / SUBCATEGORÍA",h,["t","t","t","$","n","$","n","%","%"],[(line(k,cc,oo),"") for k,cc,oo,ii in src]+[(line(("TOTAL GENERAL","",""),c,o),"grand")],sem=(7,8))
@@ -127,7 +128,7 @@ def build(db,d,a,b,r,where,args,previous):
         rows.append(([v for pair in monthly_tot for v in (None,None,"TOTAL",*pair)],"grand"))
         rank=table("LICENCIAS ROPA · DISNEY RANK",h,kinds,rows,bands,black=True)
         return [full,rank]
-    src=sorted_rows(sources(["familia","grupo"]));c,o,i=combine(src)
+    src=sorted_rows(sources(["familia",group_expr()]));c,o,i=combine(src)
     h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
     def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],cc[2],diff(cc[0],cc[3]),div(cc[0],c[0]),*stocks(ii)]
     groups=table("CENTRO EJECUTIVO · GRUPO RLN",h,["t","t","$","$","%","n","n","$","%","n","d","d"],[(line(k,cc,oo,ii),"") for k,cc,oo,ii in src]+[(line(("TOTAL GENERAL",""),c,o,i),"grand")],sem=(4,),ddi=(11,))
@@ -163,7 +164,7 @@ def layout(t):
         widths.append(w)
     return widths
 def note(d,a,b,shop,family):
-    return f"Periodo {a} al {b} | {shop} | {family} | Inventario: {d['cut'] or 'sin corte'} (provisional)"
+    return f"Periodo {a} al {b} | {shop} | {family} | Inventario: {d['cut'] or 'sin corte'} (provisional)"+(" | PERIODO INCOMPLETO" if not d["complete"] else "")
 NOTE="REVISIÓN NO OFICIAL · Metas, modelos, canales y corte de inventario pendientes de conciliación. — = no disponible."
 CSS="""<style>.rc-sheet{background:#fff;border:1px solid #bbcadd;margin:0;padding:4px;min-width:0}.rc-sheet h2{font-size:15px;margin:5px 0;text-align:center}.rc-matrix{border-collapse:collapse;width:100%;table-layout:fixed;font-size:11px}.rc-matrix td,.rc-matrix th{border:1px solid #aab9cb;padding:3px;text-align:right;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rc-matrix th{position:static;background:#b4c6e7;color:#17345b;text-align:center;font-weight:bold}.rc-matrix .rc-band{background:#19365c;color:white}.rc-matrix .rc-text{text-align:left}.rc-matrix .rc-total{font-weight:bold}.rc-viewport{width:100%;overflow:auto;min-width:0}.rc-scale{transform-origin:top left}.rc-actions{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.rc-full{position:fixed!important;inset:0!important;z-index:99999;background:#edf1f7;overflow:auto;padding:5px!important;margin:0!important;width:100vw!important;height:100dvh!important}.rc-fit-note{font-size:11px;color:#526780}.rc-sheet .rc-note{font-size:11px;margin:4px 0;color:#526780}@media(max-width:700px){main{padding:3px!important;max-width:none!important}.rc-sheet{padding:2px}.rc-actions .btn,.rc-actions button{font-size:11px;padding:6px}.rc-matrix{font-size:10px}}@media print{.rc-actions,.rc-fit-note{display:none!important}}</style>"""
 SCRIPT="""<script>(function(){const el=document.getElementById('rc-view');if(!el)return;const vp=el.querySelector('.rc-viewport'),inner=el.querySelector('.rc-scale'),t=inner.querySelector('table'),fit=document.getElementById('rc-fit'),full=document.getElementById('rc-full');let mode=true;function size(){const natural=Number(t.dataset.width);t.style.width=natural+'px';const w=vp.clientWidth;const scale=mode?Math.min(1,w/natural):1;inner.style.width=natural+'px';inner.style.transform='scale('+scale+')';vp.style.height=Math.ceil(inner.scrollHeight*scale)+'px';vp.style.overflowX=mode?'hidden':'auto';}fit.onclick=()=>{mode=!mode;fit.textContent=mode?'Ampliar / deslizar':'Ajustar al ancho';size()};full.onclick=()=>{el.classList.toggle('rc-full');full.textContent=el.classList.contains('rc-full')?'Salir de pantalla completa':'Pantalla completa';size()};document.addEventListener('keydown',e=>{if(e.key==='Escape'&&el.classList.contains('rc-full'))full.click()});window.addEventListener('resize',size);window.addEventListener('orientationchange',size);size()})();</script>"""
@@ -198,6 +199,7 @@ def pdf(t,tag):
     candidates=[A4,landscape(A4),A3,landscape(A3)]
     page=next((p for p in candidates if min(p[0]/w,p[1]/h)>=.85),None)
     if page is None:page=(w,h)
+    if max(page)>14400:raise ValueError("Detalle demasiado extenso para una hoja legible: filtra por tienda o acorta el periodo.")
     scale=min(page[0]/w,page[1]/h)
     buf=BytesIO();c=canvas.Canvas(buf,pagesize=page,pageCompression=1)
     c.setTitle(t["title"]);c.translate((page[0]-w*scale)/2,page[1]-h*scale);c.scale(scale,scale)
@@ -240,6 +242,8 @@ def png(t,tag):
     im=Image.new("RGB",(ceil(w*scale),ceil(h*scale)),"white");dr=ImageDraw.Draw(im)
     from pathlib import Path
     import PIL
+    from functools import lru_cache
+    @lru_cache(maxsize=64)
     def font(size,bold=False):
         # ReportLab ships Vera TrueType fonts; works in slim images.
         import reportlab
