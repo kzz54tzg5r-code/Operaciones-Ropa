@@ -64,6 +64,32 @@ def run():
                 assert d["total"][0]==200 and d["old"][0]==100
                 assert query_data(db,"2026-11-01","2026-11-01","disney","TODAS","TODAS","")["total"][0]==150
             assert "$200" in c.get("/reportes-comerciales?inicio=2026-11-01&fin=2026-11-01",headers=director).text
+            from io import BytesIO
+            from pypdf import PdfReader
+            from PIL import Image
+            base="/reportes-comerciales/archivo"
+            q=dict(inicio="2026-11-01",fin="2026-11-01")
+            assert c.get(base,params=q).status_code==401
+            assert c.get(base,params=q,headers=store).status_code==403
+            n=0
+            for rid,views in (("ejecutivo",2),("posicionamiento",1),("lenceria_semanal",1),("calcetas",1),("ropa_mensual",3),("lenceria_mensual",3),("disney",2)):
+                for view in range(views):
+                    params={**q,"reporte":rid,"vista":view}
+                    page=c.get("/reportes-comerciales",params=params,headers=director)
+                    assert page.status_code==200,(rid,view,page.text)
+                    assert "Pantalla completa" in page.text and "Descargar PDF" in page.text and "recorte PNG" in page.text
+                    for ext in ("pdf","png"):
+                        response=c.get(base,params={**params,"formato":ext},headers=director)
+                        assert response.status_code==200,(rid,view,ext,response.status_code,response.text[:200] if response.status_code!=200 else "")
+                        assert "attachment" in response.headers["content-disposition"]
+                        if ext=="pdf":
+                            doc=PdfReader(BytesIO(response.content));assert len(doc.pages)==1
+                            assert "NO OFICIAL" in doc.pages[0].extract_text()
+                        else:Image.open(BytesIO(response.content)).verify()
+                        n+=1
+            assert c.get(base,params={**q,"reporte":"levis"},headers=director).status_code==409
+            assert c.get(base,params={**q,"vista":99},headers=director).status_code==422
+            print("RECORTES OK:",n,"archivos de matrices, PDF de una página, PNG, roles",flush=True)
             assert "pendiente" in c.get("/reportes-comerciales?reporte=basicos",headers=director).text.lower()
             assert c.get("/reportes-comerciales?inicio=mal",headers=admin).status_code==422
         assert not (root/"operaciones_ropa_users.sqlite3").exists()
