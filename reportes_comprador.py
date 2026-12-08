@@ -144,13 +144,14 @@ def matrix(data):
 
 def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"compradores"
-    def nav(tipo):
-        return '<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a>'+''.join(f'<a class="btn {"primary" if k==tipo else ""}" href="/reportes-comerciales/compradores?tipo={k}">{e(n[0])}</a>' for k,n in KINDS.items())+'</nav>'
+    def nav(tipo,modo):
+        return '<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a>'+''.join(f'<a class="btn {"primary" if k==tipo else ""}" href="/reportes-comerciales/compradores?tipo={k}&amp;modo={modo}">{e("Ropa" if k=="ropa" else "OL")}</a>' for k,n in KINDS.items())+'</nav>'
     @m.app.get("/reportes-comerciales/compradores")
-    def page(request:Request,tipo:str="ropa"):
+    def page(request:Request,tipo:str="ropa",modo:str="comprador"):
         u=auth(m,request);data=get(root,tipo)
-        title="Ventas por comprador"
-        out=nav(tipo)+"<h1>"+title+"</h1>"
+        if modo not in ("comprador","disney"):raise HTTPException(422,"Modo inválido")
+        title=("Disney" if modo=="disney" else "Ventas por comprador")+" · "+KINDS[tipo][0]
+        out=nav(tipo,modo)+"<h1>"+e(title)+"</h1>"
         if data is None:return layout(title,out+'<section class=panel><h2>'+e(KINDS[tipo][0])+'</h2><p>Sin archivo publicado. Selecciona la fuente Ventas por comprador en Administración.</p><a class="btn primary" href="/reportes-comerciales/administracion">Cargar Excel original</a></section>')
         out+='<p class=muted>Archivo: '+e(data["archivo"])+' · Hoja '+e(data["hoja"])+' · '+str(data["tiendas"])+' tiendas/canales · Cargado '+e(data["cargado"])+'</p>'
         for n in data["advertencias"]:out+='<p class=notice>'+e(n)+'</p>'
