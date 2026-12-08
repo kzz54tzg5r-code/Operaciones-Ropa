@@ -1,7 +1,7 @@
 name: Integración segura Operativo y Reportes
 on:
   push:
-    branches: [integracion-menu-operativo-reportes, fix-reportes-acceso-carga-visible, reportes-recortes-excel-pdf, reportes-ventas-comprador, reportes-lineas-proyeccion-ol, reportes-scorecard-ropa-ol, scorecard-captura-manual-finde-3x2, reportes-info-vero-lenceria-comprador, reportes-fuente-unica-comercial, fix-carga-metas-excel-original, fix-metas-carga-idempotente, fix-posicionamiento-metas-17-tiendas, metas-privadas-automaticas-diciembre]
+    branches: [integracion-menu-operativo-reportes, fix-reportes-acceso-carga-visible, reportes-recortes-excel-pdf, reportes-ventas-comprador, reportes-lineas-proyeccion-ol, reportes-scorecard-ropa-ol, scorecard-captura-manual-finde-3x2, reportes-info-vero-lenceria-comprador, reportes-fuente-unica-comercial, fix-carga-metas-excel-original, fix-metas-carga-idempotente, fix-posicionamiento-metas-17-tiendas, metas-privadas-automaticas-diciembre, posicionamiento-licencias-body-centrado]
   pull_request:
     branches: [main]
     paths:
