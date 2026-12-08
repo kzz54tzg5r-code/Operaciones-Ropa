@@ -89,6 +89,7 @@ def build(db,d,a,b,r,where,args,previous):
         rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
         t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(11,))
         t["center"]=True
+        t["compliance"]=(7,)
         t["note"]="BASE CENTRAL · Meta mensual según SegmPerf y clasificación autorizada; meta tienda = meta miles × % TDA × 1000. "+("Metas verificadas del mes "+month+"; no prorrateadas." if plan else "Sin metas verificadas para el periodo; no se reutilizan metas de otro mes.")+" Venta e inventario de la base central; REVISIÓN NO OFICIAL."
         return [t]
     if r in ("ropa_mensual","lenceria_mensual"):
@@ -200,6 +201,7 @@ def build(db,d,a,b,r,where,args,previous):
     return [groups,ranking]
 
 def cell_color(t,j,v,kind):
+    if isinstance(v,(int,float)) and j in t.get("compliance",()):return "#ff5353" if v<0.70 else "#ffdf75" if v<1 else "#a9d18e"
     if kind=="variation" and j>=2 and isinstance(v,str) and v.endswith("%"):return "#f9cbca" if v.startswith("-") else "#c6e6bd"
     if kind=="grand":return "#d3dfed"
     if kind=="total":return "#e9dfcc"
