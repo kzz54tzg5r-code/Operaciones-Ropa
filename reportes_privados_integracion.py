@@ -286,7 +286,7 @@ def install(m,legacy_imports=False):
         params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"])
         tabs="".join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables)) if len(tables)>1 else ""
         links="".join(f'<a class=btn href="/reportes-comerciales/archivo?{e(urlencode(dict(params,vista=vista,formato=ext)))}">Descargar {label}</a>' for ext,label in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
-        if reporte!='disney':out+='<div class=cards>'+''.join(f'<div class=card>{e(n)}<b>{e(value)}</b></div>' for n,value in items)+'</div>'
+
         out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
         return html("Reportes",out)
     @m.app.get("/reportes-comerciales/archivo")
