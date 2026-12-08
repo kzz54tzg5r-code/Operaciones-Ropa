@@ -89,7 +89,7 @@ def build(db,d,a,b,r,where,args,previous):
         c,o,i=combine(allrows);goal=strict_sum(allgoals)
         rows.append((["TOTAL GENERAL","",None,goal,strict_sum([targets.get(s) for s in ORDER]),c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
         t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(8,),ddi=(12,),yellow=(4,))
-        t["note"]="BASE CENTRAL · Meta mensual según POSICIONAMIENTO; meta tienda = meta miles × % TDA × 1000. "+("Metas verificadas del mes "+month+"; no prorrateadas." if plan else "Sin metas verificadas para el periodo; no se reutilizan metas de otro mes.")+" Venta e inventario de la base central; cifras de revisión."
+        t["note"]="BASE CENTRAL · Meta mensual según POSICIONAMIENTO; meta tienda = meta miles × % TDA × 1000. "+("Metas verificadas del mes "+month+"; no prorrateadas." if plan else "Sin metas verificadas para el periodo; no se reutilizan metas de otro mes.")+" Venta e inventario de la base central; REVISIÓN NO OFICIAL."
         return [t]
     if r in ("ropa_mensual","lenceria_mensual"):
         src=sorted_rows(sources([group_expr(),"subcat"]));c,o,i=combine(src);groups=defaultdict(list)
