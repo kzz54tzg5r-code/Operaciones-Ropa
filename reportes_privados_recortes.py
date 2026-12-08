@@ -95,6 +95,29 @@ def build(db,d,a,b,r,where,args,previous):
         def line(k,cc,oo):return [*k,oo[0],oo[1],cc[0],cc[1],growth(cc[0],oo[0]) if current_ok else None,growth(cc[1],oo[1]) if current_ok else None]
         third=table("DETALLE TIENDA / SUBCATEGORÍA",h,["t","t","t","$","n","$","n","%","%"],[(line(k,cc,oo),"") for k,cc,oo,ii in src]+[(line(("TOTAL GENERAL","",""),c,o),"grand")],sem=(7,8))
         return [first,second,third]
+    if r=="proyecciones":
+        # Presupuesto mensual exacto y avance acumulado; no inventar factores de cierre.
+        import json
+        meta=json.loads(db.execute("SELECT json FROM meta").fetchone()[0])
+        family=d["familia"];targets={}
+        for period,f,shop,amount,source in meta.get("scorecard",{}).get("metas",[]):
+            if f==family:targets[period,shop]=amount
+        from reportes_scorecard_automatico import canonical
+        shops=sorted_rows(sources(["tienda"]));c,o,i=combine(shops)
+        month=a[:7] if a[:7]==b[:7] else None
+        h=["TIENDA / CANAL","VENTA AA $","VENTA REAL $","% CREC","PIEZAS","META MENSUAL $","% ALCANCE","PENDIENTE META $","PROYECCIÓN CIERRE $","EX","SUG 7","DDI"]
+        def line(name,cc,oo,ii,goal):
+            return [name,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],goal,div(cc[0],goal) if current_ok and a.endswith("-01") else None,diff(goal,cc[0]) if current_ok and a.endswith("-01") else None,None,*stocks(ii)]
+        rows=[(line(k[0],cc,oo,ii,targets.get((month,canonical(k[0]))) if month else None),"") for k,cc,oo,ii in shops]
+        # El total de compañía no se asigna a canales ni se mezcla con un subtotal de tiendas.
+        goals=[r[0][5] for r in rows]
+        total_goal=sum(goals) if goals and all(v is not None for v in goals) else None
+        rows.append((line("TOTAL ÁMBITO CONSULTADO",c,o,i,total_goal),"grand"))
+        if month and targets.get((month,"CIA")) is not None:
+            rows.append((["META COMPAÑÍA (REFERENCIA)",None,None,None,None,targets[month,"CIA"],None,None,None,None,None,None],"total"))
+        t=table("PROYECCIONES · "+("ROPA" if family=="ROPA" else "OL"),h,["t","$","$","%","n","$","%","$","$","n","d","d"],rows,sem=(3,),ddi=(11,))
+        t["note"]="BASE CENTRAL · Avance vs meta del mes. Proyección de cierre pendiente de homologar factores; no es pronóstico oficial."
+        return [t]
     if r=="disney":
         # Sólo meses del periodo explícito, sin rellenar meses no cargados.
         months=[];day=date.fromisoformat(a);end=date.fromisoformat(b)
@@ -114,7 +137,7 @@ def build(db,d,a,b,r,where,args,previous):
         monthly_tot=[total(list(data.values()),4)[:2] if data else ((0,0) if ok else (None,None)) for _,data,ok in months]
         rows.append(([None,"TOTAL",*[v for pair in monthly_tot for v in pair],*c[:2]],"grand"))
         bands=[("",2)]+[(m,2) for m,_,_ in months]+[("VENTA TOTAL",2)]
-        full=table("LICENCIAS ROPA · DISNEY AÑO COMPLETO (PERIODO CONSULTADO)",h,["n","t"]+["$","n"]*(len(months)+1),rows,bands,black=True)
+        full=table("LICENCIAS "+("OL" if d.get("familia")=="OTROS" else "ROPA")+" · DISNEY (PERIODO CONSULTADO)",h,["n","t"]+["$","n"]*(len(months)+1),rows,bands,black=True)
         # Una columna por mes y ranking propio, con variación frente al mes previo sólo si ambos completos.
         h=[];kinds=[];bands=[];rankings=[]
         for idx,(mon,data,ok) in enumerate(months):
@@ -129,7 +152,7 @@ def build(db,d,a,b,r,where,args,previous):
                 vals.extend([i0+1,prev_r-i0-1 if prev_r is not None else None,key[0],*vs[:2]])
             rows.append((vals,""))
         rows.append(([v for pair in monthly_tot for v in (None,None,"TOTAL",*pair)],"grand"))
-        rank=table("LICENCIAS ROPA · DISNEY RANK",h,kinds,rows,bands,black=True)
+        rank=table("LICENCIAS "+("OL" if d.get("familia")=="OTROS" else "ROPA")+" · DISNEY RANK",h,kinds,rows,bands,black=True)
         return [full,rank]
     src=sorted_rows(sources(["familia",group_expr()]));c,o,i=combine(src)
     h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
