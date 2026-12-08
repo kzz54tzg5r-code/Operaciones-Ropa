@@ -1,7 +1,7 @@
 name: Integración segura Operativo y Reportes
 on:
   push:
-    branches: [integracion-menu-operativo-reportes]
+    branches: [integracion-menu-operativo-reportes, fix-reportes-acceso-carga-visible]
   pull_request:
     branches: [main]
     paths:
