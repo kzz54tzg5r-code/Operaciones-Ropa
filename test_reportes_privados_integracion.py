@@ -125,7 +125,10 @@ def run():
             for kind,payload in (("ventas",sales),("existencias",inv),("metas",goals)):
                 response=c.post(endpoint,params={"fuente":kind},headers={**admin,**origin},content=payload)
                 assert response.status_code==200,response.text
-                assert c.post(endpoint,params={"fuente":kind},headers={**admin,**origin},content=payload).status_code==422
+                retry=c.post(endpoint,params={"fuente":kind},headers={**admin,**origin},content=payload)
+                assert retry.status_code==(200 if kind=="metas" else 422)
+                if kind=="metas":
+                    assert retry.json()["estado"]=="YA_INCORPORADO" and retry.json()["metas_iguales"]==1
                 assert c.post(endpoint,params={"fuente":kind,"reemplazar":True},headers={**admin,**origin},content=payload).status_code==200
             with open_db(path) as db:
                 assert db.execute("SELECT COUNT(*) FROM v").fetchone()[0]==4
@@ -150,12 +153,24 @@ def run():
                     z.writestr(f"xl/worksheets/sheet{ix}.xml",f'<worksheet xmlns="{ns}"><sheetData><row r="2">{heads}</row><row r="11">{vals}</row></sheetData></worksheet>')
             xlsx=buf.getvalue()
             assert c.post(endpoint,params={"fuente":"metas"},headers={**admin,**origin},content=xlsx).status_code==422
+            before=path.read_bytes()
+            same=c.post(endpoint,params={"fuente":"metas"},headers={**admin,**origin},content=goals)
+            assert same.status_code==200 and same.json()["estado"]=="YA_INCORPORADO"
+            assert path.read_bytes()==before
+            different=partial("metas-diferentes",[],[["2026-11","ROPA","CIA",2000,"prueba"]])
+            conflict=c.post(endpoint,params={"fuente":"metas"},headers={**admin,**origin},content=different)
+            assert conflict.status_code==422 and "Meta diferente" in conflict.text and path.read_bytes()==before
             assert c.post(endpoint,params={"fuente":"ventas","reemplazar":True},headers={**admin,**origin},content=xlsx).status_code==422
             result=c.post(endpoint,params={"fuente":"metas","reemplazar":True},headers={**admin,**origin},content=xlsx)
             assert result.status_code==200,result.text
             with open_db(path) as db:
                 meta=json.loads(db.execute("SELECT json FROM meta").fetchone()[0])
                 assert len(meta["scorecard"]["metas"])==24
+                assert "Metas almacenadas: 24" in c.get("/reportes-comerciales/administracion",headers=admin).text
+                before=path.read_bytes()
+                same=c.post(endpoint,params={"fuente":"metas"},headers={**admin,**origin},content=xlsx)
+                assert same.status_code==200 and same.json()["metas_iguales"]==24 and same.json()["estado"]=="YA_INCORPORADO"
+                assert path.read_bytes()==before
                 assert next(x[3] for x in meta["scorecard"]["metas"] if x[:3]==["2026-01","ROPA","CIA"])==100000
                 assert db.execute("SELECT COUNT(*) FROM v").fetchone()[0]==4
                 assert db.execute("SELECT COUNT(*) FROM i").fetchone()[0]==2
