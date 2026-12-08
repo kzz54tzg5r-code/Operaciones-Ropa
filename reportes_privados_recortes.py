@@ -1,0 +1,274 @@
+"""Matrices privadas de revisión, inspiradas en las plantillas Excel autorizadas.
+Una misma matriz alimenta HTML, PDF vectorial de una página y PNG.
+Sin inventar metas, conteos de modelos o históricos no disponibles.
+"""
+from datetime import date,timedelta
+from calendar import monthrange
+from html import escape
+from io import BytesIO
+from math import ceil
+from collections import defaultdict
+import os
+
+def div(a,b):return a/b if a is not None and b else None
+def diff(a,b):return a-b if a is not None and b is not None else None
+def growth(a,b):
+    n=div(a,b);return n-1 if n is not None else None
+def total(items,n):
+    return tuple(sum(xs) if (xs:=[v[i] for v in items if v[i] is not None]) else None for i in range(n))
+def fmt(v,k):
+    if v is None:return "—"
+    if k=="t":return str(v)
+    if k=="$":return f"${v:,.0f}"
+    if k=="%":return f"{v:.1%}"
+    if k=="d":return f"{v:,.1f}"
+    return f"{v:,.0f}"
+def table(title,h,k,rows,bands=(),merge=False,sem=(),ddi=(),yellow=(),black=False):
+    assert len(h)==len(k) and all(len(x)==len(h) for x,_ in rows)
+    return dict(title=title,h=h,k=k,rows=rows,bands=bands,merge=merge,sem=sem,ddi=ddi,yellow=yellow,black=black)
+def alias(col):
+    return "CASE WHEN "+col+" IN ('BOLSA','BOLSAS','BACK PACK','BACK PACKS','BOLSA/MOCHILA') THEN 'BOLSA/MOCHILA' WHEN "+col+" IN ('SET DE PERFUME','SET DE FRAGANCIAS','FRAGANCIA') THEN 'FRAGANCIA' ELSE "+col+" END"
+def build(db,d,a,b,r,where,args,previous):
+    """where y args provienen exclusivamente de los filtros validados del servidor."""
+    if "blocked" in d:return []
+    y=date.fromisoformat(a).year;py=y-1;x,z=previous
+    current_ok=d["complete"];old_ok=d["old"][0] is not None
+    cut=d["cut"]
+    def sales(start,end,keys):
+        cols=",".join(keys)
+        return {tuple(row[:len(keys)]):tuple(row[len(keys):]) for row in db.execute("SELECT "+cols+",SUM(pesos),SUM(piezas),SUM(dev),SUM(costo) FROM v WHERE fecha BETWEEN ? AND ?"+where+" GROUP BY "+cols,(start,end,*args))}
+    def inventory(keys):
+        if not cut:return {}
+        cols=",".join(keys)
+        return {tuple(row[:len(keys)]):tuple(row[len(keys):]) for row in db.execute("SELECT "+cols+",SUM(existencia),SUM(sug7),SUM(invalidas) FROM i WHERE fecha=?"+where+" GROUP BY "+cols,(cut,*args))}
+    def sources(keys):
+        c=sales(a,b,keys);o=sales(x,z,keys) if old_ok else {};i=inventory(keys)
+        ks=set(c)|set(o)|set(i)
+        return [(k,c.get(k,(0,0,0,0) if current_ok else (None,)*4),o.get(k,(0,0,0,0) if old_ok else (None,)*4),i.get(k,(None,)*3)) for k in ks]
+    def stocks(v):
+        e,s,bad=v;return [e,s,div(e,s) if not bad else None]
+    def combine(rows):
+        return (total([c for _,c,_,_ in rows],4),total([o for _,_,o,_ in rows],4),total([i for _,_,_,i in rows],3))
+    def sorted_rows(rows):return sorted(rows,key=lambda r:(-(r[1][0] or 0),r[0]))
+    if r in ("lenceria_semanal","calcetas"):
+        src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
+        h=["#","TIENDA",f"VTA {str(py)[-2:]}","META",f"REAL {str(y)[-2:]}",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META","REG","%","VAR","EX","SUG7","DDI"]
+        def line(rank,name,cc,oo,ii):return [rank,name,oo[0],None,cc[0],diff(cc[0],oo[0]),None,growth(cc[0],oo[0]) if current_ok else None,None,None,div(cc[0],c[0]),None,*stocks(ii)]
+        rows=[(line(n,k[0],cc,oo,ii),"") for n,(k,cc,oo,ii) in enumerate(src,1)]+[(line(None,"TOTAL",c,o,i),"total")]
+        return [table("VENTA POR TIENDA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,[("CLASIFICACIÓN",2),("VENTA",7),("PARTICIPACIÓN",3),("EXISTENCIA",3)],sem=(7,8,11),ddi=(14,))]
+    if r=="posicionamiento":
+        src=sources([alias("subcat"),"tienda"]);groups=defaultdict(list)
+        for row in src:groups[row[0][0]].append(row)
+        h=["SUBCAT2","TIENDA","POS","MTA TDA","MTA TDA (MILES)","VTA PZS","% TDA","VTA $","% CUMP","% PART","EX","S7","DDI S7"]
+        rows=[]
+        for name,items in sorted(groups.items()):
+            items=sorted_rows(items);c,o,i=combine(items)
+            for n,(k,cc,oo,ii) in enumerate(items,1):
+                rows.append(([name if n==1 else "",k[1],n,None,None,cc[1],None,cc[0],None,div(cc[0],c[0]),*stocks(ii)],""))
+            rows.append((["Total "+name,"",None,None,None,c[1],None,c[0],None,1 if c[0] else None,*stocks(i)],"total"))
+        c,o,i=combine(src);rows.append((["TOTAL GENERAL","",None,None,None,c[1],None,c[0],None,1 if c[0] else None,*stocks(i)],"grand"))
+        return [table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(8,),ddi=(12,),yellow=(4,))]
+    if r in ("ropa_mensual","lenceria_mensual"):
+        src=sorted_rows(sources(["grupo","subcat"]));c,o,i=combine(src);groups=defaultdict(list)
+        for rr in src:groups[rr[0][0]].append(rr)
+        rows=[]
+        h=["TOP","SECCIÓN / GRUPO RLN","SUBCATEGORÍA",f"MOD {py}",f"MOD {y}","% CREC",f"VENTA PZ {py}",f"VENTA PZ {y}","% CREC PZA",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $",f"UTILIDAD {py}",f"UTILIDAD {y}","% PART."]
+        def line(n,g,s,cc,oo,den):
+            return [n,g,s,None,None,None,oo[1],cc[1],growth(cc[1],oo[1]) if current_ok else None,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,diff(oo[0],oo[3]),diff(cc[0],cc[3]),div(cc[0],den)]
+        for group,items in sorted(groups.items()):
+            cc,oo,ii=combine(items)
+            for n,(k,cv,ov,iv) in enumerate(sorted_rows(items),1):rows.append((line(n,group if n==1 else "",k[1],cv,ov,cc[0]),""))
+            rows.append((line(None,"TOTAL "+group,"",cc,oo,cc[0]),"total"))
+        rows.append((line(None,"TOTAL GENERAL","",c,o,c[0]),"grand"))
+        first=table("RESUMEN POR SECCIÓN",h,["n","t","t","n","n","%","n","n","%","$","$","%","$","$","%"],rows,sem=(5,8,11),yellow=(12,13))
+        src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
+        h=["TOP","TIENDA",f"VENTA PZ {py}",f"VENTA PZ {y}","% VS AÑO ANT.","DIF. PZ",f"VENTA $ {py}",f"VENTA $ {y}","% VS AÑO ANT.","DIF. $",f"VENTA COSTO {py}",f"VENTA COSTO {y}","% VAR",f"UTILIDAD {py}",f"UTILIDAD {y}","% PART."]
+        def line(n,g,cc,oo):return [n,g,oo[1],cc[1],growth(cc[1],oo[1]) if current_ok else None,diff(cc[1],oo[1]),oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,diff(cc[0],oo[0]),oo[3],cc[3],growth(cc[3],oo[3]) if current_ok else None,diff(oo[0],oo[3]),diff(cc[0],cc[3]),div(cc[0],c[0])]
+        rows=[(line(n,k[0],cc,oo),"") for n,(k,cc,oo,ii) in enumerate(src,1)]+[(line(None,"TOTAL",c,o),"grand")]
+        second=table("VENTA POR TIENDA",h,["n","t","n","n","%","n","$","$","%","$","$","$","%","$","$","%"],rows,sem=(4,8,12),yellow=(13,14))
+        src=sorted(sources(["tienda","grupo","subcat"]),key=lambda rr:rr[0]);c,o,i=combine(src)
+        h=["TIENDA","GRUPO RLN","SUBCATEGORÍA",f"$ {py}",f"PZ {py}",f"$ {y}",f"PZ {y}","% $","% PZ"]
+        def line(k,cc,oo):return [*k,oo[0],oo[1],cc[0],cc[1],growth(cc[0],oo[0]) if current_ok else None,growth(cc[1],oo[1]) if current_ok else None]
+        third=table("DETALLE TIENDA / SUBCATEGORÍA",h,["t","t","t","$","n","$","n","%","%"],[(line(k,cc,oo),"") for k,cc,oo,ii in src]+[(line(("TOTAL GENERAL","",""),c,o),"grand")],sem=(7,8))
+        return [first,second,third]
+    if r=="disney":
+        # Sólo meses del periodo explícito, sin rellenar meses no cargados.
+        months=[];day=date.fromisoformat(a);end=date.fromisoformat(b)
+        while day<=end:
+            last=min(end,day.replace(day=monthrange(day.year,day.month)[1]))
+            label=day.strftime("%m/%Y");data=sales(day.isoformat(),last.isoformat(),["tienda"])
+            coverage=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE fecha BETWEEN ? AND ?",(day.isoformat(),last.isoformat())).fetchone()[0]==(last-day).days+1
+            months.append((label,data,coverage));day=last+timedelta(days=1)
+        src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
+        h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*(len(months)+1)
+        def line(n,name,cc):
+            vals=[]
+            for _,data,ok in months:
+                row=data.get((name,),(0,0,0,0) if ok else (None,)*4);vals.extend(row[:2])
+            return [n,name,*vals,*cc[:2]]
+        rows=[(line(n,k[0],cc),"") for n,(k,cc,oo,ii) in enumerate(src,1)]
+        monthly_tot=[total(list(data.values()),4)[:2] if data else ((0,0) if ok else (None,None)) for _,data,ok in months]
+        rows.append(([None,"TOTAL",*[v for pair in monthly_tot for v in pair],*c[:2]],"grand"))
+        bands=[("",2)]+[(m,2) for m,_,_ in months]+[("VENTA TOTAL",2)]
+        full=table("LICENCIAS ROPA · DISNEY AÑO COMPLETO (PERIODO CONSULTADO)",h,["n","t"]+["$","n"]*(len(months)+1),rows,bands,black=True)
+        # Una columna por mes y ranking propio, con variación frente al mes previo sólo si ambos completos.
+        h=[];kinds=[];bands=[];rankings=[]
+        for idx,(mon,data,ok) in enumerate(months):
+            ranks=sorted(data.items(),key=lambda p:(-(p[1][0] or 0),p[0]))
+            rankings.append((ranks,ok));h+=["RANK","VAR","TDA","VENTA EN $","VENTA PZ"];kinds+=["n","n","t","$","n"];bands.append((mon,5))
+        rows=[]
+        for i0 in range(max([len(rr) for rr,ok in rankings]+[0])):
+            vals=[]
+            for j,(rr,ok) in enumerate(rankings):
+                if i0>=len(rr):vals.extend([None]*5);continue
+                key,vs=rr[i0];prev_r=next((n for n,(kk,vv) in enumerate(rankings[j-1][0],1) if kk==key),None) if j and ok and rankings[j-1][1] else None
+                vals.extend([i0+1,prev_r-i0-1 if prev_r is not None else None,key[0],*vs[:2]])
+            rows.append((vals,""))
+        rows.append(([v for pair in monthly_tot for v in (None,None,"TOTAL",*pair)],"grand"))
+        rank=table("LICENCIAS ROPA · DISNEY RANK",h,kinds,rows,bands,black=True)
+        return [full,rank]
+    src=sorted_rows(sources(["familia","grupo"]));c,o,i=combine(src)
+    h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
+    def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],cc[2],diff(cc[0],cc[3]),div(cc[0],c[0]),*stocks(ii)]
+    groups=table("CENTRO EJECUTIVO · GRUPO RLN",h,["t","t","$","$","%","n","n","$","%","n","d","d"],[(line(k,cc,oo,ii),"") for k,cc,oo,ii in src]+[(line(("TOTAL GENERAL",""),c,o,i),"grand")],sem=(4,),ddi=(11,))
+    src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
+    ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
+    return [groups,ranking]
+
+def cell_color(t,j,v,kind):
+    if kind=="grand":return "#d3dfed"
+    if kind=="total":return "#e9dfcc"
+    if v is not None and j in t["sem"]:return "#f9cbca" if v<0 else "#c6e6bd"
+    if v is not None and j in t["ddi"]:return "#c6e6bd" if v<=90 else "#ffe8a1" if v<=120 else "#f9cbca"
+    if j in t["yellow"]:return "#fff2cc"
+    return "#ffffff"
+def row_spans(t):
+    spans={};skip=set()
+    if t["merge"]:
+        rows=t["rows"];i=0
+        while i<len(rows):
+            vals,kind=rows[i]
+            if kind or not vals[0]:i+=1;continue
+            end=i+1
+            while end<len(rows) and not rows[end][1] and not rows[end][0][0]:end+=1
+            spans[i]=end-i;skip.update(range(i+1,end));i=end
+    return spans,skip
+def layout(t):
+    # Widths computed from all displayed strings, not sampled/truncated.
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    widths=[]
+    for j,(h,k) in enumerate(zip(t["h"],t["k"])):
+        vals=[fmt(row[j],k) for row,_ in t["rows"]]
+        w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
+        widths.append(w)
+    return widths
+def note(d,a,b,shop,family):
+    return f"Periodo {a} al {b} | {shop} | {family} | Inventario: {d['cut'] or 'sin corte'} (provisional)"
+NOTE="REVISIÓN NO OFICIAL · Metas, modelos, canales y corte de inventario pendientes de conciliación. — = no disponible."
+CSS="""<style>.rc-sheet{background:#fff;border:1px solid #bbcadd;margin:0;padding:4px;min-width:0}.rc-sheet h2{font-size:15px;margin:5px 0;text-align:center}.rc-matrix{border-collapse:collapse;width:100%;table-layout:fixed;font-size:11px}.rc-matrix td,.rc-matrix th{border:1px solid #aab9cb;padding:3px;text-align:right;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rc-matrix th{position:static;background:#b4c6e7;color:#17345b;text-align:center;font-weight:bold}.rc-matrix .rc-band{background:#19365c;color:white}.rc-matrix .rc-text{text-align:left}.rc-matrix .rc-total{font-weight:bold}.rc-viewport{width:100%;overflow:auto;min-width:0}.rc-scale{transform-origin:top left}.rc-actions{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.rc-full{position:fixed!important;inset:0!important;z-index:99999;background:#edf1f7;overflow:auto;padding:5px!important;margin:0!important;width:100vw!important;height:100dvh!important}.rc-fit-note{font-size:11px;color:#526780}.rc-sheet .rc-note{font-size:11px;margin:4px 0;color:#526780}@media(max-width:700px){main{padding:3px!important;max-width:none!important}.rc-sheet{padding:2px}.rc-actions .btn,.rc-actions button{font-size:11px;padding:6px}.rc-matrix{font-size:10px}}@media print{.rc-actions,.rc-fit-note{display:none!important}}</style>"""
+SCRIPT="""<script>(function(){const el=document.getElementById('rc-view');if(!el)return;const vp=el.querySelector('.rc-viewport'),inner=el.querySelector('.rc-scale'),t=inner.querySelector('table'),fit=document.getElementById('rc-fit'),full=document.getElementById('rc-full');let mode=true;function size(){const natural=Number(t.dataset.width);t.style.width=natural+'px';const w=vp.clientWidth;const scale=mode?Math.min(1,w/natural):1;inner.style.width=natural+'px';inner.style.transform='scale('+scale+')';vp.style.height=Math.ceil(inner.scrollHeight*scale)+'px';vp.style.overflowX=mode?'hidden':'auto';}fit.onclick=()=>{mode=!mode;fit.textContent=mode?'Ampliar / deslizar':'Ajustar al ancho';size()};full.onclick=()=>{el.classList.toggle('rc-full');full.textContent=el.classList.contains('rc-full')?'Salir de pantalla completa':'Pantalla completa';size()};document.addEventListener('keydown',e=>{if(e.key==='Escape'&&el.classList.contains('rc-full'))full.click()});window.addEventListener('resize',size);window.addEventListener('orientationchange',size);size()})();</script>"""
+def html(t,tag,links,tabs):
+    widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
+    out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ampliar / deslizar</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Vista ajustada al ancho del móvil; amplía para leer detalles. Gira el móvil para más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p><div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'"><colgroup>']
+    for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
+    out.append('</colgroup><thead>')
+    if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
+    out.append('<tr>'+''.join('<th'+(' style="background:#111;color:#fff"' if t["black"] else '')+'>'+escape(h)+'</th>' for h in t["h"])+'</tr></thead><tbody>')
+    for i,(r,k) in enumerate(t["rows"]):
+        out.append('<tr'+(' class=rc-total' if k else '')+'>')
+        for j,(v,f) in enumerate(zip(r,t["k"])):
+            if j==0 and i in skip:continue
+            span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
+            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)}">{escape(fmt(v,f))}</td>')
+        out.append('</tr>')
+    return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(NOTE)+'</p></div></section>'+SCRIPT
+
+def geometry(t,tag):
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    widths=layout(t);rw=sum(widths);pad=12;rh=14;head=16;bands=16 if t["bands"] else 0
+    w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(NOTE,"Helvetica",8)+2*pad)
+    h=80+bands+head+rh*len(t["rows"])
+    return widths,w,h,pad,rh,head,bands
+def pdf(t,tag):
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.pagesizes import A4,A3,landscape
+    widths,w,h,pad,rh,head,bands=geometry(t,tag)
+    # Prefer one standard sheet. Switch to custom sheet when necessary to preserve readability.
+    candidates=[A4,landscape(A4),A3,landscape(A3)]
+    page=next((p for p in candidates if min(p[0]/w,p[1]/h)>=.85),None)
+    if page is None:page=(w,h)
+    scale=min(page[0]/w,page[1]/h)
+    buf=BytesIO();c=canvas.Canvas(buf,pagesize=page,pageCompression=1)
+    c.setTitle(t["title"]);c.translate((page[0]-w*scale)/2,page[1]-h*scale);c.scale(scale,scale)
+    def rect(x,y,ww,hh,fill,stroke="#aab9cb"):
+        c.setFillColor(HexColor(fill));c.setStrokeColor(HexColor(stroke));c.setLineWidth(.35);c.rect(x,y,ww,hh,fill=1,stroke=1)
+    def txt(s,x,y,ww,hh,align="center",font="Helvetica",size=8,color="#19365c"):
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+        size=min(size,(ww-6)*size/max(stringWidth(s,font,size),1))
+        c.setFont(font,size);c.setFillColor(HexColor(color));yy=y+(hh-size)/2+1
+        if align=="left":c.drawString(x+3,yy,s)
+        elif align=="right":c.drawRightString(x+ww-3,yy,s)
+        else:c.drawCentredString(x+ww/2,yy,s)
+    rw=sum(widths);x0=(w-rw)/2;top=h-12
+    rect(12,top-22,w-24,22,"#19365c","#19365c");txt("PRICE SHOES | "+t["title"],12,top-22,w-24,22,font="Helvetica-Bold",size=11,color="#ffffff")
+    txt(tag,12,top-35,w-24,13,align="left");top-=40
+    if bands:
+        x=x0
+        idx=0
+        for name,count in t["bands"]:
+            ww=sum(widths[idx:idx+count]);rect(x,top-bands,ww,bands,"#19365c");txt(name,x,top-bands,ww,bands,color="#ffffff",font="Helvetica-Bold");x+=ww;idx+=count
+        top-=bands
+    x=x0
+    for ww,name in zip(widths,t["h"]):
+        rect(x,top-head,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top-head,ww,head,font="Helvetica-Bold",color="#ffffff" if t["black"] else "#19365c");x+=ww
+    top-=head;spans,skip=row_spans(t)
+    for i,(r,kind) in enumerate(t["rows"]):
+        x=x0
+        for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
+            if j==0 and i in skip:x+=ww;continue
+            hh=rh*spans.get(i,1) if j==0 else rh;y0=top-i*rh-hh
+            rect(x,y0,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,y0,ww,hh,"left" if k=="t" else "right","Helvetica-Bold" if kind else "Helvetica");x+=ww
+    txt(NOTE,12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
+
+def png(t,tag):
+    from PIL import Image,ImageDraw,ImageFont
+    widths,w,h,pad,rh,head,bands=geometry(t,tag)
+    # Bounded raster size to protect the 512 MB server; very large details use vector PDF.
+    scale=min(2.5,6000/w,12000/h,(18_000_000/(w*h))**.5)
+    if scale<.8:raise ValueError("Recorte demasiado grande para PNG; usa el PDF vectorial o filtra por tienda.")
+    im=Image.new("RGB",(ceil(w*scale),ceil(h*scale)),"white");dr=ImageDraw.Draw(im)
+    from pathlib import Path
+    import PIL
+    def font(size,bold=False):
+        # ReportLab ships Vera TrueType fonts; works in slim images.
+        import reportlab
+        f=Path(reportlab.__file__).parent/"fonts"/("VeraBd.ttf" if bold else "Vera.ttf")
+        return ImageFont.truetype(str(f),max(1,round(size*scale)))
+    def rect(x,y,ww,hh,fill):
+        dr.rectangle((round(x*scale),round(y*scale),round((x+ww)*scale),round((y+hh)*scale)),fill=fill,outline="#aab9cb")
+    def txt(s,x,y,ww,hh,align="center",bold=False,size=8,color="#19365c"):
+        f=font(size,bold)
+        if dr.textlength(s,font=f)>(ww-5)*scale:
+            f=font(max(1,size*(ww-5)*scale/max(dr.textlength(s,font=f),1)),bold)
+        xx=x+3 if align=="left" else x+ww-3 if align=="right" else x+ww/2
+        dr.text((xx*scale,(y+hh/2)*scale),s,font=f,fill=color,anchor={"left":"lm","right":"rm","center":"mm"}[align])
+    x0=(w-sum(widths))/2;top=12
+    rect(12,top,w-24,22,"#19365c");txt("PRICE SHOES | "+t["title"],12,top,w-24,22,bold=True,size=11,color="#ffffff");top+=22
+    txt(tag,12,top,w-24,13,"left");top+=18
+    if bands:
+        idx=0;x=x0
+        for name,n in t["bands"]:
+            ww=sum(widths[idx:idx+n]);rect(x,top,ww,bands,"#19365c");txt(name,x,top,ww,bands,bold=True,color="#ffffff");idx+=n;x+=ww
+        top+=bands
+    x=x0
+    for ww,name in zip(widths,t["h"]):
+        rect(x,top,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top,ww,head,bold=True,color="#ffffff" if t["black"] else "#19365c");x+=ww
+    top+=head;spans,skip=row_spans(t)
+    for i,(r,kind) in enumerate(t["rows"]):
+        x=x0
+        for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
+            if j==0 and i in skip:x+=ww;continue
+            hh=rh*spans.get(i,1) if j==0 else rh;yy=top+i*rh
+            rect(x,yy,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,yy,ww,hh,"left" if k=="t" else "right",bool(kind));x+=ww
+    txt(NOTE,12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
