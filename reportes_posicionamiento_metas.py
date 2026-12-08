@@ -4,7 +4,9 @@ Los importes y participaciones se cargan privadamente en Metas; no están en Git
 import re,math
 ORDER=("BOLSA/MOCHILA","FRAGANCIA","CALCETAS","PELUCHE","RECIPIENTE PARA BEBIDAS","ALMOHADA/COJIN","ALMACENAMIENTO DE ALIMENTOS")
 STORES={"IZT":"IZTAPALAPA","VAL":"VALLEJO","ECA":"ECATEPEC","PUE":"PUEBLA","C.H":"CENTRO HISTORICO","IXT":"IXTAPALUCA","TOL":"TOLUCA","ARC":"ARCO NORTE","QUE":"QUERETARO","NAU":"NAUCALPAN","OLI":"OLIVAR DEL CONDE","PUE SUR":"PUEBLA SUR","GUA":"GUADALAJARA","LEO":"LEON","MIR":"GUADALAJARA MIRAVALLE","VER":"VERACRUZ","AGS":"AGUASCALIENTES"}
-SUBS={"BOLSA":"BOLSA/MOCHILA","BACKPACK":"BOLSA/MOCHILA","BOLSA/MOCHILA":"BOLSA/MOCHILA",**{s:s for s in ORDER[1:]}}
+SUBS={**{s:"BOLSA/MOCHILA" for s in ("BOLSA","BACKPACK","BACK PACK","BOLSA LICENCIA","BACKPACK LICENCIA","BACK PACK LICENCIA","BOLSA/MOCHILA")},"FRAGANCIA":"FRAGANCIA","BODY":"FRAGANCIA",**{s:s for s in ORDER[2:]}}
+def subcat_expr():
+    return "CASE "+" ".join("WHEN subcat='"+s+"' THEN '"+v+"'" for s,v in SUBS.items())+" ELSE subcat END"
 def validate(meta):
     p=meta.get("posicionamiento",{})
     if not isinstance(p,dict) or len(p)>120:raise ValueError("Metas de Posicionamiento inválidas")
