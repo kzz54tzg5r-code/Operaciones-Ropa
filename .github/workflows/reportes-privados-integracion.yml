@@ -1,7 +1,7 @@
 name: Integración segura Operativo y Reportes
 on:
   push:
-    branches: [integracion-menu-operativo-reportes, fix-reportes-acceso-carga-visible, reportes-recortes-excel-pdf, reportes-ventas-comprador, reportes-lineas-proyeccion-ol]
+    branches: [integracion-menu-operativo-reportes, fix-reportes-acceso-carga-visible, reportes-recortes-excel-pdf, reportes-ventas-comprador, reportes-lineas-proyeccion-ol, reportes-scorecard-ropa-ol]
   pull_request:
     branches: [main]
     paths:
@@ -10,6 +10,8 @@ on:
       - 'reportes_privados_recortes.py'
       - 'reportes_comprador.py'
       - 'reportes_proyecciones_lineas.py'
+      - 'reportes_scorecard.py'
+      - 'test_reportes_scorecard.py'
       - 'test_reportes_proyecciones_lineas.py'
       - 'test_reportes_comprador.py'
       - 'web/index.html'
@@ -31,3 +33,4 @@ jobs:
       - run: python test_reportes_recortes_movil.py
       - run: python test_reportes_comprador.py
       - run: python test_reportes_proyecciones_lineas.py
+      - run: python test_reportes_scorecard.py
