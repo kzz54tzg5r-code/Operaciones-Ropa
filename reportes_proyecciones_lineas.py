@@ -123,7 +123,7 @@ def save(root,kind,blob,name,actor,replace):
     finally:Path(tmp).unlink(missing_ok=True)
     return data
 
-def install(m,auth,layout,e):
+def install(m,auth,layout,e,allow_import=True):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"proyecciones"
     def get(tipo):
         if tipo not in KINDS:raise HTTPException(422,"Línea inválida")
@@ -134,6 +134,7 @@ def install(m,auth,layout,e):
         auth(m,request);data=get(tipo)
         nav='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a>'+''.join(f'<a class="btn {"primary" if k==tipo else ""}" href="/reportes-comerciales/proyecciones?tipo={k}">{e(v)}</a>' for k,v in KINDS.items())+'</nav>'
         out=nav+'<h1>Proyecciones · '+e(KINDS[tipo])+'</h1>'
+        if not allow_import:out+='<p class=notice>Referencia histórica, no fuente activa. Consulta Proyecciones desde la base central.</p>'
         if not data:return layout("Proyecciones",out+'<section class=panel>Sin archivo publicado para esta línea. <a class="btn primary" href="/reportes-comerciales/administracion">Cargar Excel original</a></section>')
         ts=data["tablas"]
         if not 0<=vista<len(ts):raise HTTPException(422,"Vista inválida")
@@ -152,6 +153,7 @@ def install(m,auth,layout,e):
     @m.app.post("/api/reportes-comerciales/proyecciones/cargar")
     async def upload(request:Request,tipo:str,nombre:str,reemplazar:bool=False):
         u=auth(m,request,True)
+        if not allow_import:raise HTTPException(410,"Fuente histórica de referencia; actualiza ventas, metas y existencias en el centro de carga central.")
         if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
         if tipo not in KINDS or not nombre.lower().endswith(".xlsx"):raise HTTPException(422,"Selecciona línea y Excel")
         try:n=int(request.headers.get("content-length","0"))
