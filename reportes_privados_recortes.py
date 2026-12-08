@@ -139,7 +139,58 @@ def build(db,d,a,b,r,where,args,previous):
             rows.append((["META COMPAÑÍA (REFERENCIA)",None,None,None,None,targets[month,"CIA"],None,None,None,None,None,None],"total"))
         t=table("PROYECCIONES · "+("ROPA" if family=="ROPA" else "OL"),h,["t","$","$","%","n","$","%","$","$","n","d","d"],rows,sem=(3,),ddi=(11,))
         t["note"]="BASE CENTRAL · Avance vs meta del mes. Proyección de cierre pendiente de homologar factores; no es pronóstico oficial."
-        return [t]
+        detail=t;detail["title"]="POR TIENDA / CANAL"
+        if not month:return [detail]
+        start=month+"-01";end=f"{month}-{monthrange(y,int(month[5:]))[1]:02d}"
+        latest=db.execute("SELECT MAX(fecha) FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,start,end)).fetchone()[0]
+        actual_end=min(b,latest) if latest else None
+        mm=int(month[5:])
+        def dates(yr):
+            return f"{yr}-{mm:02d}-01",f"{yr}-{mm:02d}-{monthrange(yr,mm)[1]:02d}"
+        def covered(yr,day):
+            aa,zz=dates(yr);zz=f"{yr}-{mm:02d}-{min(day,monthrange(yr,mm)[1]):02d}"
+            return db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,aa,zz)).fetchone()[0]==int(zz[-2:])
+        day=int(actual_end[-2:]) if actual_end else 0
+        keys=[group_expr()]
+        def fetch(yr,day):
+            aa,zz=dates(yr);zz=f"{yr}-{mm:02d}-{min(day,monthrange(yr,mm)[1]):02d}"
+            return sales(aa,zz,keys) if day and covered(yr,day) else {}
+        f24=fetch(y-2,31);f25=fetch(y-1,31);a24=fetch(y-2,day);a25=fetch(y-1,day);a26=fetch(y,day);ii=inventory(keys)
+        groups=["ROPA DAMA","ROPA CABALLERO","ROPA INFANTIL","LENCERIA"] if family=="ROPA" else sorted({k[0] for data in (f24,f25,a24,a25,a26,ii) for k in data if "NAVIDAD" not in k[0]})
+        def val(data,g):return data.get((g,),(None,))[0]
+        def calc(g):
+            v24,v25,old24,old25,real=[val(data,g) for data in (f24,f25,a24,a25,a26)]
+            rate=growth(real,old25);factor=d.get("proyeccion_pct")
+            factor=rate if factor is None else factor/100
+            proj=v25*(1+factor) if v25 is not None and factor is not None else None
+            return [g,v24,v25,None,old24,old25,real,growth(real,old24),rate,None,proj,growth(proj,v25),None,*stocks(ii.get((g,),(None,)*3))]
+        heads=["SECCIÓN","VENTA MES 24","VENTA MES 25","META 26","AL DÍA 24","AL DÍA 25","AL DÍA 26","VAR 24","VAR 25","ALCANCE","PROY","PROY VS 25","PROY VS META","EX","S7","DDI"]
+        rows=[(calc(g),"") for g in groups]
+        def sumrow(label,rr):
+            vals=[None]*16;vals[0]=label
+            for j in (1,2,3,4,5,6,10,13,14):
+                vals[j]=sum(r[j] for r in rr) if rr and all(r[j] is not None for r in rr) else None
+            for j,n,k in ((7,6,4),(8,6,5),(11,10,2),(12,10,3)):vals[j]=growth(vals[n],vals[k])
+            vals[9]=div(vals[6],vals[3]);vals[15]=div(vals[13],vals[14]);return vals
+        if family=="ROPA" and len(rows)>=4:rows.insert(3,(sumrow("Subtotal Ropa",[r for r,_ in rows[:3]]),"total"))
+        rows.append((sumrow("TOTAL CC",[r for r,kind in rows if not kind]),"grand"))
+        summary=table("RESUMEN · PROYECCIONES",heads,["t","$","$","$","$","$","$","%","%","%","$","%","%","n","d","d"],rows,sem=(7,8,11,12),ddi=(15,))
+        summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; proyección basada en crecimiento vs mismo día 2025. — sin fuente histórica o meta homologada."
+        summary["center"]=True
+        daily=[]
+        for g in groups:
+            rr=[]
+            for dd in range(1,monthrange(y,mm)[1]+1):
+                vals=[]
+                for yr in (y-2,y-1,y):
+                    aa,zz=dates(yr)
+                    dt=f"{yr}-{mm:02d}-{dd:02d}" if dd<=monthrange(yr,mm)[1] else None
+                    data=sales(dt,dt,keys) if dt else {}
+                    row=data.get((g,))
+                    vals.extend([dt,row[1] if row else None,row[0] if row else None])
+                rr.append((vals,""))
+            daily.append(table("VER DETALLE · "+g,["DÍA","PZAS","VENTA $"]*3,["t","n","$"]*3,rr,[(str(y-2),3),(str(y-1),3),(str(y),3)]))
+        return [summary,*daily,detail]
     if r=="disney":
         from reportes_disney_grupos import GROUPS,expr
         names=[k for k in GROUPS if d.get("disney_tienda","TODAS") in ("TODAS",k)]
