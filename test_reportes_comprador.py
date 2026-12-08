@@ -46,12 +46,12 @@ def run():
             if not u:raise HTTPException(401,"Sesión requerida")
             if roles and u["role"] not in roles:raise HTTPException(403,"No autorizado")
             return u
-        install(SimpleNamespace(app=app,DATA_ROOT=root,current_user=current,require_user=require))
+        install(SimpleNamespace(app=app,DATA_ROOT=root,current_user=current,require_user=require),legacy_imports=True)
         admin={"X-Test-Role":"superadmin","Origin":"https://operaciones-ropa.onrender.com"}
         director={"X-Test-Role":"director","Origin":"https://operaciones-ropa.onrender.com"}
         with TestClient(app) as c:
             endpoint="/api/reportes-comerciales/compradores/cargar"
-            assert "Ventas por comprador" in c.get("/reportes-comerciales/administracion",headers=admin).text
+            assert "Consultar ventas por comprador" in c.get("/reportes-comerciales/administracion",headers=admin).text
             assert "Ventas por comprador" in c.get("/reportes-comerciales",headers=admin).text
             for tipo in ("ropa","ol"):
                 src=sample(tipo);d=parse(src,tipo)

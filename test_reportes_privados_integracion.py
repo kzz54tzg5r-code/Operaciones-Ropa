@@ -95,9 +95,46 @@ def run():
                 assert c.get("/reportes-comerciales",params={"reporte":rid},headers=director,follow_redirects=False).status_code==303
                 assert c.get(base,params={**q,"reporte":rid},headers=director).status_code==404
             for rid in ("disney","proyecciones"):
-                for family,tipo in (("ROPA","ropa"),("OTROS","ol")):
-                    response=c.get("/reportes-comerciales",params={"reporte":rid,"familia":family},headers=director,follow_redirects=False)
-                    assert response.status_code==303 and "tipo="+tipo in response.headers["location"]
+                for family in ("ROPA","OTROS"):
+                    params={**q,"reporte":rid,"familia":family}
+                    response=c.get("/reportes-comerciales",params=params,headers=director,follow_redirects=False)
+                    assert response.status_code==200 and 'aria-label="Línea"' in response.text
+                    if rid=="disney" and family=="OTROS":
+                        assert "homologar los IDs" in response.text
+                        assert c.get(base,params=params,headers=director).status_code==409
+                    else:
+                        assert "Pantalla completa" in response.text
+                        p=c.get(base,params=params,headers=director)
+                        assert p.status_code==200 and len(PdfReader(BytesIO(p.content)).pages)==1
+            admin_page=c.get("/reportes-comerciales/administracion",headers=admin).text
+            assert all(f'value="{v}"' in admin_page for v in ("ventas","metas","existencias","mensual_vero","mensual_lenceria"))
+            assert not any(f'value="{v}"' in admin_page for v in ("ropa","ol","proy_ropa","score_ol"))
+            # Cada fuente modifica exclusivamente sus filas, manteniendo las demás.
+            def partial(name,rows,metas=None):
+                p=root/(name+".gz");m={"schema":"PS_RC_AGREGADO_1","estado":"REVISION_NO_OFICIAL","scorecard":{"version":1,"metas":metas or [],"modelos":[]}}
+                counts={"v":0,"i":0};tot={"v":[0.]*4,"i":[0.]*6}
+                for row in rows:
+                    k=row[0];counts[k]+=1
+                    for j,x in enumerate(row[7:]):tot[k][j]+=x
+                with gzip.open(p,"wt") as f:
+                    for x in [m,*rows,{"fin":True,"filas":counts,"totales":tot}]:f.write(json.dumps(x)+"\n")
+                return p.read_bytes()
+            sales=partial("ventas",[["v","2026-11-02","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,2,0,40,20]])
+            inv=partial("existencias",[["i","2026-12-08","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,10,0,10,100,2,0]])
+            goals=partial("metas",[],[["2026-11","ROPA","CIA",1000,"prueba"]])
+            for kind,payload in (("ventas",sales),("existencias",inv),("metas",goals)):
+                response=c.post(endpoint,params={"fuente":kind},headers={**admin,**origin},content=payload)
+                assert response.status_code==200,response.text
+                assert c.post(endpoint,params={"fuente":kind},headers={**admin,**origin},content=payload).status_code==422
+                assert c.post(endpoint,params={"fuente":kind,"reemplazar":True},headers={**admin,**origin},content=payload).status_code==200
+            with open_db(path) as db:
+                assert db.execute("SELECT COUNT(*) FROM v").fetchone()[0]==4
+                assert db.execute("SELECT COUNT(*) FROM i").fetchone()[0]==2
+                assert json.loads(db.execute("SELECT json FROM meta").fetchone()[0])["scorecard"]["metas"][0][3]==1000
+            assert c.post(endpoint,params={"fuente":"ventas"},headers={**admin,**origin},content=goals).status_code==422
+            for old in ("compradores","proyecciones","scorecard"):
+                assert c.post("/api/reportes-comerciales/"+old+"/cargar",params={"tipo":"ropa","nombre":"original.xlsx"},headers={**admin,**origin},content=b"test").status_code==410
+
             with open_db(path) as db:
                 assert query_data(db,"2026-11-01","2026-11-01","posicionamiento","ROPA","TODAS","")["total"][0]==50
                 assert query_data(db,"2026-11-01","2026-11-01","calcetas","ROPA","TODAS","")["total"][0]==50

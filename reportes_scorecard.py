@@ -98,7 +98,7 @@ def save(root,tipo,blob,name,actor,replace):
         os.replace(tmp,path)
     finally:Path(tmp).unlink(missing_ok=True)
     return d
-def install(m,auth,layout,e):
+def install(m,auth,layout,e,allow_import=True):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"scorecard"
     def get(tipo,periodo):
         if tipo not in KINDS:raise HTTPException(422,"Línea inválida")
@@ -158,6 +158,7 @@ def install(m,auth,layout,e):
     @m.app.post("/api/reportes-comerciales/scorecard/cargar")
     async def upload(request:Request,tipo:str,nombre:str,reemplazar:bool=False):
         u=auth(m,request,True)
+        if not allow_import:raise HTTPException(410,"Fuente histórica de referencia; actualiza ventas, metas y existencias en el centro de carga central.")
         if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
         if tipo not in KINDS or not nombre.lower().endswith(".xlsx"):raise HTTPException(422,"Selecciona línea y Excel")
         try:n=int(request.headers.get("content-length","0"))

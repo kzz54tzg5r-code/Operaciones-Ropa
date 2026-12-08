@@ -58,8 +58,9 @@ def open_db(path):
 def validate_date(v):
     if not isinstance(v,str) or date.fromisoformat(v).isoformat()!=v:raise ValueError("Fecha inválida")
     return v
-def import_package(source,dest,username,replace):
-    if dest.exists() and not replace:raise ValueError("Ya existe una carga; autoriza su sustitución")
+def import_package(source,dest,username,replace,fuente='agregado'):
+    if fuente not in ('agregado','ventas','metas','existencias'):raise ValueError('Fuente desconocida')
+    if fuente=="agregado" and dest.exists() and not replace:raise ValueError("Ya existe una carga; autoriza su sustitución")
     free=shutil.disk_usage(dest.parent).free
     if free<RESERVE+100*1024*1024:raise ValueError("Espacio insuficiente: se protege el histórico operativo (reserva 200 MB)")
     fd,tmp=tempfile.mkstemp(prefix="rc-agregado-",suffix=".sqlite",dir=dest.parent);os.close(fd)
@@ -84,7 +85,10 @@ def import_package(source,dest,username,replace):
                 if len(raw)>4096 or expanded>MAX_EXPANDED:raise ValueError("Paquete expandido fuera de límites")
                 row=json.loads(raw)
                 if isinstance(row,dict):
-                    if row.get("fin") is not True or row.get("filas")!=counts or not all(counts.values()):raise ValueError("Control de filas no coincide")
+                    if row.get("fin") is not True or row.get("filas")!=counts:raise ValueError("Control de filas no coincide")
+                    if fuente=="agregado" and not all(counts.values()):raise ValueError("Paquete consolidado incompleto")
+                    if fuente in ("ventas","existencias") and not counts["v" if fuente=="ventas" else "i"]:raise ValueError("El paquete no contiene la fuente seleccionada")
+                    if fuente=="metas" and not meta.get("scorecard",{}).get("metas"):raise ValueError("El paquete no contiene metas")
                     for k in counts:
                         values=row["totales"][k]
                         if len(values)!=len(tot[k]) or any(not math.isfinite(v) or abs(a-v)>max(.1,abs(v)*1e-9) for a,v in zip(tot[k],values)):raise ValueError("Control de totales no coincide")
@@ -103,6 +107,45 @@ def import_package(source,dest,username,replace):
                 db.execute("INSERT INTO "+k+" VALUES("+",".join("?" for _ in values)+")",values)
                 if sum(counts.values())%5000==0 and shutil.disk_usage(dest.parent).free<RESERVE:raise ValueError("Reserva de disco insuficiente")
             if not done:raise ValueError("Paquete incompleto")
+            if fuente!="agregado":
+                from reportes_scorecard_automatico import canonical
+                original=meta;old={}
+                if dest.is_file():
+                    db.execute("ATTACH DATABASE ? AS anterior",(dest.resolve().as_uri()+"?mode=ro",))
+                    row=db.execute("SELECT json FROM anterior.meta").fetchone()
+                    old=json.loads(row[0]) if row else {}
+                meta=dict(old or {"schema":"PS_RC_AGREGADO_1","estado":"REVISION_NO_OFICIAL"})
+                sc=dict(meta.get("scorecard",{}));sc.setdefault("version",1);sc.setdefault("metas",[]);sc.setdefault("modelos",[])
+                chosen={"ventas":"v","existencias":"i"}.get(fuente)
+                changed=False
+                for k in ("v","i"):
+                    if k!=chosen:
+                        db.execute("DELETE FROM "+k)
+                        if dest.is_file():db.execute("INSERT INTO "+k+" SELECT * FROM anterior."+k)
+                    elif dest.is_file():
+                        db.execute("CREATE TEMP TABLE ambito AS SELECT DISTINCT fecha,familia FROM "+k)
+                        overlap=db.execute("SELECT 1 FROM anterior."+k+" o JOIN ambito a ON o.fecha=a.fecha AND o.familia=a.familia LIMIT 1").fetchone()
+                        if overlap and not replace:raise ValueError("Ya existen fechas o cortes de esta fuente; autoriza sustituir esos periodos")
+                        previous="SELECT o.* FROM anterior."+k+" o JOIN ambito a ON o.fecha=a.fecha AND o.familia=a.familia"
+                        changed=bool(db.execute("SELECT * FROM "+k+" EXCEPT "+previous+" LIMIT 1").fetchone() or db.execute(previous+" EXCEPT SELECT * FROM "+k+" LIMIT 1").fetchone())
+                        db.execute("INSERT INTO "+k+" SELECT o.* FROM anterior."+k+" o WHERE NOT EXISTS(SELECT 1 FROM ambito a WHERE a.fecha=o.fecha AND a.familia=o.familia)")
+                        db.execute("DROP TABLE ambito")
+                    else:changed=True
+                if fuente=="metas":
+                    key=lambda r:(r[0],r[1],canonical(r[2]))
+                    ms={key(r):r for r in sc["metas"]}
+                    for r in original["scorecard"]["metas"]:
+                        if key(r) in ms and not replace:raise ValueError("Meta ya existente; autoriza sustituir")
+                        ms[key(r)]=r
+                    sc["metas"]=list(ms.values())
+                if fuente=="existencias":meta["corte_provisional"]=bool(original.get("corte_provisional",True))
+                if changed:sc["modelos"]=[];sc["criterio_modelos"]="Pendiente recalcular controles por ID tras actualizar ventas o existencia"
+                meta["scorecard"]=sc
+                updates=dict(meta.get("actualizaciones_fuente",{}));updates[fuente]={"usuario":str(username),"fecha":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()};meta["actualizaciones_fuente"]=updates
+                validate_metadata(meta)
+                counts={k:db.execute("SELECT COUNT(*) FROM "+k).fetchone()[0] for k in ("v","i")}
+                if sum(counts.values())>800000:raise ValueError("Demasiadas filas para el servicio")
+                tot={k:list(db.execute("SELECT "+",".join("COALESCE(SUM("+n+"),0)" for n in cols)+" FROM "+k).fetchone()) for k,cols in (("v",("piezas","dev","pesos","costo")),("i",("existencia","transito","total","inversion","sug7","invalidas")))}
             meta["actor"]=str(username);meta["filas"]=counts;meta["totales"]=tot
             db.execute("INSERT INTO meta VALUES (?)",(json.dumps(meta,ensure_ascii=False),));db.commit()
             if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":raise ValueError("Integridad de base incorrecta")
@@ -129,8 +172,8 @@ def query_data(db,a,b,r,f,t,cut):
     if cut and cut not in cuts:raise ValueError("Corte no disponible")
     if not cut:cut=cuts[0] if cuts else ""
     result=dict(stores=stores,cuts=cuts,cut=cut)
-    if r in ("basicos","levis","proyecciones"):
-        result["blocked"]={"basicos":"Catálogo autorizado por modelo pendiente.","levis":"Sólo marca LEVIS: ropa de dama y caballero por partes altas/bajas, sin accesorios; todos los accesorios de la marca en bloque independiente. La base agregada no contiene marca/ID; falta la fuente detallada.","proyecciones":"Metas y factores originales pendientes de conciliar."}[r];return result
+    if r in ("basicos","levis"):
+        result["blocked"]={"basicos":"Catálogo autorizado por modelo pendiente.","levis":"Sólo marca LEVIS: ropa de dama y caballero por partes altas/bajas, sin accesorios; todos los accesorios de la marca en bloque independiente. La base agregada no contiene marca/ID; falta la fuente detallada."}[r];return result
     filters=[];args=[]
     if f!="TODAS":filters.append("familia=?");args.append(f)
     if t!="TODAS":filters.append("tienda=?");args.append(t)
@@ -138,7 +181,7 @@ def query_data(db,a,b,r,f,t,cut):
     if r=="ropa_mensual":filters.append("familia='ROPA' AND grupo<>'LENCERIA'")
     if r=="calcetas":filters.append("familia='OTROS' AND grupo='CALCETINES'")
     if r=="disney":filters.append("disney=1")
-    if r=="disney" and f=="OTROS":result["blocked"]="Disney OL requiere su archivo original DISNEY; consulta el selector de líneas.";return result
+    if r=="disney" and f=="OTROS":result["blocked"]="Disney OL: falta homologar los IDs de licencias en la base central. No se utilizarán las cifras del Excel de ejemplo.";return result
     if r=="posicionamiento":filters.append("familia='OTROS' AND subcat IN ('BOLSA','BOLSAS','BACK PACKS','BACK PACK','BACKPACK','BACKPACKS','BOLSA/MOCHILA','FRAGANCIA','SET DE PERFUME','SET DE FRAGANCIAS','CALCETAS','PELUCHE','RECIPIENTE PARA BEBIDAS','ALMOHADA/COJIN','ALMACENAMIENTO DE ALIMENTOS')")
     where=" AND "+" AND ".join(filters) if filters else ""
     def coverage(x,y):
@@ -150,19 +193,20 @@ def query_data(db,a,b,r,f,t,cut):
     result.update(total=current,old=old,complete=coverage(a,b),compare=(x,y),groups=q(a,b,"familia || ' / ' || grupo"),stores_rank=q(a,b,"tienda"),subs=q(a,b,"subcat"))
     result["inventory"]=db.execute("SELECT SUM(existencia),SUM(transito),SUM(inversion),SUM(sug7),SUM(invalidas) FROM i WHERE fecha=?"+where,(cut,*args)).fetchone() if cut else (None,)*5
     from reportes_privados_recortes import build
+    result["familia"]=f
     result["recortes"]=build(db,result,a,b,r,where,args,(x,y))
     return result
 def report_table(title,rows):
     return '<section class=panel><h2>'+e(title)+'</h2><div class=scroll><table><tr><th>Clasificación</th><th>Venta $</th><th>Piezas</th><th>Dev.</th><th>Utilidad $</th></tr>'+''.join('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (n,fmt(s),fmt(p,"n"),fmt(d,"n"),fmt(s-c) if s is not None and c is not None else "—"))+'</tr>' for n,s,p,d,c in rows)+'</table></div></section>'
-def install(m):
+def install(m,legacy_imports=False):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"
     dest=root/"agregado.sqlite"
     from reportes_comprador import install as install_compradores
-    install_compradores(m,actor,html,e)
+    install_compradores(m,actor,html,e,allow_import=legacy_imports)
     from reportes_proyecciones_lineas import install as install_proyecciones
-    install_proyecciones(m,actor,html,e)
+    install_proyecciones(m,actor,html,e,allow_import=legacy_imports)
     from reportes_scorecard import install as install_scorecard
-    install_scorecard(m,actor,html,e)
+    install_scorecard(m,actor,html,e,allow_import=legacy_imports)
     from reportes_scorecard_automatico import install as install_scorecard_auto
     install_scorecard_auto(m,actor,html,e)
     from reportes_compradores_mensual import install as install_comprador_mensual
@@ -175,11 +219,9 @@ def install(m):
         if reporte in REMOVED:return RedirectResponse("/reportes-comerciales",status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
         familia=report_family(reporte,familia)
+        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Ventas por comprador</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=lenceria">Lencería por comprador</a></nav>'
         if reporte in ("disney","proyecciones"):
-            tipo="ol" if familia=="OTROS" else "ropa"
-            url="/reportes-comerciales/compradores" if reporte=="disney" else "/reportes-comerciales/proyecciones"
-            return RedirectResponse(url+"?"+urlencode(dict(tipo=tipo,modo="disney") if reporte=="disney" else dict(tipo=tipo)),status_code=303,headers=HEADERS)
-        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/compradores">Ventas por comprador</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=lenceria">Lencería por comprador</a></nav>'
+            nav+='<nav aria-label="Línea">'+''.join(f'<a class="btn {"primary" if familia==f else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=f,tienda="TODAS",corte=corte,vista=0)))}">{label}</a>' for f,label in (("ROPA","Ropa"),("OTROS","OL")))+'</nav>'
         if not dest.is_file():
             return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. No se muestran datos ficticios.</p><section class=panel><h2>Primera carga de información real</h2><p>Abre el centro de carga y selecciona el paquete comercial .jsonl.gz.</p><a class="btn primary" href="/reportes-comerciales/administracion">Ir al centro de carga</a></section>')
         try:
@@ -204,10 +246,6 @@ def install(m):
     def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf"):
         actor(m,request)
         if reporte in REMOVED:raise HTTPException(404,"Reporte retirado")
-        if reporte in ("disney","proyecciones"):
-            tipo="ol" if familia=="OTROS" else "ropa"
-            ruta="compradores" if reporte=="disney" else "proyecciones"
-            return RedirectResponse("/reportes-comerciales/"+ruta+"/archivo?"+urlencode(dict(tipo=tipo,vista=vista,formato=formato)),status_code=303,headers=HEADERS)
         if not dest.is_file():raise HTTPException(409,"Sin base publicada")
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
         from reportes_privados_recortes import pdf,png,note
@@ -230,9 +268,9 @@ def install(m):
         actor(m,request,True)
         free=shutil.disk_usage(m.DATA_ROOT).free//(1024*1024)
         state="Sin carga" if not dest.is_file() else "Base agregada disponible"
-        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p><p class=notice>Selecciona la fuente. Para ventas y existencias utiliza el paquete agregado .jsonl.gz; para ventas por comprador carga el Excel .xlsx original de Ropa (TOTO) u Otras Líneas (DISNEY). Para Proyecciones o Scorecard, selecciona Ropa u OL y su Excel original. INFO VERO y Lencería por comprador tienen su propia fuente. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="agregado">Ventas y existencias (base agregada)</option><option value="ropa">Ventas por comprador · Ropa (TOTO)</option><option value="ol">Ventas por comprador · Otras Líneas (DISNEY)</option><option value="proy_ropa">Proyecciones · Ropa</option><option value="proy_ol">Proyecciones · Otras Líneas</option><option value="score_ropa">Scorecard · Ropa</option><option value="score_ol">Scorecard · OL</option><option value="mensual_vero">INFO VERO · Compradora</option><option value="mensual_lenceria">Lencería · Comprador</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución completa</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/compradores">Consultar ventas por comprador</a> <a class="btn" href="/reportes-comerciales/scorecard">Consultar Scorecard</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value==='agregado'?'.gz':'.xlsx'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const proy=src.value.startsWith('proy_'),score=src.value.startsWith('score_'),mensual=src.value.startsWith('mensual_');const endpoint=src.value==='agregado'?'/api/reportes-comerciales/cargar-agregado?reemplazar='+r:'/api/reportes-comerciales/'+(mensual?'comprador-mensual':score?'scorecard':proy?'proyecciones':'compradores')+'/cargar?tipo='+encodeURIComponent(mensual?src.value.slice(8):score?src.value.slice(6):proy?src.value.slice(5):src.value)+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const data=await res.json();s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':'')+(data.periodo?' Cierre '+data.periodo+' · '+data.vistas+' vistas.':'')+(data.periodos?' Meses: '+data.periodos.join(', '):''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No se pudo completar la carga.'}finally{b.disabled=false}};</script>""")
+        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p><p class=notice>Selecciona una de las cinco fuentes. Ventas, Metas y Existencias actualizan por separado la base central mediante paquete .jsonl.gz. INFO VERO y Lencería reciben Excel .xlsx independiente. Los demás reportes se calculan desde la base central. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="ventas">Ventas</option><option value="metas">Metas</option><option value="existencias">Existencias</option><option value="mensual_vero">INFO VERO · Compradora</option><option value="mensual_lenceria">Lencería · Comprador</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución de periodos coincidentes</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Consultar ventas por comprador</a> <a class="btn" href="/reportes-comerciales/scorecard/automatico">Consultar Scorecard</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value.startsWith('mensual_')?'.xlsx':'.gz'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const endpoint=!src.value.startsWith('mensual_')?'/api/reportes-comerciales/cargar-agregado?fuente='+encodeURIComponent(src.value)+'&reemplazar='+r:'/api/reportes-comerciales/comprador-mensual/cargar?tipo='+encodeURIComponent(src.value.slice(8))+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const data=await res.json();s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':'')+(data.periodo?' Cierre '+data.periodo+' · '+data.vistas+' vistas.':'')+(data.periodos?' Meses: '+data.periodos.join(', '):''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No se pudo completar la carga.'}finally{b.disabled=false}};</script>""")
     @m.app.post("/api/reportes-comerciales/cargar-agregado")
-    async def upload(request:Request,reemplazar:bool=False):
+    async def upload(request:Request,reemplazar:bool=False,fuente:str="agregado"):
         u=actor(m,request,True)
         from urllib.parse import urlsplit
         origin=request.headers.get("origin","")
@@ -253,6 +291,6 @@ def install(m):
                         if size>n or size>MAX_COMPRESSED:raise HTTPException(413,"Paquete demasiado grande")
                         fh.write(chunk)
                 if size!=n:raise HTTPException(422,"Carga incompleta")
-                try:return await run_in_threadpool(import_package,src,dest,u["username"],reemplazar)
+                try:return await run_in_threadpool(import_package,src,dest,u["username"],reemplazar,fuente)
                 except (ValueError,KeyError,TypeError,EOFError,OSError,sqlite3.Error):raise HTTPException(422,"Paquete inválido, duplicado o sin espacio suficiente; base anterior conservada")
         finally:LOCK.release()
