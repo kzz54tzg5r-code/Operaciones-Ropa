@@ -24,7 +24,7 @@ def run():
         m=SimpleNamespace(app=app,DATA_ROOT=root,current_user=current,require_user=require)
         install(m)
         src=root/"test.gz"
-        rows=[["v","2025-11-01","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,5,1,100,60],["v","2026-11-01","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,10,2,150,90],["v","2026-11-01","TIENDA A","OTROS","CALCETINES","CALCETAS",0,3,0,50,20],["i","2026-12-07","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,30,2,32,1000,3,0]]
+        rows=[["v","2025-11-01","IZTAPALAPA","ROPA","ROPA DAMA","BLUSA",1,5,1,100,60],["v","2026-11-01","IZTAPALAPA","ROPA","ROPA DAMA","BLUSA",1,10,2,150,90],["v","2026-11-01","TIENDA A","OTROS","CALCETINES","CALCETAS",0,3,0,50,20],["i","2026-12-07","IZTAPALAPA","ROPA","ROPA DAMA","BLUSA",1,30,2,32,1000,3,0]]
         with gzip.open(src,"wt") as f:
             for x in [{"schema":"PS_RC_AGREGADO_1","estado":"REVISION_NO_OFICIAL"},*rows,{"fin":True,"filas":{"v":3,"i":1},"totales":{"v":[18,3,300,170],"i":[30,2,32,1000,3,0]}}]:f.write(json.dumps(x)+"\n")
         with TestClient(app) as c:
@@ -65,6 +65,20 @@ def run():
                 d=query_data(db,"2026-11-01","2026-11-01","ejecutivo","TODAS","TODAS","")
                 assert d["total"][0]==200 and d["old"][0]==100
                 assert query_data(db,"2026-11-01","2026-11-01","disney","TODAS","TODAS","")["total"][0]==150
+                disney=query_data(db,"2026-11-01","2026-11-01","disney","ROPA","TODAS","")
+                t=disney["recortes"][0]
+                assert len(t["rows"])==22 and len(t["h"])==31
+                assert [n for n,_ in t["bands"][1:13]]==["ENE","FEB","MAR","ABR","MAY","JUN","JUL","AGO","SEP","OCT","NOV *","DIC"]
+                assert t["rows"][0][0][1]=="IZT" and t["rows"][0][0][2] is None
+                assert t["rows"][0][0][22:24]==[150,10] and t["rows"][0][0][26:28]==[150,10]
+                assert len(disney["recortes"][1]["h"])==60
+                from reportes_disney_grupos import GROUPS,expr
+                assert len(GROUPS)==21
+                with closing(sqlite3.connect(":memory:")) as tmpdb:
+                    tmpdb.execute("CREATE TABLE canales(tienda TEXT,pesos INTEGER)")
+                    tmpdb.executemany("INSERT INTO canales VALUES (?,?)",[("DARKSTORE",10),("DARKSTORE GDL",20),("OUTLET ECATEPEC",30),("OUTLET ARCO NORTE",40),("MERCADO LIBRE",50),("AMAZON",60),("CELAYA",70),("CEDIS TULTITLAN",90)])
+                    rr=dict(tmpdb.execute("SELECT "+expr()+",sum(pesos) FROM canales GROUP BY 1"))
+                    assert rr["DAR"]==30 and rr["OUT"]==70 and rr["MER"]==110 and rr["COM"]==70 and rr[None]==90
             assert "$200" in c.get("/reportes-comerciales?inicio=2026-11-01&fin=2026-11-01",headers=director).text
             from io import BytesIO
             from pypdf import PdfReader
@@ -121,8 +135,8 @@ def run():
                 with gzip.open(p,"wt") as f:
                     for x in [m,*rows,{"fin":True,"filas":counts,"totales":tot}]:f.write(json.dumps(x)+"\n")
                 return p.read_bytes()
-            sales=partial("ventas",[["v","2026-11-02","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,2,0,40,20]])
-            inv=partial("existencias",[["i","2026-12-08","TIENDA A","ROPA","ROPA DAMA","BLUSA",1,10,0,10,100,2,0]])
+            sales=partial("ventas",[["v","2026-11-02","IZTAPALAPA","ROPA","ROPA DAMA","BLUSA",1,2,0,40,20]])
+            inv=partial("existencias",[["i","2026-12-08","IZTAPALAPA","ROPA","ROPA DAMA","BLUSA",1,10,0,10,100,2,0]])
             goals=partial("metas",[],[["2026-11","ROPA","CIA",1000,"prueba"]])
             for kind,payload in (("ventas",sales),("existencias",inv),("metas",goals)):
                 response=c.post(endpoint,params={"fuente":kind},headers={**admin,**origin},content=payload)

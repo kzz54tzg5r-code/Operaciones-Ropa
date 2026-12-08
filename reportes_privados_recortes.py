@@ -140,40 +140,56 @@ def build(db,d,a,b,r,where,args,previous):
         t["note"]="BASE CENTRAL · Avance vs meta del mes. Proyección de cierre pendiente de homologar factores; no es pronóstico oficial."
         return [t]
     if r=="disney":
-        # Sólo meses del periodo explícito, sin rellenar meses no cargados.
-        months=[];day=date.fromisoformat(a);end=date.fromisoformat(b)
-        while day<=end:
-            last=min(end,day.replace(day=monthrange(day.year,day.month)[1]))
-            label=day.strftime("%m/%Y");data=sales(day.isoformat(),last.isoformat(),["tienda"])
-            coverage=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE fecha BETWEEN ? AND ?",(day.isoformat(),last.isoformat())).fetchone()[0]==(last-day).days+1
-            months.append((label,data,coverage));day=last+timedelta(days=1)
-        src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
-        h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*(len(months)+1)
-        def line(n,name,cc):
-            vals=[]
-            for _,data,ok in months:
-                row=data.get((name,),(0,0,0,0) if ok else (None,)*4);vals.extend(row[:2])
-            return [n,name,*vals,*cc[:2]]
-        rows=[(line(n,k[0],cc),"") for n,(k,cc,oo,ii) in enumerate(src,1)]
-        monthly_tot=[total(list(data.values()),4)[:2] if data else ((0,0) if ok else (None,None)) for _,data,ok in months]
-        rows.append(([None,"TOTAL",*[v for pair in monthly_tot for v in pair],*c[:2]],"grand"))
-        bands=[("",2)]+[(m,2) for m,_,_ in months]+[("VENTA TOTAL",2)]
-        full=table("LICENCIAS "+("OL" if d.get("familia")=="OTROS" else "ROPA")+" · DISNEY (PERIODO CONSULTADO)",h,["n","t"]+["$","n"]*(len(months)+1),rows,bands,black=True)
-        # Una columna por mes y ranking propio, con variación frente al mes previo sólo si ambos completos.
+        from reportes_disney_grupos import GROUPS,expr
+        names=[k for k in GROUPS if d.get("disney_tienda","TODAS") in ("TODAS",k)]
+        group=expr();family=d["familia"]
+        # La cobertura se mide en la fuente general de la misma familia, no en IDs Disney.
+        months=[];monthnames="ENE FEB MAR ABR MAY JUN JUL AGO SEP OCT NOV DIC".split()
+        for month,mon in enumerate(monthnames,1):
+            start=f"{y}-{month:02d}-01";last=f"{y}-{month:02d}-{monthrange(y,month)[1]}"
+            days=db.execute("SELECT COUNT(DISTINCT fecha),MAX(fecha) FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,start,last)).fetchone()
+            count,latest=days;ok=count==monthrange(y,month)[1]
+            label=mon+(" *" if count and not ok else "")
+            data=sales(start,last,[group]) if count else {}
+            months.append((label,data,count,ok,latest))
+        inv=inventory([group]);annual={}
+        def pair(data,name,count,ok):
+            row=data.get((name,))
+            return row[:2] if row is not None else (0,0) if ok else (None,None)
+        for name in names:
+            annual[name]=total([pair(data,name,count,ok) for _,data,count,ok,_ in months],2)
+        ordered=sorted(names,key=lambda n:(annual[n][0] is None,-(annual[n][0] or 0),n))
+        h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*13+["EX TOTAL","SUG 7","DDI"]
+        rows=[]
+        for n,name in enumerate(ordered,1):
+            vals=[v for _,data,count,ok,_ in months for v in pair(data,name,count,ok)]
+            rows.append(([n if annual[name][0] is not None else None,name,*vals,*annual[name],*stocks(inv.get((name,),(None,)*3))],""))
+        monthly_tot=[total([pair(data,name,count,ok) for name in names],2) for _,data,count,ok,_ in months]
+        allsales=total(list(annual.values()),2)
+        allinv=total([inv.get((name,),(None,)*3) for name in names],3)
+        rows.append(([None,"TOTAL",*[v for p in monthly_tot for v in p],*allsales,*stocks(allinv)],"grand"))
+        bands=[("",2)]+[(mon,2) for mon,*_ in months]+[("VENTA TOTAL",2),("INVENTARIO",3)]
+        title="DISNEY · "+("OL" if family=="OTROS" else "ROPA")+f" · {y}"
+        full=table(title+" · VENTA MENSUAL",h,["n","t"]+["$","n"]*13+["n","d","d"],rows,bands,black=True,ddi=(30,))
+        partial=", ".join(f"{mon.replace(' *','')} ({count} días hasta {latest})" for mon,_,count,ok,latest in months if count and not ok)
+        missing=", ".join(mon for mon,_,count,_,_ in months if not count)
+        note_text="REVISIÓN NO OFICIAL · 21 grupos; DAR agrupa Darkstore, OUT outlets, COM comercio y MER marketplaces (COM/MER provisionales). Excluye CEDIS, resguardo y sin tienda. Total = meses disponibles; — sin dato. "+("Sin histórico: "+missing+". " if missing else "")+("* Parcial: "+partial+". " if partial else "")+"Inventario según corte."
+        full["note"]=note_text;full["center"]=True
         h=[];kinds=[];bands=[];rankings=[]
-        for idx,(mon,data,ok) in enumerate(months):
-            ranks=sorted(data.items(),key=lambda p:(-(p[1][0] or 0),p[0]))
+        for mon,data,count,ok,_ in months:
+            ranks=sorted([(name,pair(data,name,count,ok)) for name in names if pair(data,name,count,ok)[0] is not None],key=lambda p:(-p[1][0],p[0]))
             rankings.append((ranks,ok));h+=["RANK","VAR","TDA","VENTA EN $","VENTA PZ"];kinds+=["n","n","t","$","n"];bands.append((mon,5))
         rows=[]
-        for i0 in range(max([len(rr) for rr,ok in rankings]+[0])):
+        for i0 in range(len(names)):
             vals=[]
             for j,(rr,ok) in enumerate(rankings):
                 if i0>=len(rr):vals.extend([None]*5);continue
-                key,vs=rr[i0];prev_r=next((n for n,(kk,vv) in enumerate(rankings[j-1][0],1) if kk==key),None) if j and ok and rankings[j-1][1] else None
-                vals.extend([i0+1,prev_r-i0-1 if prev_r is not None else None,key[0],*vs[:2]])
+                name,vs=rr[i0];prev_r=next((n for n,(kk,vv) in enumerate(rankings[j-1][0],1) if kk==name),None) if j and ok and rankings[j-1][1] else None
+                vals.extend([i0+1,prev_r-i0-1 if prev_r is not None else None,name,*vs])
             rows.append((vals,""))
-        rows.append(([v for pair in monthly_tot for v in (None,None,"TOTAL",*pair)],"grand"))
-        rank=table("LICENCIAS "+("OL" if d.get("familia")=="OTROS" else "ROPA")+" · DISNEY RANK",h,kinds,rows,bands,black=True)
+        rows.append(([v for pair0 in monthly_tot for v in (None,None,"TOTAL",*pair0)],"grand"))
+        rank=table(title+" · RANKING MENSUAL",h,kinds,rows,bands,black=True)
+        rank["note"]=note_text;rank["center"]=True
         return [full,rank]
     src=sorted_rows(sources(["familia",group_expr()]));c,o,i=combine(src)
     h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
