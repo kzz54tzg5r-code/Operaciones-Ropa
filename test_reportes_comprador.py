@@ -51,7 +51,7 @@ def run():
         director={"X-Test-Role":"director","Origin":"https://operaciones-ropa.onrender.com"}
         with TestClient(app) as c:
             endpoint="/api/reportes-comerciales/compradores/cargar"
-            assert "Ventas por comprador" in c.get("/reportes-comerciales/administracion",headers=admin).text
+            assert "Consultar ventas por comprador" in c.get("/reportes-comerciales/administracion",headers=admin).text
             assert "Ventas por comprador" in c.get("/reportes-comerciales",headers=admin).text
             for tipo in ("ropa","ol"):
                 src=sample(tipo);d=parse(src,tipo)
