@@ -14,7 +14,13 @@ from starlette.concurrency import run_in_threadpool
 
 READ=("superadmin","admin","director")
 WRITE=("superadmin","admin")
-REPORTS={"ejecutivo":"Centro Ejecutivo","posicionamiento":"Posicionamiento","lenceria_semanal":"Lencería semanal","calcetas":"Calcetas","ropa_mensual":"Ropa mensual","lenceria_mensual":"Lencería mensual","disney":"Disney","basicos":"Básicos Otoño","levis":"Levi's","proyecciones":"Proyecciones"}
+REPORTS={"ejecutivo":"Centro Ejecutivo","posicionamiento":"Posicionamiento · OL","lenceria_semanal":"Lencería · Ropa","calcetas":"Calcetas · OL","disney":"Disney","basicos":"Básicos Otoño · Ropa","levis":"Levi's · Ropa","proyecciones":"Proyecciones"}
+FIXED_FAMILY={"posicionamiento":"OTROS","lenceria_semanal":"ROPA","calcetas":"OTROS","basicos":"ROPA","levis":"ROPA"}
+REMOVED={"ropa_mensual","lenceria_mensual"}
+def report_family(r,f):
+    if r in FIXED_FAMILY:return FIXED_FAMILY[r]
+    if r in ("disney","proyecciones"):return "OTROS" if f=="OTROS" else "ROPA"
+    return f
 MAX_COMPRESSED=16*1024*1024
 MAX_EXPANDED=160*1024*1024
 RESERVE=200*1024*1024
@@ -46,7 +52,7 @@ def menu(m,request):
     if not u or u.get("must_change_password"):return RedirectResponse("/?area=operativo",status_code=303,headers=HEADERS)
     m.require_user(request)
     if u["role"] not in READ:return RedirectResponse("/?area=operativo",status_code=303,headers=HEADERS)
-    return html("Seleccionar área",'<h1>Selecciona tu área de trabajo</h1><p>Bienvenido, '+e(u["username"])+'</p><div class=grid><section class="panel hero"><h2>OPERATIVO</h2><p>Cambios y Muertos · Operación · Productividad · Recorridos · Análisis Comercial · Bonos · Checklist</p><a class="btn primary" href="/?area=operativo">Entrar a Operativo</a></section><section class="panel hero"><h2>REPORTES</h2><p>Centro Ejecutivo · Posicionamiento · Lencería · Calcetas · Ropa mensual · Disney · Básicos · Levi’s · Proyecciones</p><a class="btn primary" href="/reportes-comerciales">Entrar a Reportes</a></section></div>')
+    return html("Seleccionar área",'<h1>Selecciona tu área de trabajo</h1><p>Bienvenido, '+e(u["username"])+'</p><div class=grid><section class="panel hero"><h2>OPERATIVO</h2><p>Cambios y Muertos · Operación · Productividad · Recorridos · Análisis Comercial · Bonos · Checklist</p><a class="btn primary" href="/?area=operativo">Entrar a Operativo</a></section><section class="panel hero"><h2>REPORTES</h2><p>Centro Ejecutivo · Posicionamiento OL · Lencería Ropa · Calcetas OL · Disney Ropa/OL · Básicos Ropa · Levi’s Ropa · Proyecciones Ropa/OL</p><a class="btn primary" href="/reportes-comerciales">Entrar a Reportes</a></section></div>')
 def open_db(path):
     return sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)
 def validate_date(v):
@@ -114,6 +120,7 @@ def options(items,value):
     return "".join(f'<option value="{e(v)}" {"selected" if v==value else ""}>{e(n)}</option>' for v,n in items)
 def query_data(db,a,b,r,f,t,cut):
     validate_date(a);validate_date(b)
+    f=report_family(r,f)
     if not 0<=(date.fromisoformat(b)-date.fromisoformat(a)).days<=366 or r not in REPORTS or f not in ("TODAS","ROPA","OTROS"):raise ValueError("Consulta inválida")
     stores=[z[0] for z in db.execute("SELECT DISTINCT tienda FROM v ORDER BY tienda")];cuts=[z[0] for z in db.execute("SELECT DISTINCT fecha FROM i ORDER BY fecha DESC")]
     if t!="TODAS" and t not in stores:raise ValueError("Tienda desconocida")
@@ -121,7 +128,7 @@ def query_data(db,a,b,r,f,t,cut):
     if not cut:cut=cuts[0] if cuts else ""
     result=dict(stores=stores,cuts=cuts,cut=cut)
     if r in ("basicos","levis","proyecciones"):
-        result["blocked"]={"basicos":"Catálogo autorizado por modelo pendiente.","levis":"IDs y clasificación parte alta/baja pendientes.","proyecciones":"Metas y factores originales pendientes de conciliar."}[r];return result
+        result["blocked"]={"basicos":"Catálogo autorizado por modelo pendiente.","levis":"Sólo marca LEVIS: ropa de dama y caballero por partes altas/bajas, sin accesorios; todos los accesorios de la marca en bloque independiente. La base agregada no contiene marca/ID; falta la fuente detallada.","proyecciones":"Metas y factores originales pendientes de conciliar."}[r];return result
     filters=[];args=[]
     if f!="TODAS":filters.append("familia=?");args.append(f)
     if t!="TODAS":filters.append("tienda=?");args.append(t)
@@ -129,6 +136,7 @@ def query_data(db,a,b,r,f,t,cut):
     if r=="ropa_mensual":filters.append("familia='ROPA' AND grupo<>'LENCERIA'")
     if r=="calcetas":filters.append("familia='OTROS' AND grupo='CALCETINES'")
     if r=="disney":filters.append("disney=1")
+    if r=="disney" and f=="OTROS":result["blocked"]="Disney OL requiere su archivo original DISNEY; consulta el selector de líneas.";return result
     if r=="posicionamiento":filters.append("familia='OTROS' AND subcat IN ('BOLSA','BOLSAS','BACK PACKS','BACK PACK','BACKPACK','BACKPACKS','BOLSA/MOCHILA','FRAGANCIA','SET DE PERFUME','SET DE FRAGANCIAS','CALCETAS','PELUCHE','RECIPIENTE PARA BEBIDAS','ALMOHADA/COJIN','ALMACENAMIENTO DE ALIMENTOS')")
     where=" AND "+" AND ".join(filters) if filters else ""
     def coverage(x,y):
@@ -149,18 +157,27 @@ def install(m):
     dest=root/"agregado.sqlite"
     from reportes_comprador import install as install_compradores
     install_compradores(m,actor,html,e)
+    from reportes_proyecciones_lineas import install as install_proyecciones
+    install_proyecciones(m,actor,html,e)
     @m.app.get("/menu",include_in_schema=False)
     def menu_route(request:Request):return menu(m,request)
     @m.app.get("/reportes-comerciales",include_in_schema=False)
     def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0):
         u=actor(m,request)
+        if reporte in REMOVED:return RedirectResponse("/reportes-comerciales",status_code=303,headers=HEADERS)
+        if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
+        familia=report_family(reporte,familia)
+        if reporte in ("disney","proyecciones"):
+            tipo="ol" if familia=="OTROS" else "ropa"
+            url="/reportes-comerciales/compradores" if reporte=="disney" else "/reportes-comerciales/proyecciones"
+            return RedirectResponse(url+"?"+urlencode(dict(tipo=tipo,modo="disney") if reporte=="disney" else dict(tipo=tipo)),status_code=303,headers=HEADERS)
         nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/compradores">Ventas por comprador</a></nav>'
         if not dest.is_file():
             return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. No se muestran datos ficticios.</p><section class=panel><h2>Primera carga de información real</h2><p>Abre el centro de carga y selecciona el paquete comercial .jsonl.gz.</p><a class="btn primary" href="/reportes-comerciales/administracion">Ir al centro de carga</a></section>')
         try:
             with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte)
         except ValueError as ex:raise HTTPException(422,str(ex))
-        form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+        form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         out=nav+'<h1>'+e(REPORTS[reporte])+'</h1><p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>'+form
         if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
         v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None
@@ -178,6 +195,11 @@ def install(m):
     @m.app.get("/reportes-comerciales/archivo")
     def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf"):
         actor(m,request)
+        if reporte in REMOVED:raise HTTPException(404,"Reporte retirado")
+        if reporte in ("disney","proyecciones"):
+            tipo="ol" if familia=="OTROS" else "ropa"
+            ruta="compradores" if reporte=="disney" else "proyecciones"
+            return RedirectResponse("/reportes-comerciales/"+ruta+"/archivo?"+urlencode(dict(tipo=tipo,vista=vista,formato=formato)),status_code=303,headers=HEADERS)
         if not dest.is_file():raise HTTPException(409,"Sin base publicada")
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
         from reportes_privados_recortes import pdf,png,note
@@ -200,7 +222,7 @@ def install(m):
         actor(m,request,True)
         free=shutil.disk_usage(m.DATA_ROOT).free//(1024*1024)
         state="Sin carga" if not dest.is_file() else "Base agregada disponible"
-        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p><p class=notice>Selecciona la fuente. Para ventas y existencias utiliza el paquete agregado .jsonl.gz; para ventas por comprador carga el Excel .xlsx original de Ropa (TOTO) u Otras Líneas (DISNEY). No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="agregado">Ventas y existencias (base agregada)</option><option value="ropa">Ventas por comprador · Ropa (TOTO)</option><option value="ol">Ventas por comprador · Otras Líneas (DISNEY)</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución completa</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/compradores">Consultar ventas por comprador</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value==='agregado'?'.gz':'.xlsx'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const endpoint=src.value==='agregado'?'/api/reportes-comerciales/cargar-agregado?reemplazar='+r:'/api/reportes-comerciales/compradores/cargar?tipo='+encodeURIComponent(src.value)+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const data=await res.json();s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No se pudo completar la carga.'}finally{b.disabled=false}};</script>""")
+        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p><p class=notice>Selecciona la fuente. Para ventas y existencias utiliza el paquete agregado .jsonl.gz; para ventas por comprador carga el Excel .xlsx original de Ropa (TOTO) u Otras Líneas (DISNEY). Para Proyecciones, selecciona Ropa u OL y su Excel original. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="agregado">Ventas y existencias (base agregada)</option><option value="ropa">Ventas por comprador · Ropa (TOTO)</option><option value="ol">Ventas por comprador · Otras Líneas (DISNEY)</option><option value="proy_ropa">Proyecciones · Ropa</option><option value="proy_ol">Proyecciones · Otras Líneas</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución completa</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/compradores">Consultar ventas por comprador</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value==='agregado'?'.gz':'.xlsx'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const proy=src.value.startsWith('proy_');const endpoint=src.value==='agregado'?'/api/reportes-comerciales/cargar-agregado?reemplazar='+r:'/api/reportes-comerciales/'+(proy?'proyecciones':'compradores')+'/cargar?tipo='+encodeURIComponent(proy?src.value.slice(5):src.value)+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const data=await res.json();s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No se pudo completar la carga.'}finally{b.disabled=false}};</script>""")
     @m.app.post("/api/reportes-comerciales/cargar-agregado")
     async def upload(request:Request,reemplazar:bool=False):
         u=actor(m,request,True)
