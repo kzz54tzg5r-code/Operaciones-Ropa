@@ -65,7 +65,12 @@ def parse(blob,kind):
         rows=[]
         for i in range(start+1,starts[n+1]-3 if n+1<len(starts) else max(k[0] for k in s)+1):
             name=s.get((i,2))
-            if not isinstance(name,str) or not (upper(name) in valid or upper(name)=="NAVIDAD" or upper(name).startswith(("SUBTOTAL","TOTAL CC"))):continue
+            if "NAVIDAD" in upper(name):
+                # Los originales actuales tienen Navidad vacía; no incluir ni errores ni estimaciones.
+                if any(isinstance(s.get((i,j)),(int,float)) and abs(s[i,j])>.000001 for j in (3,4,5,6,7,8,13,17,18,19,20)):
+                    raise ValueError("Navidad contiene cifras: concilia los totales sin Navidad antes de publicar")
+                continue
+            if not isinstance(name,str) or not (upper(name) in valid or upper(name).startswith(("SUBTOTAL","TOTAL CC"))):continue
             vals=[s.get((i,j)) for j in cols]
             rows.append((vals,"grand" if upper(name).startswith("TOTAL CC") else "total" if upper(name).startswith("SUBTOTAL") else ""))
         if not rows:raise ValueError("Resumen sin datos")
@@ -80,12 +85,17 @@ def parse(blob,kind):
     if not blocks:raise ValueError("No se encontraron años 2024/2025/2026 en el detalle")
     for n,start in enumerate(blocks):
         end=blocks[n+1]-2 if n+1<len(blocks) else max(k[0] for k in daily)+1
+        # El bloque TOONS / NAVIDAD nunca pertenece al detalle mostrado.
+        end=min([end]+[i for (i,j),v in daily.items() if j==1 and i>start and "NAVIDAD" in upper(v)])
         group=next((daily[i,1] for i in range(start-1,max(0,start-5),-1) if isinstance(daily.get((i,1)),str)),"DETALLE "+str(n+1))
+        if "NAVIDAD" in upper(group):continue
         heads=["DÍA","Total Pzas","Total $","DÍA","Total Pzas","Total $","DÍA","Total Pzas","Total $"]
         rows=[]
         for i in range(start+2,end):
             d24=daily.get((i,3));d25=daily.get((i,10));d26=daily.get((i,18))
-            if not d24 or not (isinstance(d24,str) and re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}",d24) or upper(d24)=="TOTAL" or isinstance(d24,(int,float)) and 30000<d24<70000):continue
+            if not d24 and not d25 and upper(d26)=="VTA ACUM":d24=d25=d26="VENTA ACUMULADA"
+            elif not d24 and not d25 and not d26 and i==start+34 and isinstance(daily.get((i,5)),(int,float)) and isinstance(daily.get((i,20)),(int,float)):d24=d25=d26="TOTAL"
+            if not d24 or not (isinstance(d24,str) and re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}",d24) or upper(d24) in ("TOTAL","VENTA ACUMULADA") or isinstance(d24,(int,float)) and 30000<d24<70000):continue
             vals=[date_text(d24),daily.get((i,4)),daily.get((i,5)),date_text(d25),daily.get((i,11)),daily.get((i,12)),date_text(d26),daily.get((i,19)),daily.get((i,20))]
             if isinstance(vals[6],str) and vals[6].endswith("/2025") and upper(d24)!="TOTAL":
                 if "Fechas 2026" not in warnings:warnings.append("Fechas 2026")
@@ -95,7 +105,8 @@ def parse(blob,kind):
             t["note"]="PROYECCIÓN ORIGINAL · Fechas y cifras tal como constan en el Excel; 2026 incluye estimaciones."
             tables.append(t)
     if "Fechas 2026" in warnings:warnings=["El bloque encabezado 2026 contiene fechas 2025. Se muestran las fechas originales; no se consideran ventas reales."]
-    if any(isinstance(v,str) and v.startswith(("#DIV/0!","#REF!","#VALUE!","#N/A")) for v in [*s.values(),*daily.values()]):warnings.append("El archivo contiene errores de fórmula; se conservan como alertas de origen.")
+    if any(isinstance(v,str) and v.startswith(("#DIV/0!","#REF!","#VALUE!","#N/A")) for t in tables for row,_ in t["rows"] for v in row):warnings.append("El archivo contiene errores de fórmula en las filas incluidas; se conservan como alertas de origen.")
+    warnings.append("Navidad / Toons Navidad excluidos del resumen y del detalle diario.")
     warnings.append("Proyecciones de diciembre de 2026 según el Excel original. Sin recálculo automático con las ventas actuales.")
     return dict(schema=1,tipo=kind,tablas=tables,advertencias=warnings)
 
