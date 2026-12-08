@@ -23,7 +23,7 @@ def seed():
 def validate_groups(groups):
     if not isinstance(groups,dict) or len(groups)>60:raise ValueError("Grupos de metas inválidos")
     for key,values in groups.items():
-        if not isinstance(key,str) or not re.fullmatch(r"20\\d{2}/[RO]_[A-Z0-9._]+",key) or not isinstance(values,list) or len(values)!=12 or any(type(x) not in (int,float) or not math.isfinite(x) or not 0<=x<1e13 for x in values):raise ValueError("Meta de grupo inválida")
+        if not isinstance(key,str) or not re.fullmatch(r"20\d{2}/[RO]_[A-Z0-9._]+",key) or not isinstance(values,list) or len(values)!=12 or any(type(x) not in (int,float) or not math.isfinite(x) or not 0<=x<1e13 for x in values):raise ValueError("Meta de grupo inválida")
 
 def apply(meta,initial):
     if not initial:return meta,0,0,0
