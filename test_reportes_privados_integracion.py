@@ -72,7 +72,7 @@ def run():
             assert c.get(base,params=q).status_code==401
             assert c.get(base,params=q,headers=store).status_code==403
             n=0
-            for rid,views in (("ejecutivo",2),("posicionamiento",1),("lenceria_semanal",1),("calcetas",1),("ropa_mensual",3),("lenceria_mensual",3),("disney",2)):
+            for rid,views in (("ejecutivo",2),("posicionamiento",1),("lenceria_semanal",1),("calcetas",1)):
                 for view in range(views):
                     params={**q,"reporte":rid,"vista":view}
                     page=c.get("/reportes-comerciales",params=params,headers=director)
@@ -91,6 +91,16 @@ def run():
             assert c.get(base,params={**q,"vista":99},headers=director).status_code==422
             print("RECORTES OK:",n,"archivos de matrices, PDF de una página, PNG, roles",flush=True)
             assert "pendiente" in c.get("/reportes-comerciales?reporte=basicos",headers=director).text.lower()
+            for rid in ("ropa_mensual","lenceria_mensual"):
+                assert c.get("/reportes-comerciales",params={"reporte":rid},headers=director,follow_redirects=False).status_code==303
+                assert c.get(base,params={**q,"reporte":rid},headers=director).status_code==404
+            for rid in ("disney","proyecciones"):
+                for family,tipo in (("ROPA","ropa"),("OTROS","ol")):
+                    response=c.get("/reportes-comerciales",params={"reporte":rid,"familia":family},headers=director,follow_redirects=False)
+                    assert response.status_code==303 and "tipo="+tipo in response.headers["location"]
+            with open_db(path) as db:
+                assert query_data(db,"2026-11-01","2026-11-01","posicionamiento","ROPA","TODAS","")["total"][0] is None
+                assert query_data(db,"2026-11-01","2026-11-01","calcetas","ROPA","TODAS","")["total"][0]==50
             assert c.get("/reportes-comerciales?inicio=mal",headers=admin).status_code==422
         assert not (root/"operaciones_ropa_users.sqlite3").exists()
     print("OK: menú, roles, sesión, origen, carga, reemplazo atómico, venta y Disney")
