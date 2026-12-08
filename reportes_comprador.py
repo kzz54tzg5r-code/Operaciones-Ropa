@@ -142,7 +142,7 @@ def matrix(data):
     t["note"]="FUENTE ORIGINAL · Cifras de revisión del Excel. Se preservan acumulados, valores guardados y columnas visibles."
     return t
 
-def install(m,auth,layout,e):
+def install(m,auth,layout,e,allow_import=True):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"compradores"
     def nav(tipo,modo):
         return '<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a>'+''.join(f'<a class="btn {"primary" if k==tipo else ""}" href="/reportes-comerciales/compradores?tipo={k}&amp;modo={modo}">{e("Ropa" if k=="ropa" else "OL")}</a>' for k,n in KINDS.items())+'</nav>'
@@ -152,6 +152,7 @@ def install(m,auth,layout,e):
         if modo not in ("comprador","disney"):raise HTTPException(422,"Modo inválido")
         title=("Disney" if modo=="disney" else "Ventas por comprador")+" · "+KINDS[tipo][0]
         out=nav(tipo,modo)+"<h1>"+e(title)+"</h1>"
+        if not allow_import:out+='<p class=notice>Archivo histórico de referencia; consulta Disney en la base central.</p><a class=btn href="/reportes-comerciales?reporte=disney">Disney · Base central</a>'
         if data is None:return layout(title,out+'<section class=panel><h2>'+e(KINDS[tipo][0])+'</h2><p>Sin archivo publicado. Selecciona la fuente Ventas por comprador en Administración.</p><a class="btn primary" href="/reportes-comerciales/administracion">Cargar Excel original</a></section>')
         out+='<p class=muted>Archivo: '+e(data["archivo"])+' · Hoja '+e(data["hoja"])+' · '+str(data["tiendas"])+' tiendas/canales · Cargado '+e(data["cargado"])+'</p>'
         for n in data["advertencias"]:out+='<p class=notice>'+e(n)+'</p>'
@@ -169,6 +170,7 @@ def install(m,auth,layout,e):
     @m.app.post("/api/reportes-comerciales/compradores/cargar")
     async def upload(request:Request,tipo:str,nombre:str,reemplazar:bool=False):
         u=auth(m,request,True)
+        if not allow_import:raise HTTPException(410,"Fuente histórica de referencia; actualiza ventas, metas y existencias en el centro de carga central.")
         if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
         if tipo not in KINDS or not nombre.lower().endswith(".xlsx"):raise HTTPException(422,"Selecciona el Excel original .xlsx y su tipo")
         try:n=int(request.headers.get("content-length","0"))
