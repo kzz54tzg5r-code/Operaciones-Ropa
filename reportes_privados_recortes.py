@@ -145,6 +145,8 @@ def build(db,d,a,b,r,where,args,previous):
         names=[k for k in GROUPS if d.get("disney_tienda","TODAS") in ("TODAS",k)]
         group=expr();family=d["familia"]
         # La cobertura se mide en la fuente general de la misma familia, no en IDs Disney.
+        import json
+        historic=json.loads(os.environ.get("RC_DISNEY_ROPA_2026_HISTORICO","{}")) if y==2026 and family=="ROPA" else {}
         months=[];monthnames="ENE FEB MAR ABR MAY JUN JUL AGO SEP OCT NOV DIC".split()
         for month,mon in enumerate(monthnames,1):
             start=f"{y}-{month:02d}-01";last=f"{y}-{month:02d}-{monthrange(y,month)[1]}"
@@ -152,6 +154,9 @@ def build(db,d,a,b,r,where,args,previous):
             count,latest=days;ok=count==monthrange(y,month)[1]
             label=mon+(" *" if count and not ok else "")
             data=sales(start,last,[group]) if count else {}
+            if historic and month<=10:
+                data={(name,):tuple(historic[name][2*(month-1):2*month]) for name in names if name in historic}
+                count=monthrange(y,month)[1];ok=True;latest=last;label=mon
             months.append((label,data,count,ok,latest))
         inv=inventory([group]);annual={}
         def pair(data,name,count,ok):
@@ -191,7 +196,7 @@ def build(db,d,a,b,r,where,args,previous):
         rows.append(([v for pair0 in monthly_tot for v in (None,None,"TOTAL",*pair0)],"grand"))
         rank=table(title+" · RANKING MENSUAL",h,kinds,rows,bands,black=True)
         rank["note"]=note_text;rank["center"]=True
-        return [full,rank]
+        return [full]
     src=sorted_rows(sources(["familia",group_expr()]));c,o,i=combine(src)
     h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
     def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],cc[2],diff(cc[0],cc[3]),div(cc[0],c[0]),*stocks(ii)]
