@@ -2,7 +2,7 @@
 Sólo completa claves ausentes. Las cargas posteriores autorizadas prevalecen.
 No toca ventas, inventarios, histórico operativo ni imprime importes.
 """
-import json,os,sqlite3,shutil,logging
+import json,os,sqlite3,shutil,logging,math,re
 from contextlib import closing
 from reportes_scorecard_automatico import validate_metadata,canonical
 from reportes_posicionamiento_metas import validate as validate_pos
@@ -14,10 +14,17 @@ def seed():
     if not raw:return None
     if len(raw)>65536:raise ValueError("Configuración de metas demasiado grande")
     d=json.loads(raw)
-    if not isinstance(d,dict) or set(d)!={"scorecard","posicionamiento"}:raise ValueError("Configuración de metas inválida")
+    if not isinstance(d,dict) or not {"scorecard","posicionamiento"}.issubset(d) or set(d)-{"scorecard","posicionamiento","metas_grupos"}:raise ValueError("Configuración de metas inválida")
     validate_metadata(d);validate_pos(d)
     if d["scorecard"]["modelos"]:raise ValueError("Sólo se inicializan metas")
+    validate_groups(d.get("metas_grupos",{}))
     return d
+
+def validate_groups(groups):
+    if not isinstance(groups,dict) or len(groups)>60:raise ValueError("Grupos de metas inválidos")
+    for key,values in groups.items():
+        if not isinstance(key,str) or not re.fullmatch(r"20\\d{2}/[RO]_[A-Z0-9._]+",key) or not isinstance(values,list) or len(values)!=12 or any(type(x) not in (int,float) or not math.isfinite(x) or not 0<=x<1e13 for x in values):raise ValueError("Meta de grupo inválida")
+
 def apply(meta,initial):
     if not initial:return meta,0,0,0
     sc=dict(meta.get("scorecard",{}));sc.setdefault("version",1);sc.setdefault("metas",[]);sc.setdefault("modelos",[])
@@ -32,7 +39,11 @@ def apply(meta,initial):
     for month,row in initial["posicionamiento"].items():
         if month not in pos:pos[month]=row;p+=1
         elif any(pos[month].get(k)!=row.get(k) for k in ("metas_miles","participacion")):conflicts+=1
-    out=dict(meta,scorecard=sc,posicionamiento=pos)
+    groups=dict(meta.get("metas_grupos",{}));validate_groups(groups)
+    for k,values in initial.get("metas_grupos",{}).items():
+        if k not in groups:groups[k]=values;p+=1
+        elif groups[k]!=values:conflicts+=1
+    out=dict(meta,scorecard=sc,posicionamiento=pos,metas_grupos=groups)
     validate_metadata(out);validate_pos(out)
     return out,n,p,conflicts
 def initialize(dest):
@@ -58,6 +69,6 @@ def initialize(dest):
             verify=json.loads(db.execute("SELECT json FROM meta").fetchone()[0])
             months=sorted(verify.get("posicionamiento",{}))
             cia={f:len({r[0] for r in verify.get("scorecard",{}).get("metas",[]) if r[1]==f and r[2]=="CIA"}) for f in ("ROPA","OTROS")}
-            log.info("RC_METAS_INICIAL: OK nuevas=%s periodos_nuevos=%s conflictos_conservados=%s cia_ropa=%s cia_ol=%s posicionamiento=%s",n,p,conflicts,cia["ROPA"],cia["OTROS"],",".join(months))
+            log.info("RC_METAS_INICIAL: OK nuevas=%s periodos_nuevos=%s conflictos_conservados=%s cia_ropa=%s cia_ol=%s posicionamiento=%s grupos_anuales=%s",n,p,conflicts,cia["ROPA"],cia["OTROS"],",".join(months),len(verify.get("metas_grupos",{})))
     except (ValueError,KeyError,TypeError,IndexError,sqlite3.Error,OSError):
         log.error("RC_METAS_INICIAL: no se pudo incorporar configuración; base conservada")
