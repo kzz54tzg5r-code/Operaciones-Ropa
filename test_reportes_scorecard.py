@@ -20,6 +20,8 @@ def sample(tipo):
     def xml(supervisor):
         h=3 if supervisor else 2
         data={"C1":title,f"C{h}":46296 if supervisor else ("OCTUBRE 2026" if tipo=="ropa" else "SEPTIEMBRE 2026"),f"D{h}":"TDA A",f"E{h}":"TDA B",f"{total}{h}":"TOTAL "+("ROPA" if tipo=="ropa" else "OL"),"C5":"NOMINA","D5":1234567,"C6":"NOMBRE:","D6":"NOMBRE PRIVADO","C7":"PUESTO","D7":"Supervisor","C10":"ASISTENCIA","D10":4,"C15":"PORCENTAJE CUMPLIMIENTO:","D15":.75,"E15":.5,f"{total}15":.625,"C16":"RANKING","D16":1,"A19":"PRESUPUESTO VS META","C19":"VENTA 2025","D19":100,"C20":"VENTA 2026","D20":120,"C21":"% VARIACIÓN","D21":.2,"C29":"PONDERACIÓN (30%)","D29":.3,f"{total}29":.15,"C34":"DDI (MENOR 90 DDI)","D34":80,"C36":"PONDERACIÓN (20%)","D36":.2,"C37":"RESULTADO DE NEGADOS","D37":"#DIV/0!"}
+        if supervisor or tipo=="ol":
+            data.update({"A24":"FINDE SEM 44" if supervisor else "3X2","C24":"RESULTADO FINDE SEM 44" if supervisor else "RESULTADO FINDE","D24":.3,"E24":1.38,"C25":"PUNTOS A TOPA","D25":10,"E25":30 if supervisor else 20})
         rows={}
         for ref,v in data.items():
             i=int(re.search(r"\d+$",ref).group())
@@ -75,5 +77,31 @@ def run():
                         if ext=="pdf":
                             doc=PdfReader(BytesIO(r.content));assert len(doc.pages)==1 and "NOMBRE PRIVADO" not in doc.pages[0].extract_text()
                         else:Image.open(BytesIO(r.content)).verify()
+            import hashlib
+            for tipo in ("ropa","ol"):
+                view=1 if tipo=="ropa" else 0
+                periodo="2026-10" if tipo=="ropa" else "2026-09"
+                q=dict(tipo=tipo,periodo=periodo,vista=view)
+                ep="/api/reportes-comerciales/scorecard/manual"
+                data=dict(fuente=hashlib.sha256(sample(tipo)).hexdigest(),revision=0,valores={"TDA A":40,"TDA B":138})
+                # El ZIP de prueba se genera en el mismo segundo; para evitar depender de su timestamp, lee el hash realmente importado.
+                import json
+                saved=json.loads((Path(tmp)/"reportes_comerciales_independiente"/"scorecard"/tipo/(periodo+".json")).read_text())
+                data["fuente"]=saved["sha256"]
+                page=c.get("/reportes-comerciales/scorecard",params=q,headers=admin)
+                assert "Editar resultados por tienda" in page.text
+                assert c.post(ep,params=q,json=data,headers=director).status_code==403
+                assert c.post(ep,params=q,json=data,headers={**admin,"Origin":"https://bad.example"}).status_code==403
+                assert c.post(ep,params=q,json={**data,"valores":{"FALSA":40}},headers=admin).status_code==422
+                response=c.post(ep,params=q,json=data,headers=admin);assert response.status_code==200,response.text
+                assert c.post(ep,params=q,json=data,headers=admin).status_code==422
+                page=c.get("/reportes-comerciales/scorecard",params=q,headers=director)
+                assert "RESULTADO MANUAL" in page.text and "138%" in page.text and "Editar resultados por tienda" not in page.text
+                pdf=c.get("/reportes-comerciales/scorecard/archivo",params=q,headers=director)
+                doc=PdfReader(BytesIO(pdf.content));assert len(doc.pages)==1 and "138%" in doc.pages[0].extract_text()
+                response=c.post(ep,params=q,json={**data,"revision":response.json()["revision"],"valores":{"TDA A":0,"TDA B":None}},headers=admin)
+                assert response.status_code==200,response.text
+                assert json.loads((Path(tmp)/"reportes_comerciales_independiente"/"scorecard"/tipo/(periodo+".json")).read_text())==saved
+            print("CAPTURA MANUAL OK: FINDE, 3x2, permisos, revision, valores >100%, cero, pendientes y PDF")
     print("SCORECARD OK: Ropa Gerente/Supervisor, OL, cierre, datos privados, roles, PDF/PNG")
 if __name__=="__main__":run()
