@@ -59,7 +59,7 @@ def run():
         with TestClient(app) as c:
             ep="/api/reportes-comerciales/scorecard/cargar"
             assert "Scorecard" in c.get("/reportes-comerciales",headers=admin).text
-            assert "Scorecard · OL" in c.get("/reportes-comerciales/administracion",headers=admin).text
+            assert "Consultar Scorecard" in c.get("/reportes-comerciales/administracion",headers=admin).text
             for tipo in ("ropa","ol"):
                 q=dict(tipo=tipo,nombre="scorecard.xlsx");b=sample(tipo)
                 assert c.post(ep,params=q,content=b,headers=director).status_code==403
