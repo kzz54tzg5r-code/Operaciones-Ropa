@@ -99,7 +99,7 @@ def run():
                     response=c.get("/reportes-comerciales",params={"reporte":rid,"familia":family},headers=director,follow_redirects=False)
                     assert response.status_code==303 and "tipo="+tipo in response.headers["location"]
             with open_db(path) as db:
-                assert query_data(db,"2026-11-01","2026-11-01","posicionamiento","ROPA","TODAS","")["total"][0] is None
+                assert query_data(db,"2026-11-01","2026-11-01","posicionamiento","ROPA","TODAS","")["total"][0]==50
                 assert query_data(db,"2026-11-01","2026-11-01","calcetas","ROPA","TODAS","")["total"][0]==50
             assert c.get("/reportes-comerciales?inicio=mal",headers=admin).status_code==422
         assert not (root/"operaciones_ropa_users.sqlite3").exists()
