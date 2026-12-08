@@ -79,6 +79,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
             if not isinstance(meta,dict) or meta.get("schema")!="PS_RC_AGREGADO_1" or meta.get("estado")!="REVISION_NO_OFICIAL":raise ValueError("Paquete no reconocido")
             from reportes_scorecard_automatico import validate_metadata
             validate_metadata(meta)
+            from reportes_posicionamiento_metas import validate as validate_pos,merge as merge_pos
+            validate_pos(meta)
             while True:
                 raw=f.readline(4097)
                 if not raw:break
@@ -89,7 +91,7 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                     if row.get("fin") is not True or row.get("filas")!=counts:raise ValueError("Control de filas no coincide")
                     if fuente=="agregado" and not all(counts.values()):raise ValueError("Paquete consolidado incompleto")
                     if fuente in ("ventas","existencias") and not counts["v" if fuente=="ventas" else "i"]:raise ValueError("El paquete no contiene la fuente seleccionada")
-                    if fuente=="metas" and not meta.get("scorecard",{}).get("metas"):raise ValueError("El paquete no contiene metas")
+                    if fuente=="metas" and not (meta.get("scorecard",{}).get("metas") or meta.get("posicionamiento")):raise ValueError("El paquete no contiene metas")
                     for k in counts:
                         values=row["totales"][k]
                         if len(values)!=len(tot[k]) or any(not math.isfinite(v) or abs(a-v)>max(.1,abs(v)*1e-9) for a,v in zip(tot[k],values)):raise ValueError("Control de totales no coincide")
@@ -136,7 +138,7 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                     key=lambda r:(r[0],r[1],canonical(r[2]))
                     ms={key(r):r for r in sc["metas"]}
                     nuevas=iguales=actualizadas=0
-                    for r in original["scorecard"]["metas"]:
+                    for r in original.get("scorecard",{}).get("metas",[]):
                         k=key(r)
                         if k in ms:
                             if abs(float(ms[k][3])-float(r[3]))<0.000001:
@@ -147,8 +149,10 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                         else:nuevas+=1
                         ms[k]=r
                     sc["metas"]=list(ms.values())
-                    meta_result={"metas_nuevas":nuevas,"metas_iguales":iguales,"metas_actualizadas":actualizadas,"metas_total":len(ms)}
-                    if dest.is_file() and not nuevas and not actualizadas:
+                    pos,pc=merge_pos(old,original,replace)
+                    meta["posicionamiento"]=pos
+                    meta_result={"metas_nuevas":nuevas,"metas_iguales":iguales,"metas_actualizadas":actualizadas,"metas_total":len(ms),"posicionamiento_periodos":sorted(pos),"posicionamiento_cambios":pc}
+                    if dest.is_file() and not nuevas and not actualizadas and not pc:
                         return {"estado":"YA_INCORPORADO","filas":old.get("filas",{}),**meta_result}
                 if fuente=="existencias":meta["corte_provisional"]=bool(original.get("corte_provisional",True))
                 if changed:sc["modelos"]=[];sc["criterio_modelos"]="Pendiente recalcular controles por ID tras actualizar ventas o existencia"
@@ -180,6 +184,9 @@ def query_data(db,a,b,r,f,t,cut):
     f=report_family(r,f)
     if not 0<=(date.fromisoformat(b)-date.fromisoformat(a)).days<=366 or r not in REPORTS or f not in ("TODAS","ROPA","OTROS"):raise ValueError("Consulta inválida")
     stores=[z[0] for z in db.execute("SELECT DISTINCT tienda FROM v ORDER BY tienda")];cuts=[z[0] for z in db.execute("SELECT DISTINCT fecha FROM i ORDER BY fecha DESC")]
+    if r=="posicionamiento":
+        from reportes_posicionamiento_metas import STORES,SUBS
+        stores=list(STORES.values())
     if t!="TODAS" and t not in stores:raise ValueError("Tienda desconocida")
     if cut and cut not in cuts:raise ValueError("Corte no disponible")
     if not cut:cut=cuts[0] if cuts else ""
@@ -194,7 +201,12 @@ def query_data(db,a,b,r,f,t,cut):
     if r=="calcetas":filters.append("familia='OTROS' AND grupo='CALCETINES'")
     if r=="disney":filters.append("disney=1")
     if r=="disney" and f=="OTROS":result["blocked"]="Disney OL: falta homologar los IDs de licencias en la base central. No se utilizarán las cifras del Excel de ejemplo.";return result
-    if r=="posicionamiento":filters.append("familia='OTROS' AND subcat IN ('BOLSA','BOLSAS','BACK PACKS','BACK PACK','BACKPACK','BACKPACKS','BOLSA/MOCHILA','FRAGANCIA','SET DE PERFUME','SET DE FRAGANCIAS','CALCETAS','PELUCHE','RECIPIENTE PARA BEBIDAS','ALMOHADA/COJIN','ALMACENAMIENTO DE ALIMENTOS')")
+    if r=="posicionamiento":
+        filters.append("subcat IN ("+",".join("?" for _ in SUBS)+") AND tienda IN ("+",".join("?" for _ in STORES)+")")
+        args.extend(SUBS);args.extend(STORES.values())
+        row=db.execute("SELECT json FROM meta").fetchone()
+        result["posicionamiento"]=json.loads(row[0]).get("posicionamiento",{}) if row else {}
+        result["tienda"]=t
     where=" AND "+" AND ".join(filters) if filters else ""
     def coverage(x,y):
         n=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE fecha BETWEEN ? AND ?",(x,y)).fetchone()[0]
@@ -292,7 +304,7 @@ def install(m,legacy_imports=False):
                     summary.append(f"{family}: {len(periods)} meses de compañía"+(f" ({periods[0]} a {periods[-1]})" if periods else ""))
                 meta_status='<p class=panel><b>Metas almacenadas: '+str(len(goals))+'</b> · '+e(" · ".join(summary))+'</p>'
             except (sqlite3.Error,ValueError,KeyError,TypeError,IndexError):meta_status='<p class=notice>No fue posible consultar el estado de metas.</p>'
-        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p>{meta_status}<p class=notice>Selecciona una de las cinco fuentes. Ventas y Existencias reciben paquete .jsonl.gz. Metas acepta el Excel original de Plan Global (.xlsx) o paquete .jsonl.gz. INFO VERO y Lencería reciben Excel .xlsx independiente. Los demás reportes se calculan desde la base central. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="ventas">Ventas</option><option value="metas">Metas</option><option value="existencias">Existencias</option><option value="mensual_vero">INFO VERO · Compradora</option><option value="mensual_lenceria">Lencería · Comprador</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución de periodos coincidentes</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Consultar ventas por comprador</a> <a class="btn" href="/reportes-comerciales/scorecard/automatico">Consultar Scorecard</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value.startsWith('mensual_')?'.xlsx':src.value==='metas'?'.xlsx,.gz':'.gz'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;const name=f.name.toLowerCase(),valid=src.value==='metas'?name.endsWith('.xlsx')||name.endsWith('.gz'):src.value.startsWith('mensual_')?name.endsWith('.xlsx'):name.endsWith('.gz');if(!valid){s.textContent='Formato incorrecto para la fuente seleccionada: '+file.accept;return}if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const endpoint=!src.value.startsWith('mensual_')?'/api/reportes-comerciales/cargar-agregado?fuente='+encodeURIComponent(src.value)+'&reemplazar='+r:'/api/reportes-comerciales/comprador-mensual/cargar?tipo='+encodeURIComponent(src.value.slice(8))+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const raw=await res.text();let data;try{data=JSON.parse(raw)}catch(err){s.textContent='El servidor respondió HTTP '+res.status+' sin confirmación de carga. Actualiza la página y consulta las metas almacenadas.';return}if(res.ok&&typeof data.metas_total==='number'){s.textContent=(data.estado==='YA_INCORPORADO'?'Metas verificadas: ya estaban incorporadas.':'Metas incorporadas correctamente.')+' Nuevas: '+data.metas_nuevas+' · Idénticas: '+data.metas_iguales+' · Actualizadas: '+data.metas_actualizadas+' · Total almacenado: '+data.metas_total+'.';return}s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':'')+(data.periodo?' Cierre '+data.periodo+' · '+data.vistas+' vistas.':'')+(data.periodos?' Meses: '+data.periodos.join(', '):''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No hubo confirmación del servidor. Comprueba tu conexión y actualiza la página para consultar el estado de la carga.'}finally{b.disabled=false}};</script>""")
+        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p>{meta_status}<p class=notice>Selecciona una de las cinco fuentes. Ventas y Existencias reciben paquete .jsonl.gz. Metas acepta el Excel original de Plan Global (.xlsx) o paquete .jsonl.gz. INFO VERO y Lencería reciben Excel .xlsx independiente. Los demás reportes se calculan desde la base central. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="ventas">Ventas</option><option value="metas">Metas</option><option value="existencias">Existencias</option><option value="mensual_vero">INFO VERO · Compradora</option><option value="mensual_lenceria">Lencería · Comprador</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución de periodos coincidentes</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Consultar ventas por comprador</a> <a class="btn" href="/reportes-comerciales/scorecard/automatico">Consultar Scorecard</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value.startsWith('mensual_')?'.xlsx':src.value==='metas'?'.xlsx,.gz':'.gz'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;const name=f.name.toLowerCase(),valid=src.value==='metas'?name.endsWith('.xlsx')||name.endsWith('.gz'):src.value.startsWith('mensual_')?name.endsWith('.xlsx'):name.endsWith('.gz');if(!valid){s.textContent='Formato incorrecto para la fuente seleccionada: '+file.accept;return}if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const endpoint=!src.value.startsWith('mensual_')?'/api/reportes-comerciales/cargar-agregado?fuente='+encodeURIComponent(src.value)+'&reemplazar='+r:'/api/reportes-comerciales/comprador-mensual/cargar?tipo='+encodeURIComponent(src.value.slice(8))+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const raw=await res.text();let data;try{data=JSON.parse(raw)}catch(err){s.textContent='El servidor respondió HTTP '+res.status+' sin confirmación de carga. Actualiza la página y consulta las metas almacenadas.';return}if(res.ok&&typeof data.metas_total==='number'){s.textContent=(data.estado==='YA_INCORPORADO'?'Metas verificadas: ya estaban incorporadas.':'Metas incorporadas correctamente.')+' Nuevas: '+data.metas_nuevas+' · Idénticas: '+data.metas_iguales+' · Actualizadas: '+data.metas_actualizadas+' · Total almacenado: '+data.metas_total+'.'+(data.posicionamiento_periodos?' · Posicionamiento: '+data.posicionamiento_periodos.join(', '):'');return}s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':'')+(data.periodo?' Cierre '+data.periodo+' · '+data.vistas+' vistas.':'')+(data.periodos?' Meses: '+data.periodos.join(', '):''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No hubo confirmación del servidor. Comprueba tu conexión y actualiza la página para consultar el estado de la carga.'}finally{b.disabled=false}};</script>""")
     @m.app.post("/api/reportes-comerciales/cargar-agregado")
     async def upload(request:Request,reemplazar:bool=False,fuente:str="agregado"):
         u=actor(m,request,True)
