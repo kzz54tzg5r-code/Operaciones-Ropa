@@ -24,11 +24,23 @@ CSS="""*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;color:#1
 def e(v):return escape(str(v),quote=True)
 def html(title,body):
     return HTMLResponse('<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'+e(title)+'</title><style>'+CSS+'</style><header><div><b>PRICE SHOES</b><br>Operaciones Ropa</div><a href="/menu">Menú principal</a></header><main>'+body+'</main></html>',headers=HEADERS)
+def write_block(u):
+    if u.get("must_change_password"):return "Actualiza tu contraseña"
+    if u.get("view_role") or u.get("real_role",u["role"])!=u["role"]:return "Vista temporal activa. Vuelve a tu rol real desde Operativo."
+    if u["role"] not in WRITE:return "La sesión actual es de consulta. Se necesita Administrador o Super Administrador."
+    return ""
 def actor(m,request,write=False):
     u=m.require_user(request,WRITE if write else READ)
     if u.get("must_change_password"):raise HTTPException(403,"Actualiza tu contraseña")
-    if write and (u.get("view_role") or u.get("real_role",u["role"])!=u["role"]):raise HTTPException(403,"Vista temporal no puede cargar")
+    if write and write_block(u):raise HTTPException(403,write_block(u))
     return u
+def access_panel(u):
+    role={"superadmin":"Super Administrador","admin":"Administrador","director":"Director"}
+    msg=write_block(u)
+    status="Sesión: "+role.get(u["role"],u["role"])
+    if msg:status+=" · "+msg
+    else:status+=" · Carga habilitada"
+    return '<section class=panel style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 8px"><div><b>Administración de Reportes</b><br><small>'+e(status)+'</small></div><a class="btn primary" href="/reportes-comerciales/administracion">Administración / Cargar datos</a></section>'
 def menu(m,request):
     u=m.current_user(request)
     if not u or u.get("must_change_password"):return RedirectResponse("/?area=operativo",status_code=303,headers=HEADERS)
@@ -137,10 +149,10 @@ def install(m):
     def menu_route(request:Request):return menu(m,request)
     @m.app.get("/reportes-comerciales",include_in_schema=False)
     def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str=""):
-        u=actor(m,request);can_write=u["role"] in WRITE and not u.get("view_role")
-        nav='<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'</nav>'
-        if can_write:nav+='<p><a class="btn primary" href="/reportes-comerciales/administracion">Administración · Carga privada</a></p>'
-        if not dest.is_file():return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. Carga el paquete privado desde Administración. No se muestran datos ficticios.</p>')
+        u=actor(m,request)
+        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'</nav>'
+        if not dest.is_file():
+            return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. No se muestran datos ficticios.</p><section class=panel><h2>Primera carga de información real</h2><p>Abre el centro de carga y selecciona el paquete comercial .jsonl.gz.</p><a class="btn primary" href="/reportes-comerciales/administracion">Ir al centro de carga</a></section>')
         try:
             with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte)
         except ValueError as ex:raise HTTPException(422,str(ex))
@@ -154,6 +166,12 @@ def install(m):
         return html("Reportes",out)
     @m.app.get("/reportes-comerciales/administracion",include_in_schema=False)
     def admin(request:Request):
+        u=actor(m,request)
+        msg=write_block(u)
+        if msg:
+            response=html("Acceso a carga",access_panel(u)+'<h1>Carga de datos</h1><p class=notice>'+e(msg)+'</p><a class=btn href="/?area=operativo">Volver a Operativo</a> <a class=btn href="/reportes-comerciales">Regresar a Reportes</a>')
+            response.status_code=403
+            return response
         actor(m,request,True)
         free=shutil.disk_usage(m.DATA_ROOT).free//(1024*1024)
         state="Sin carga" if not dest.is_file() else "Base agregada disponible"
