@@ -7,7 +7,8 @@ from urllib.parse import urlencode
 from fastapi import Request,HTTPException
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
-from reportes_comprador import read_xml,NS,RID
+from reportes_comprador import read_xml,NS,RID,column_index
+import posixpath
 from reportes_proyecciones_lineas import cells
 from reportes_privados_recortes import table,html as matrix_html,pdf,png
 KINDS={"vero":"INFO VERO","lenceria":"Lencería por comprador"}
@@ -25,7 +26,27 @@ def parse(blob,tipo):
         for sh in wb.findall("x:sheets/x:sheet",NS):
             name=sh.attrib["name"];mon=norm(name).replace("NOVIMEBRE","NOVIEMBRE")
             if sh.attrib.get("state","visible")!="visible" or mon not in MONTHS:continue
-            d=cells(z,wb,links,ss,name.upper())
+            target=links[sh.attrib[RID]]
+            path=posixpath.normpath(target.lstrip("/") if target.startswith("/") else "xl/"+target)
+            if not path.startswith("xl/worksheets/"):raise ValueError("Referencia inválida")
+            tree=read_xml(z,path);d={};hidden=set()
+            for col in tree.findall("x:cols/x:col",NS):
+                if col.attrib.get("hidden")=="1":hidden.update(range(int(col.attrib["min"]),min(50,int(col.attrib["max"]))+1))
+            for row in tree.findall("x:sheetData/x:row",NS):
+                i=int(row.attrib["r"])
+                if i>500 or row.attrib.get("hidden")=="1":continue
+                for cell in row.findall("x:c",NS):
+                    j=column_index(cell.attrib["r"])
+                    if j>44:continue
+                    raw=cell.findtext("x:v",None,NS);typ=cell.attrib.get("t","n")
+                    if typ=="s" and raw is not None:v=ss[int(raw)]
+                    elif typ=="inlineStr":v="".join(t.text or "" for t in cell.findall(".//x:t",NS))
+                    elif raw is None:continue
+                    elif typ in ("str","e","d"):v=raw
+                    else:
+                        v=float(raw)
+                        if not math.isfinite(v):raise ValueError("Número inválido")
+                    d[i,j]=v
             if tipo=="vero":
                 h=next((i for i in range(1,6) if norm(d.get((i,2)))=="RANK" and norm(d.get((i,3)))=="SECCION" and norm(d.get((i,19)))=="TDA"),None)
                 if h is None:raise ValueError("Estructura INFO VERO no reconocida: "+name)
@@ -59,9 +80,16 @@ def parse(blob,tipo):
                     elif isinstance(vals[0],(int,float)) and (vals[1] if shop else vals[2]):kind=""
                     else:continue
                     rows.append((vals,kind))
-                    if kind=="grand":break
+                    if kind=="grand" and (tipo=="vero" or shop):break
                 if not rows or rows[-1][1]!="grand":raise ValueError("Falta total en "+title+" / "+name)
-                t=table(title,heads,ks,rows,sem=tuple(i for i,k in enumerate(ks) if k=="%" and "80/20" not in heads[i]))
+                idx=[i for i in range(len(heads)) if i+span[0] not in hidden]
+                if tipo=="lenceria" and not shop:
+                    group=""
+                    for vals,kind in rows:
+                        if kind=="grand":vals[1]="TOTAL "+group;vals[0]=None
+                        elif vals[1]:group=str(vals[1])
+                        else:vals[1]=group
+                t=table(title,[heads[i] for i in idx],[ks[i] for i in idx],[([r[i] for i in idx],kind) for r,kind in rows],sem=tuple(n for n,i in enumerate(idx) if ks[i]=="%" and "80/20" not in heads[i]))
                 t["note"]="FUENTE COMPRADOR · Valores originales de Excel; no se suman a la base general. — = sin dato."
                 return t
             period=f"{b:04d}-{MONTHS.index(mon)+1:02d}"
