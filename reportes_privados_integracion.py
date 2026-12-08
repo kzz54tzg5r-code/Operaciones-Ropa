@@ -182,6 +182,7 @@ def prev(v):
 def options(items,value):
     return "".join(f'<option value="{e(v)}" {"selected" if v==value else ""}>{e(n)}</option>' for v,n in items)
 def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
+    proyeccion_pct=None if proyeccion_pct is None or str(proyeccion_pct).strip()=="" else float(proyeccion_pct)
     if proyeccion_pct is not None and (not math.isfinite(proyeccion_pct) or not -100<=proyeccion_pct<=1000):raise ValueError("Porcentaje fuera de rango")
     validate_date(a);validate_date(b)
     f=report_family(r,f)
@@ -252,7 +253,7 @@ def install(m,legacy_imports=False):
     @m.app.get("/menu",include_in_schema=False)
     def menu_route(request:Request):return menu(m,request)
     @m.app.get("/reportes-comerciales",include_in_schema=False)
-    def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:float|None=None):
+    def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:str=""):
         u=actor(m,request)
         if reporte in REMOVED:return RedirectResponse("/reportes-comerciales",status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
@@ -271,6 +272,7 @@ def install(m,legacy_imports=False):
         try:
             with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct)
         except ValueError as ex:raise HTTPException(422,str(ex))
+        proyeccion_pct=d.get("proyeccion_pct")
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         if reporte=="disney":
             years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
@@ -295,7 +297,7 @@ def install(m,legacy_imports=False):
         out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
         return html("Reportes",out)
     @m.app.get("/reportes-comerciales/archivo")
-    def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:float|None=None):
+    def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str=""):
         actor(m,request)
         if reporte=="disney":
             try:
