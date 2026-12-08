@@ -58,8 +58,9 @@ def open_db(path):
 def validate_date(v):
     if not isinstance(v,str) or date.fromisoformat(v).isoformat()!=v:raise ValueError("Fecha inválida")
     return v
-def import_package(source,dest,username,replace):
-    if dest.exists() and not replace:raise ValueError("Ya existe una carga; autoriza su sustitución")
+def import_package(source,dest,username,replace,fuente='agregado'):
+    if fuente not in ('agregado','ventas','metas','existencias'):raise ValueError('Fuente desconocida')
+    if fuente=="agregado" and dest.exists() and not replace:raise ValueError("Ya existe una carga; autoriza su sustitución")
     free=shutil.disk_usage(dest.parent).free
     if free<RESERVE+100*1024*1024:raise ValueError("Espacio insuficiente: se protege el histórico operativo (reserva 200 MB)")
     fd,tmp=tempfile.mkstemp(prefix="rc-agregado-",suffix=".sqlite",dir=dest.parent);os.close(fd)
@@ -84,7 +85,10 @@ def import_package(source,dest,username,replace):
                 if len(raw)>4096 or expanded>MAX_EXPANDED:raise ValueError("Paquete expandido fuera de límites")
                 row=json.loads(raw)
                 if isinstance(row,dict):
-                    if row.get("fin") is not True or row.get("filas")!=counts or not all(counts.values()):raise ValueError("Control de filas no coincide")
+                    if row.get("fin") is not True or row.get("filas")!=counts:raise ValueError("Control de filas no coincide")
+                    if fuente=="agregado" and not all(counts.values()):raise ValueError("Paquete consolidado incompleto")
+                    if fuente in ("ventas","existencias") and not counts["v" if fuente=="ventas" else "i"]:raise ValueError("El paquete no contiene la fuente seleccionada")
+                    if fuente=="metas" and not meta.get("scorecard",{}).get("metas"):raise ValueError("El paquete no contiene metas")
                     for k in counts:
                         values=row["totales"][k]
                         if len(values)!=len(tot[k]) or any(not math.isfinite(v) or abs(a-v)>max(.1,abs(v)*1e-9) for a,v in zip(tot[k],values)):raise ValueError("Control de totales no coincide")
@@ -103,6 +107,45 @@ def import_package(source,dest,username,replace):
                 db.execute("INSERT INTO "+k+" VALUES("+",".join("?" for _ in values)+")",values)
                 if sum(counts.values())%5000==0 and shutil.disk_usage(dest.parent).free<RESERVE:raise ValueError("Reserva de disco insuficiente")
             if not done:raise ValueError("Paquete incompleto")
+            if fuente!="agregado":
+                from reportes_scorecard_automatico import canonical
+                original=meta;old={}
+                if dest.is_file():
+                    db.execute("ATTACH DATABASE ? AS anterior",(dest.resolve().as_uri()+"?mode=ro",))
+                    row=db.execute("SELECT json FROM anterior.meta").fetchone()
+                    old=json.loads(row[0]) if row else {}
+                meta=dict(old or {"schema":"PS_RC_AGREGADO_1","estado":"REVISION_NO_OFICIAL"})
+                sc=dict(meta.get("scorecard",{}));sc.setdefault("version",1);sc.setdefault("metas",[]);sc.setdefault("modelos",[])
+                chosen={"ventas":"v","existencias":"i"}.get(fuente)
+                changed=False
+                for k in ("v","i"):
+                    if k!=chosen:
+                        db.execute("DELETE FROM "+k)
+                        if dest.is_file():db.execute("INSERT INTO "+k+" SELECT * FROM anterior."+k)
+                    elif dest.is_file():
+                        db.execute("CREATE TEMP TABLE ambito AS SELECT DISTINCT fecha,familia FROM "+k)
+                        overlap=db.execute("SELECT 1 FROM anterior."+k+" o JOIN ambito a ON o.fecha=a.fecha AND o.familia=a.familia LIMIT 1").fetchone()
+                        if overlap and not replace:raise ValueError("Ya existen fechas o cortes de esta fuente; autoriza sustituir esos periodos")
+                        previous="SELECT o.* FROM anterior."+k+" o JOIN ambito a ON o.fecha=a.fecha AND o.familia=a.familia"
+                        changed=bool(db.execute("SELECT * FROM "+k+" EXCEPT "+previous+" LIMIT 1").fetchone() or db.execute(previous+" EXCEPT SELECT * FROM "+k+" LIMIT 1").fetchone())
+                        db.execute("INSERT INTO "+k+" SELECT o.* FROM anterior."+k+" o WHERE NOT EXISTS(SELECT 1 FROM ambito a WHERE a.fecha=o.fecha AND a.familia=o.familia)")
+                        db.execute("DROP TABLE ambito")
+                    else:changed=True
+                if fuente=="metas":
+                    key=lambda r:(r[0],r[1],canonical(r[2]))
+                    ms={key(r):r for r in sc["metas"]}
+                    for r in original["scorecard"]["metas"]:
+                        if key(r) in ms and not replace:raise ValueError("Meta ya existente; autoriza sustituir")
+                        ms[key(r)]=r
+                    sc["metas"]=list(ms.values())
+                if fuente=="existencias":meta["corte_provisional"]=bool(original.get("corte_provisional",True))
+                if changed:sc["modelos"]=[];sc["criterio_modelos"]="Pendiente recalcular controles por ID tras actualizar ventas o existencia"
+                meta["scorecard"]=sc
+                updates=dict(meta.get("actualizaciones_fuente",{}));updates[fuente]={"usuario":str(username),"fecha":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()};meta["actualizaciones_fuente"]=updates
+                validate_metadata(meta)
+                counts={k:db.execute("SELECT COUNT(*) FROM "+k).fetchone()[0] for k in ("v","i")}
+                if sum(counts.values())>800000:raise ValueError("Demasiadas filas para el servicio")
+                tot={k:list(db.execute("SELECT "+",".join("COALESCE(SUM("+n+"),0)" for n in cols)+" FROM "+k).fetchone()) for k,cols in (("v",("piezas","dev","pesos","costo")),("i",("existencia","transito","total","inversion","sug7","invalidas")))}
             meta["actor"]=str(username);meta["filas"]=counts;meta["totales"]=tot
             db.execute("INSERT INTO meta VALUES (?)",(json.dumps(meta,ensure_ascii=False),));db.commit()
             if db.execute("PRAGMA quick_check").fetchone()[0]!="ok":raise ValueError("Integridad de base incorrecta")
@@ -225,9 +268,9 @@ def install(m,legacy_imports=False):
         actor(m,request,True)
         free=shutil.disk_usage(m.DATA_ROOT).free//(1024*1024)
         state="Sin carga" if not dest.is_file() else "Base agregada disponible"
-        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p><p class=notice>Fuente única de Reportes: ventas, metas y existencias (.jsonl.gz). Sólo INFO VERO y Lencería por comprador reciben Excel independiente. Los demás Excel son plantillas de referencia, no fuentes de ventas. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="agregado">Ventas, metas y existencias (base central)</option><option value="mensual_vero">INFO VERO · Compradora</option><option value="mensual_lenceria">Lencería · Comprador</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución completa</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Consultar ventas por comprador</a> <a class="btn" href="/reportes-comerciales/scorecard/automatico">Consultar Scorecard</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value==='agregado'?'.gz':'.xlsx'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const endpoint=src.value==='agregado'?'/api/reportes-comerciales/cargar-agregado?reemplazar='+r:'/api/reportes-comerciales/comprador-mensual/cargar?tipo='+encodeURIComponent(src.value.slice(8))+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const data=await res.json();s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':'')+(data.periodo?' Cierre '+data.periodo+' · '+data.vistas+' vistas.':'')+(data.periodos?' Meses: '+data.periodos.join(', '):''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No se pudo completar la carga.'}finally{b.disabled=false}};</script>""")
+        return html("Carga privada",f'<h1>Carga privada comercial</h1><p>{state} · espacio libre actual: {free} MB</p><p class=notice>Selecciona una de las cinco fuentes. Ventas, Metas y Existencias actualizan por separado la base central mediante paquete .jsonl.gz. INFO VERO y Lencería reciben Excel .xlsx independiente. Los demás reportes se calculan desde la base central. No se escribe en la base operativa. Se reserva un mínimo de 200 MB.</p><section class=panel><form id=load class=filters><label>Fuente<select id=fuente><option value="ventas">Ventas</option><option value="metas">Metas</option><option value="existencias">Existencias</option><option value="mensual_vero">INFO VERO · Compradora</option><option value="mensual_lenceria">Lencería · Comprador</option></select></label><label>Archivo<input type=file id=file accept=".gz" required></label><label><input type=checkbox id=rep> Autorizar sustitución de periodos coincidentes</label><button>Validar e incorporar</button></form><p id=status role=status></p><p><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Consultar ventas por comprador</a> <a class="btn" href="/reportes-comerciales/scorecard/automatico">Consultar Scorecard</a></p></section><p><a class=btn href="/reportes-comerciales">Volver a Reportes</a></p>'+"""<script>const src=document.getElementById('fuente'),file=document.getElementById('file');src.onchange=()=>{file.value='';file.accept=src.value.startsWith('mensual_')?'.xlsx':'.gz'};document.getElementById('load').onsubmit=async e=>{e.preventDefault();const f=document.getElementById('file').files[0],r=document.getElementById('rep').checked,s=document.getElementById('status'),b=e.target.querySelector('button');if(!f)return;if(r&&!confirm('¿Sustituir la fuente seleccionada?'))return;b.disabled=true;s.textContent='Validando paquete…';try{const endpoint=!src.value.startsWith('mensual_')?'/api/reportes-comerciales/cargar-agregado?fuente='+encodeURIComponent(src.value)+'&reemplazar='+r:'/api/reportes-comerciales/comprador-mensual/cargar?tipo='+encodeURIComponent(src.value.slice(8))+'&nombre='+encodeURIComponent(f.name)+'&reemplazar='+r;const res=await fetch(endpoint,{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}});const data=await res.json();s.textContent=res.ok?'Carga incorporada para revisión.'+(data.hoja?' Hoja '+data.hoja+' · '+data.tiendas+' tiendas/canales.':'')+(data.periodo?' Cierre '+data.periodo+' · '+data.vistas+' vistas.':'')+(data.periodos?' Meses: '+data.periodos.join(', '):''):(data.detail||'Carga rechazada');}catch(ex){s.textContent='No se pudo completar la carga.'}finally{b.disabled=false}};</script>""")
     @m.app.post("/api/reportes-comerciales/cargar-agregado")
-    async def upload(request:Request,reemplazar:bool=False):
+    async def upload(request:Request,reemplazar:bool=False,fuente:str="agregado"):
         u=actor(m,request,True)
         from urllib.parse import urlsplit
         origin=request.headers.get("origin","")
@@ -248,6 +291,6 @@ def install(m,legacy_imports=False):
                         if size>n or size>MAX_COMPRESSED:raise HTTPException(413,"Paquete demasiado grande")
                         fh.write(chunk)
                 if size!=n:raise HTTPException(422,"Carga incompleta")
-                try:return await run_in_threadpool(import_package,src,dest,u["username"],reemplazar)
+                try:return await run_in_threadpool(import_package,src,dest,u["username"],reemplazar,fuente)
                 except (ValueError,KeyError,TypeError,EOFError,OSError,sqlite3.Error):raise HTTPException(422,"Paquete inválido, duplicado o sin espacio suficiente; base anterior conservada")
         finally:LOCK.release()
