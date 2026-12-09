@@ -4,7 +4,7 @@ Carga agregada validada desde el paquete local; nunca recibe bases SQLite extern
 from datetime import date,timedelta
 from pathlib import Path
 from html import escape
-from urllib.parse import urlencode
+from urllib.parse import urlencode,quote
 from contextlib import closing
 from io import BytesIO
 import gzip,json,math,os,sqlite3,shutil,tempfile,threading
@@ -370,9 +370,24 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
                 week=d.get("ultima_semana_completa")
                 title=f"VTAS VS META OTRAS LINEAS SEM {week:02d}" if week is not None else "VTAS VS META OTRAS LINEAS · SIN SEMANA COMPLETA"
                 selected=dict(selected,title=title)
+            filename=f"REVISION_{reporte}_{vista+1}_{inicio}_al_{fin}.{formato}"
+            if reporte=="posicionamiento":
+                if formato=="pdf":
+                    selected=dict(selected)
+                    selected.pop("advance",None)
+                    filename=selected["title"]+".pdf"
+                else:
+                    if not selected.get("advance"):raise ValueError("Tabla de avance no disponible")
+                    period=sales_period(d,inicio,fin).split(" | ",1)[0]
+                    filename=f"Alcance Posicionamiento del periodo ({period}).png"
             data=(pdf if formato=="pdf" else png)(selected,tag)
         except ValueError as ex:raise HTTPException(422,str(ex))
-        return Response(data,media_type="application/pdf" if formato=="pdf" else "image/png",headers={**HEADERS,"Content-Disposition":f'attachment; filename="REVISION_{reporte}_{vista+1}_{inicio}_al_{fin}.{formato}"'})
+        import unicodedata
+        fallback=unicodedata.normalize("NFKD",filename).encode("ascii","ignore").decode("ascii")
+        fallback=fallback.replace("/","-").replace(chr(34),"").replace(chr(92),"-")
+        filename=filename.replace("/","-")
+        disposition=f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(filename,safe="")}'
+        return Response(data,media_type="application/pdf" if formato=="pdf" else "image/png",headers={**HEADERS,"Content-Disposition":disposition})
     @m.app.get("/reportes-comerciales/administracion",include_in_schema=False)
     def admin(request:Request):
         u=actor(m,request)
