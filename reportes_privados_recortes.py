@@ -86,6 +86,10 @@ def build(db,d,a,b,r,where,args,previous):
             periods.append(cursor.strftime("%Y-%m"))
             cursor=date(cursor.year+int(cursor.month==12),cursor.month%12+1,1)
         plans=d.get("posicionamiento",{})
+        import json
+        # Private SegmPerf correction: only BOLSA + BACKPACK + BOLSA LICENCIA.
+        bolsa=json.loads(os.environ.get("RC_POS_BOLSA_META_V3","{}"))
+        plans={m:dict(p,metas_miles=dict(p["metas_miles"],**{"BOLSA/MOCHILA":bolsa[m]})) if m in bolsa else p for m,p in plans.items()}
         missing=[m for m in periods if m not in plans]
         available=[plans[m] for m in periods if m in plans]
         def monthly_goal(name,code):
