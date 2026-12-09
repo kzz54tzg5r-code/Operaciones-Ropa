@@ -230,6 +230,8 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
     result.update(total=current,old=old,complete=coverage(a,b),compare=(x,y),groups=q(a,b,"familia || ' / ' || grupo"),stores_rank=q(a,b,expr() if r=="disney" else "tienda"),subs=q(a,b,"subcat"))
     result["inventory"]=db.execute("SELECT SUM(existencia),SUM(transito),SUM(inversion),SUM(sug7),SUM(invalidas) FROM i WHERE fecha=?"+where,(cut,*args)).fetchone() if cut else (None,)*5
     from reportes_privados_recortes import build
+    actual_dates=db.execute("SELECT MIN(fecha),MAX(fecha),COUNT(DISTINCT fecha) FROM v WHERE fecha BETWEEN ? AND ?"+(" AND familia=?" if f!="TODAS" else ""),(a,b,*([f] if f!="TODAS" else []))).fetchone()
+    result["ventas_desde"],result["ventas_hasta"],result["ventas_dias"]=actual_dates
     result["familia"]=f
     result["tienda"]=t
     result["proyeccion_pct"]=proyeccion_pct
@@ -348,7 +350,9 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
             if "blocked" in d:raise HTTPException(409,d["blocked"])
             tables=d["recortes"]
             if not 0<=vista<len(tables):raise ValueError("Vista inválida")
-            data=(pdf if formato=="pdf" else png)(tables[vista],note(d,inicio,fin,tienda,familia))
+            from reportes_privados_recortes import sales_period
+            tag=sales_period(d,inicio,fin) if formato=="pdf" else note(d,inicio,fin,tienda,familia)
+            data=(pdf if formato=="pdf" else png)(tables[vista],tag)
         except ValueError as ex:raise HTTPException(422,str(ex))
         return Response(data,media_type="application/pdf" if formato=="pdf" else "image/png",headers={**HEADERS,"Content-Disposition":f'attachment; filename="REVISION_{reporte}_{vista+1}_{inicio}_al_{fin}.{formato}"'})
     @m.app.get("/reportes-comerciales/administracion",include_in_schema=False)
