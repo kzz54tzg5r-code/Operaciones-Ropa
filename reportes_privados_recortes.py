@@ -167,13 +167,20 @@ def build(db,d,a,b,r,where,args,previous):
             return sales(aa,zz,keys) if day and covered(yr,day) else {}
         f24=fetch(y-2,31);f25=fetch(y-1,31);a24=fetch(y-2,day);a25=fetch(y-1,day);a26=fetch(y,day);ii=inventory(keys)
         groups=["ROPA DAMA","ROPA CABALLERO","ROPA INFANTIL","LENCERIA"] if family=="ROPA" else sorted({k[0] for data in (f24,f25,a24,a25,a26,ii) for k in data if "NAVIDAD" not in k[0]})
+        historic=json.loads(os.environ.get("RC_PROYECCION_DIC_HISTORICO","{}")).get(family,{}) if month=="2026-12" and d.get("tienda","TODAS")=="TODAS" else {}
         def val(data,g):return data.get((g,),(None,))[0]
         def calc(g):
             v24,v25,old24,old25,real=[val(data,g) for data in (f24,f25,a24,a25,a26)]
+            hist=historic.get(g,{})
+            if hist:
+                v24=hist["total24"];v25=hist["total25"]
+                old24=sum(hist["daily24"][:day]) if day else None
+                old25=sum(hist["daily25"][:day]) if day else None
             rate=growth(real,old25);factor=d.get("proyeccion_pct")
             factor=rate if factor is None else factor/100
-            proj=v25*(1+factor) if v25 is not None and factor is not None else None
-            return [g,v24,v25,None,old24,old25,real,growth(real,old24),rate,None,proj,growth(proj,v25),None,*stocks(ii.get((g,),(None,)*3))]
+            proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==monthrange(y,mm)[1] else None
+            goal=historic.get(g,{}).get("meta") if historic else None
+            return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,div(real,goal),proj,growth(proj,v25),growth(proj,goal),*stocks(ii.get((g,),(None,)*3))]
         heads=["SECCIÓN","VENTA MES 24","VENTA MES 25","META 26","AL DÍA 24","AL DÍA 25","AL DÍA 26","VAR 24","VAR 25","ALCANCE","PROY","PROY VS 25","PROY VS META","EX","S7","DDI"]
         rows=[(calc(g),"") for g in groups]
         def sumrow(label,rr):
