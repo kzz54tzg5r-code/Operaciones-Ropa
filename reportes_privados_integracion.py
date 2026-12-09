@@ -283,6 +283,27 @@ def install(m,legacy_imports=False):
             years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
             opts=options([(y,y) for y in years],inicio[:4])
             form=f'<form class="filters panel"><input type=hidden name=reporte value="disney"><input type=hidden name=vista value="{vista}"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="{e(familia)}"><label>Año<select name=anio onchange="this.form.inicio.value=this.value+\'-01-01\';this.form.fin.value=this.value+\'-12-31\'">{opts}</select></label><label>Tienda / grupo<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+        if reporte in ("posicionamiento","lenceria_semanal","calcetas"):
+            from calendar import monthrange
+            aa=date.fromisoformat(inicio);bb=date.fromisoformat(fin);iso=aa.isocalendar()
+            mode="semana" if aa.weekday()==0 and (bb-aa).days==6 else "mes" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.day==monthrange(aa.year,aa.month)[1] else "rango"
+            selectors=f'<label>Consultar por<select id="rc-period-mode"><option value="rango" {"selected" if mode=="rango" else ""}>Rango de fechas</option><option value="semana" {"selected" if mode=="semana" else ""}>Semana ISO</option><option value="mes" {"selected" if mode=="mes" else ""}>Mes</option></select></label><label id="rc-week-label">Semana<input type="week" id="rc-week" value="{iso.year}-W{iso.week:02d}"></label><label id="rc-month-label">Mes<input type="month" id="rc-month" value="{aa:%Y-%m}"></label>'
+            form=form.replace('<label>Desde',selectors+'<label>Desde',1)
+            form+="""<script>(function(){
+const m=document.getElementById("rc-period-mode"),w=document.getElementById("rc-week"),n=document.getElementById("rc-month"),f=m.form,a=f.elements.inicio,b=f.elements.fin;
+const iso=d=>d.toISOString().slice(0,10);
+function sync(apply){
+ const mode=m.value;
+ document.getElementById("rc-week-label").style.display=mode==="semana"?"grid":"none";
+ document.getElementById("rc-month-label").style.display=mode==="mes"?"grid":"none";
+ a.readOnly=b.readOnly=mode!=="rango";
+ w.required=mode==="semana";n.required=mode==="mes";
+ if(!apply)return;
+ if(mode==="semana"&&w.value){const [y,k]=w.value.split("-W").map(Number);const d=new Date(Date.UTC(y,0,4));d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7)+(k-1)*7);a.value=iso(d);d.setUTCDate(d.getUTCDate()+6);b.value=iso(d);}
+ if(mode==="mes"&&n.value){const [y,k]=n.value.split("-").map(Number);a.value=n.value+"-01";b.value=iso(new Date(Date.UTC(y,k,0)));}
+}
+m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync(true));n.addEventListener("change",()=>sync(true));f.addEventListener("submit",()=>sync(true));sync(false);
+})();</script>"""
         if reporte=="proyecciones":
             form=form.replace("<button>Consultar</button>",f'<label>Proyección % vs 2025<input type="number" name="proyeccion_pct" min="-100" max="1000" step="0.1" placeholder="Tendencia real" value="{e(str(proyeccion_pct)) if proyeccion_pct is not None else ""}"></label><button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
         out=nav+'<h1>'+e(REPORTS[reporte])+'</h1><p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>'+form
