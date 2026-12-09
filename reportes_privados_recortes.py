@@ -150,7 +150,8 @@ def build(db,d,a,b,r,where,args,previous):
         family=d["familia"];targets={}
         for period,f,shop,amount,source in meta.get("scorecard",{}).get("metas",[]):
             if f==family:targets[period,canonical(shop)]=amount
-        shops=sorted_rows(sources(["tienda"]));c,o,i=combine(shops)
+        from reportes_disney_grupos import expr as store_group_expr
+        shops=sorted_rows(sources(["COALESCE("+store_group_expr()+",tienda)"]));c,o,i=combine(shops)
         aliases=Counter(canonical(k[0]) for k,cc,oo,ii in shops)
         month=a[:7] if a[:7]==b[:7] else None
         h=["TIENDA / CANAL","VENTA AA $","VENTA REAL $","% CREC","PIEZAS","META MENSUAL $","% ALCANCE","PENDIENTE META $","PROYECCIÓN CIERRE $","EX","SUG 7","DDI"]
@@ -201,20 +202,21 @@ def build(db,d,a,b,r,where,args,previous):
             proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==monthrange(y,mm)[1] else None
             goal=historic.get(g,{}).get("meta") if historic else None
             if day==monthrange(y,mm)[1] and real is not None:proj=real
-            return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,div(real,goal),proj,growth(proj,v25),growth(proj,goal),*stocks(ii.get((g,),(None,)*3))]
-        heads=["SECCIÓN","VENTA MES 24","VENTA MES 25","META 26","AL DÍA 24","AL DÍA 25","AL DÍA 26","VAR 24","VAR 25","ALCANCE","PROY","PROY VS 25","PROY VS META","EX","S7","DDI"]
+            return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,growth(real,goal),proj,growth(proj,v25),growth(proj,goal),*stocks(ii.get((g,),(None,)*3))]
+        heads=["SECCIÓN","Venta 24 Total mes","Venta 25 Total mes","PPTO 26","Venta Día 24","Venta Día 25","Venta Día 26","Var % 24 vs 26","Var % 25 vs 26","Alcance PPTO","Proy","Proy vs 25 %","Proy vs PPTO %","EX","SUG 7","DDI"]
         rows=[(calc(g),"") for g in groups]
         def sumrow(label,rr):
             vals=[None]*16;vals[0]=label
             for j in (1,2,3,4,5,6,10,13,14):
                 vals[j]=sum(r[j] for r in rr) if rr and all(r[j] is not None for r in rr) else None
             for j,n,k in ((7,6,4),(8,6,5),(11,10,2),(12,10,3)):vals[j]=growth(vals[n],vals[k])
-            vals[9]=div(vals[6],vals[3]);vals[15]=div(vals[13],vals[14]);return vals
+            vals[9]=growth(vals[6],vals[3]);vals[15]=div(vals[13],vals[14]);return vals
         if family=="ROPA" and len(rows)>=4:rows.insert(3,(sumrow("Subtotal Ropa",[r for r,_ in rows[:3]]),"total"))
+        if family=="ROPA" and any(r[0]=="LENCERIA" for r,kind in rows if not kind):rows.append((sumrow("Subtotal Lencería",[r for r,kind in rows if not kind and r[0]=="LENCERIA"]),"total"))
         rows.append((sumrow("TOTAL CC",[r for r,kind in rows if not kind]),"grand"))
-        summary=table("RESUMEN · PROYECCIONES",heads,["t","$","$","$","$","$","$","%","%","%","$","%","%","n","d","d"],rows,sem=(7,8,11,12),ddi=(15,))
+        summary=table("RESUMEN · PROYECCIONES",heads,["t","$","$","$","$","$","$","%","%","%","$","%","%","n","d","d"],rows,bands=(("",1),("VENTA ACUMULADA",2),("META",1),("VENTA AL DÍA QUE VAMOS",3),("",3),("PROYECCIÓN",3),("EXISTENCIA",3)),sem=(7,8,9,11,12),ddi=(15,),yellow=(10,))
         summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; proyección basada en crecimiento vs mismo día 2025. — sin fuente histórica o meta homologada."
-        summary["center"]=True
+        summary["center"]=True;summary["projection_summary"]=True
         daily=[]
         for g in groups:
             rr=[]
@@ -312,6 +314,9 @@ def build(db,d,a,b,r,where,args,previous):
 
 def cell_color(t,j,v,kind):
     if kind=="projection" and j>=6:return "#d4a1f4"
+    if t.get("projection_summary"):
+        if j in (7,8,9,11,12) and isinstance(v,(int,float)):return "#f9cbca" if v<0 else "#c6e6bd"
+        if j in (10,11,12) and kind in ("total","grand"):return "#fff2cc"
     if isinstance(v,(int,float)) and j in t.get("compliance",()):return "#ff5353" if v<0.70 else "#ffdf75" if v<1 else "#a9d18e"
     if kind=="variation" and j>=2 and isinstance(v,str) and v.endswith("%"):return "#f9cbca" if v.startswith("-") else "#c6e6bd"
     if kind=="grand":return "#d3dfed"
