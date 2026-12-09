@@ -54,7 +54,57 @@ def build(db,d,a,b,r,where,args,previous):
     def combine(rows):
         return (total([c for _,c,_,_ in rows],4),total([o for _,_,o,_ in rows],4),total([i for _,_,_,i in rows],3))
     def sorted_rows(rows):return sorted(rows,key=lambda r:(-(r[1][0] or 0),r[0]))
-    if r in ("lenceria_semanal","calcetas"):
+    if r=="lenceria_semanal":
+        import json
+        from reportes_disney_grupos import GROUPS
+        names=("IZTAPALAPA","VALLEJO","ECATEPEC","PUEBLA","ARCO NORTE","TOLUCA","IXTAPALUCA","CENTRO HISTORICO","NAUCALPAN","QUERETARO","PUEBLA SUR","OLIVAR DEL CONDE","GUADALAJARA","DARKSTORE","GUADALAJARA MIRAVALLE","LEON","VERACRUZ","AGUASCALIENTES","COM")
+        aliases={s:("COM" if k=="COM" else "DARKSTORE" if k=="DAR" else "GUADALAJARA" if k=="GUA" else s) for k,ss in GROUPS.items() for s in ss}
+        aliases.update({name:name for name in names})
+        selected=d.get("tienda","TODAS")
+        names=tuple(n for n in names if selected=="TODAS" or n==aliases.get(selected,selected))
+        goals=json.loads(os.environ.get("RC_LENCERIA_METAS_2026","{}"))
+        last=d.get("ventas_hasta")
+        first=d.get("ventas_desde")
+        def prev_day(s):
+            dt=date.fromisoformat(s)
+            return dt.replace(year=dt.year-1,day=min(dt.day,monthrange(dt.year-1,dt.month)[1])).isoformat()
+        def mapped(data,width):
+            merged=defaultdict(list)
+            for (name,),v in data.items():
+                name=aliases.get(name,name)
+                if name in names:merged[name].append(v)
+            return {n:total(v,width) for n,v in merged.items()}
+        current=mapped(sales(a,last,["tienda"]),4) if last else {}
+        prior={}
+        if first and last:
+            aa,bb=prev_day(first),prev_day(last)
+            days=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE familia='ROPA' AND fecha BETWEEN ? AND ?",(aa,bb)).fetchone()[0]
+            if days==(date.fromisoformat(bb)-date.fromisoformat(aa)).days+1:
+                prior=mapped(sales(aa,bb,["tienda"]),4)
+        inv=mapped(inventory(["tienda"]),3)
+        def target(name):
+            vals=goals.get(name)
+            if not vals or a[:4]!=b[:4] or a[:4]!="2026":return None
+            return sum(vals[int(a[5:7])-1:int(b[5:7])])
+        targets=[target(n) for n in names]
+        goal=sum(targets) if targets and all(v is not None for v in targets) else None
+        c=total(list(current.values()),4);o=total(list(prior.values()),4);i=total(list(inv.values()),3)
+        def line(rank,name,cc,oo,ii,meta):
+            share=div(cc[0],c[0]);reg=div(meta,goal)
+            ex,sug,_=ii
+            return [rank,name,oo[0],meta,cc[0],diff(cc[0],oo[0]),diff(cc[0],meta),growth(cc[0],oo[0]),growth(cc[0],meta),reg,share,growth(share,reg),ex,sug,div(ex,sug)]
+        h=["#","TIENDA",str(py),"META",f"REAL {str(y)[-2:]}",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META","REG","%","VAR","EX","SUG7","DDI"]
+        # Original report ranks by current sales and retains only its 19 commercial rows.
+        ordered=sorted(names,key=lambda n:(-(current.get(n,(0,))[0] or 0),names.index(n)))
+        rows=[(line(j,n,current.get(n,(None,)*4),prior.get(n,(None,)*4),inv.get(n,(None,)*3),target(n)),"") for j,n in enumerate(ordered,1)]
+        summary=line(None,"TOTAL",c,o,i,goal)
+        rows.insert(0,(summary,"grand"))
+        rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
+        t=table("LENCERIA · "+("VENTA"),h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
+        t["lenceria_original"]=True
+        t["note"]="Meta mensual completa. Comparativo 2025 al mismo corte real de 2026. — = sin dato disponible."
+        return [t]
+    if r=="calcetas":
         import json
         goals=json.loads(os.environ.get("RC_LENCERIA_METAS_2026","{}")) if r=="lenceria_semanal" and a[:4]==b[:4]=="2026" else {}
         src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
@@ -323,6 +373,7 @@ def build(db,d,a,b,r,where,args,previous):
     return [groups,ranking]
 
 def cell_color(t,j,v,kind):
+    if t.get("lenceria_original") and j==4 and not kind:return "#bce4ef"
     if kind=="projection" and j>=6:return "#d4a1f4"
     if t.get("projection_summary"):
         if j in (7,8,9,11,12) and isinstance(v,(int,float)):return "#f9cbca" if v<0 else "#c6e6bd"
