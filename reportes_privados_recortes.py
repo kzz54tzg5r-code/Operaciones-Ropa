@@ -126,7 +126,7 @@ def build(db,d,a,b,r,where,args,previous):
         title=f"DEL {da.day} AL {dbb.day} DE {months[dbb.month-1]} {dbb.year}" if (da.year,da.month)==(dbb.year,dbb.month) else f"DEL {da:%d/%m/%Y} AL {dbb:%d/%m/%Y}"
         progress=[(row[0][6:],row[7]) for row,kind in rows if kind=="total"]
         progress.sort(key=lambda x:(x[1] is None,-(x[1] or 0)))
-        t["advance"]={"title":title,"rows":progress}
+        t["advance"]={"title":sales_period(d,a,b).upper(),"rows":progress}
         return [t]
     if r in ("ropa_mensual","lenceria_mensual"):
         src=sorted_rows(sources([group_expr(),"subcat"]));c,o,i=combine(src);groups=defaultdict(list)
@@ -355,6 +355,19 @@ def layout(t):
         w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
         widths.append(w)
     return widths
+def sales_period(d,a,b):
+    months="enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
+    start=d.get("ventas_desde");end=d.get("ventas_hasta")
+    if not start or not end:return "Sin ventas registradas en el periodo consultado"
+    aa,bb=date.fromisoformat(start),date.fromisoformat(end)
+    if (aa.year,aa.month)==(bb.year,bb.month):
+        label=f"{aa.day} al {bb.day} de {months[bb.month-1]}"
+    else:
+        label=f"{aa.day} de {months[aa.month-1]} al {bb.day} de {months[bb.month-1]}"
+        if aa.year!=bb.year:label=f"{aa.day} de {months[aa.month-1]} de {aa.year} al {bb.day} de {months[bb.month-1]} de {bb.year}"
+    days=d.get("ventas_dias")
+    if days is not None and days<(bb-aa).days+1:label+=" | faltan días de venta"
+    return label
 def note(d,a,b,shop,family):
     return f"Periodo {a} al {b} | {shop} | {family} | Inventario: {d['cut'] or 'sin corte'} (provisional)"+(" | PERIODO INCOMPLETO" if not d["complete"] else "")
 NOTE="REVISIÓN NO OFICIAL · Metas, modelos, canales y corte de inventario pendientes de conciliación. — = no disponible."
@@ -454,7 +467,7 @@ def pdf(t,tag):
         elif align=="right":c.drawRightString(x+ww-3,yy,s)
         else:c.drawCentredString(x+ww/2,yy,s)
     rw=sum(widths);x0=(w-rw)/2;top=h-12
-    rect(12,top-22,w-24,22,"#19365c","#19365c");txt("PRICE SHOES | "+t["title"],12,top-22,w-24,22,font="Helvetica-Bold",size=11,color="#ffffff")
+    rect(12,top-22,w-24,22,"#19365c","#19365c");txt(t["title"],12,top-22,w-24,22,font="Helvetica-Bold",size=11,color="#ffffff")
     txt(tag,12,top-35,w-24,13,align="left");top-=40
     if bands:
         x=x0
