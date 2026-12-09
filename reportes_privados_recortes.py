@@ -184,6 +184,10 @@ def build(db,d,a,b,r,where,args,previous):
         f24=fetch(y-2,31);f25=fetch(y-1,31);a24=fetch(y-2,day);a25=fetch(y-1,day);a26=fetch(y,day);ii=inventory(keys)
         groups=["ROPA DAMA","ROPA CABALLERO","ROPA INFANTIL","LENCERIA"] if family=="ROPA" else sorted({k[0] for data in (f24,f25,a24,a25,a26,ii) for k in data if "NAVIDAD" not in k[0]})
         historic=json.loads(os.environ.get("RC_PROYECCION_DIC_HISTORICO","{}")).get(family,{}) if month=="2026-12" and d.get("tienda","TODAS")=="TODAS" else {}
+        if family=="OTROS" and historic:
+            groups=["OTRAS LINEAS"]
+            def aggregate(data):return {("OTRAS LINEAS",):total(list(data.values()),len(next(iter(data.values()))))} if data else {}
+            f24,f25,a24,a25,a26,ii=map(aggregate,(f24,f25,a24,a25,a26,ii))
         def val(data,g):return data.get((g,),(None,))[0]
         def calc(g):
             v24,v25,old24,old25,real=[val(data,g) for data in (f24,f25,a24,a25,a26)]
@@ -196,6 +200,7 @@ def build(db,d,a,b,r,where,args,previous):
             factor=rate if factor is None else factor/100
             proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==monthrange(y,mm)[1] else None
             goal=historic.get(g,{}).get("meta") if historic else None
+            if day==monthrange(y,mm)[1] and real is not None:proj=real
             return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,div(real,goal),proj,growth(proj,v25),growth(proj,goal),*stocks(ii.get((g,),(None,)*3))]
         heads=["SECCIÓN","VENTA MES 24","VENTA MES 25","META 26","AL DÍA 24","AL DÍA 25","AL DÍA 26","VAR 24","VAR 25","ALCANCE","PROY","PROY VS 25","PROY VS META","EX","S7","DDI"]
         rows=[(calc(g),"") for g in groups]
@@ -213,16 +218,31 @@ def build(db,d,a,b,r,where,args,previous):
         daily=[]
         for g in groups:
             rr=[]
+            projected_days=[]
+            hist=historic.get(g,{})
+            actual=val(a26,g);base=sum(hist["daily25"][:day]) if hist and day else val(a25,g)
+            factor=d.get("proyeccion_pct");factor=growth(actual,base) if factor is None else factor/100
             for dd in range(1,monthrange(y,mm)[1]+1):
                 vals=[]
                 for yr in (y-2,y-1,y):
                     aa,zz=dates(yr)
                     dt=f"{yr}-{mm:02d}-{dd:02d}" if dd<=monthrange(yr,mm)[1] else None
                     data=sales(dt,dt,keys) if dt else {}
-                    row=data.get((g,))
-                    vals.extend([dt,row[1] if row else None,row[0] if row else None])
-                rr.append((vals,""))
-            daily.append(table("VER DETALLE · "+g,["DÍA","PZAS","VENTA $"]*3,["t","n","$"]*3,rr,[(str(y-2),3),(str(y-1),3),(str(y),3)]))
+                    if family=="OTROS" and historic:data=aggregate(data)
+                    row=data.get((g,));amount=row[0] if row else None;pieces=row[1] if row else None
+                    if hist and yr in (y-2,y-1):amount=hist["daily24" if yr==y-2 else "daily25"][dd-1]
+                    if yr==y and dd>day:
+                        oldday=f"{y-1}-{mm:02d}-{dd:02d}" if dd<=monthrange(y-1,mm)[1] else None
+                        oldrows=sales(oldday,oldday,keys) if oldday else {}
+                        if family=="OTROS" and historic:oldrows=aggregate(oldrows)
+                        oldrow=oldrows.get((g,));prior=hist["daily25"][dd-1] if hist else oldrow[0] if oldrow else None
+                        amount=prior*(1+factor) if prior is not None and factor is not None and day and actual is not None else None;pieces=None
+                        if amount is not None:projected_days.append(dd-1)
+                    vals.extend([dt,pieces,amount])
+                rr.append((vals,"projection" if dd-1 in projected_days else ""))
+            dt=table("VER DETALLE · "+g,["DÍA","PZAS","VENTA $"]*3,["t","n","$"]*3,rr,[(str(y-2),3),(str(y-1),3),(str(y),3)])
+            dt["note"]="Morado: venta proyectada en pesos; piezas futuras no estimadas. Histórico diciembre según Excel original cuando está disponible."
+            daily.append(dt)
         return [summary,*daily,detail]
     if r=="disney":
         from reportes_disney_grupos import GROUPS,expr
@@ -291,6 +311,7 @@ def build(db,d,a,b,r,where,args,previous):
     return [groups,ranking]
 
 def cell_color(t,j,v,kind):
+    if kind=="projection" and j>=6:return "#d4a1f4"
     if isinstance(v,(int,float)) and j in t.get("compliance",()):return "#ff5353" if v<0.70 else "#ffdf75" if v<1 else "#a9d18e"
     if kind=="variation" and j>=2 and isinstance(v,str) and v.endswith("%"):return "#f9cbca" if v.startswith("-") else "#c6e6bd"
     if kind=="grand":return "#d3dfed"
