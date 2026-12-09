@@ -252,7 +252,8 @@ def build(db,d,a,b,r,where,args,previous):
     h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
     def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],cc[2],diff(cc[0],cc[3]),div(cc[0],c[0]),*stocks(ii)]
     groups=table("CENTRO EJECUTIVO · GRUPO RLN",h,["t","t","$","$","%","n","n","$","%","n","d","d"],[(line(k,cc,oo,ii),"") for k,cc,oo,ii in src]+[(line(("TOTAL GENERAL",""),c,o,i),"grand")],sem=(4,),ddi=(11,))
-    src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
+    from reportes_disney_grupos import expr as store_group_expr
+    src=sorted_rows(sources(["COALESCE("+store_group_expr()+",tienda)"]));c,o,i=combine(src)
     ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
     return [groups,ranking]
 
