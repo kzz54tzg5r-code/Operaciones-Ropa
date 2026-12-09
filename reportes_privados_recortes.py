@@ -55,9 +55,25 @@ def build(db,d,a,b,r,where,args,previous):
         return (total([c for _,c,_,_ in rows],4),total([o for _,_,o,_ in rows],4),total([i for _,_,_,i in rows],3))
     def sorted_rows(rows):return sorted(rows,key=lambda r:(-(r[1][0] or 0),r[0]))
     if r in ("lenceria_semanal","calcetas"):
+        import json
+        goals=json.loads(os.environ.get("RC_LENCERIA_METAS_2026","{}")) if r=="lenceria_semanal" and a[:4]==b[:4]=="2026" else {}
         src=sorted_rows(sources(["tienda"]));c,o,i=combine(src)
+        if goals:
+            from reportes_disney_grupos import GROUPS
+            aliases={s:("COM" if k=="COM" else "DARKSTORE" if k=="DAR" else "GUADALAJARA" if k=="GUA" else s) for k,ss in GROUPS.items() for s in ss}
+            merged=defaultdict(list)
+            for k,cc,oo,ii in src:merged[aliases.get(k[0],k[0])].append((k,cc,oo,ii))
+            src=sorted_rows([((name,),*combine(rr)) for name,rr in merged.items()]);c,o,i=combine(src)
+        def target(name):
+            vals=goals.get(name)
+            return sum(vals[int(a[5:7])-1:int(b[5:7])]) if vals else None
+        def total_target():
+            selected=[target(k[0]) for k,cc,oo,ii in src]
+            return sum(v for v in selected if v is not None) if any(v is not None for v in selected) else None
         h=["#","TIENDA",f"VTA {str(py)[-2:]}","META",f"REAL {str(y)[-2:]}",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META","REG","%","VAR","EX","SUG7","DDI"]
-        def line(rank,name,cc,oo,ii):return [rank,name,oo[0],None,cc[0],diff(cc[0],oo[0]),None,growth(cc[0],oo[0]) if current_ok else None,None,None,div(cc[0],c[0]),None,*stocks(ii)]
+        def line(rank,name,cc,oo,ii):
+            goal=total_target() if rank is None else target(name)
+            return [rank,name,oo[0],goal,cc[0],diff(cc[0],oo[0]),diff(cc[0],goal),growth(cc[0],oo[0]) if current_ok else None,growth(cc[0],goal),div(goal,total_target()),div(cc[0],c[0]),growth(div(cc[0],c[0]),div(goal,total_target())),*stocks(ii)]
         rows=[(line(n,k[0],cc,oo,ii),"") for n,(k,cc,oo,ii) in enumerate(src,1)]+[(line(None,"TOTAL",c,o,i),"total")]
         return [table("VENTA POR TIENDA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,[("CLASIFICACIÓN",2),("VENTA",7),("PARTICIPACIÓN",3),("EXISTENCIA",3)],sem=(7,8,11),ddi=(14,))]
     if r=="posicionamiento":
