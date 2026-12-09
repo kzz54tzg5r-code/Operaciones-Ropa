@@ -5,7 +5,7 @@ from pathlib import Path
 from html import escape
 from io import BytesIO
 from urllib.parse import urlencode
-import base64,re,sqlite3,shutil,unicodedata
+import base64,re,sqlite3,shutil,unicodedata,zipfile
 from fastapi import Request,HTTPException
 from starlette.concurrency import run_in_threadpool
 
@@ -18,6 +18,7 @@ def stores():
     return STORES
 def canonical(x):
     n=norm(x)
+    if n=="IXT":return None # Abreviatura ambigua: resolver por orden de columnas.
     for row in stores():
         if n in {norm(v) for v in row}:return row[0]
     extras={"GDL":"GUADALAJARA","GDL ATEMAJAC":"GUADALAJARA","GDL MIRAVALLE":"GUADALAJARA MIRAVALLE","C.H.":"CENTRO HISTORICO","PUEBLA SUR":"PUEBLA SUR","IXTAPALAPA":"IZTAPALAPA"}
@@ -52,7 +53,12 @@ def attach(t,root,tipo,periodo,roles):
     t["fotos"]=[]
     for role in roles:
         data=load(root,tipo,periodo,role)
-        t["fotos"].append((role,[data.get(canonical(h)) for h in t["h"]]))
+        headers=t["h"]
+        keys=[canonical(h) for h in headers]
+        if len(headers)==len(stores())+2:
+            for j,row in enumerate(stores(),1):
+                if norm(headers[j])=="IXT" and row[0] in ("IZTAPALAPA","IXTAPALUCA"):keys[j]=row[0]
+        t["fotos"].append((role,[data.get(k) for k in keys]))
     return t
 def panel(root,tipo,periodo,roles,editable):
     if not editable:return ""
@@ -67,8 +73,11 @@ def panel(root,tipo,periodo,roles,editable):
         '<form id=scorephoto><label>Tienda<select name=tienda required>'+opts+'</select></label> '
         '<label>Puesto<select name=rol required>'+ropts+'</select></label> '
         '<label>Fotografía<input name=foto type=file accept="image/jpeg,image/png,image/webp" required></label> '
-        '<button type=submit>Guardar / cambiar foto</button><p id=scorephotostatus role=status></p></form></details></section>'
-        '<script>(function(){const f=document.getElementById("scorephoto");if(!f)return;f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),s=document.getElementById("scorephotostatus"),file=f.elements.foto.files[0];if(!file||file.size>5242880){s.textContent="Selecciona una imagen de máximo 5 MB.";return}b.disabled=true;try{const r=await fetch("/api/reportes-comerciales/scorecard/foto?'+cfg+'&"+new URLSearchParams({tienda:f.elements.tienda.value,rol:f.elements.rol.value}),{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});const j=await r.json();if(!r.ok){s.textContent=typeof j.detail==="string"?j.detail:"No se guardó la foto.";return}location.reload()}catch(e){s.textContent="No se pudo guardar; revisa tu conexión."}finally{b.disabled=false}}})();</script>')
+        '<button type=submit>Guardar / cambiar foto</button><p id=scorephotostatus role=status></p></form>'
+        '<hr><h3>Importar fotografías originales en bloque</h3><p>Selecciona el paquete ZIP preparado de Scorecard. Conserva las fotografías ya registradas en el mismo mes y puesto.</p>'
+        '<form id=scorephotobulk><input type=file name=paquete accept=".zip,application/zip" required> <button type=submit>Importar fotografías</button><p id=scorephotobulkstatus role=status></p></form></details></section>'
+        '<script>(function(){const f=document.getElementById("scorephoto");if(!f)return;f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),s=document.getElementById("scorephotostatus"),file=f.elements.foto.files[0];if(!file||file.size>5242880){s.textContent="Selecciona una imagen de máximo 5 MB.";return}b.disabled=true;try{const r=await fetch("/api/reportes-comerciales/scorecard/foto?'+cfg+'&"+new URLSearchParams({tienda:f.elements.tienda.value,rol:f.elements.rol.value}),{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});const j=await r.json();if(!r.ok){s.textContent=typeof j.detail==="string"?j.detail:"No se guardó la foto.";return}location.reload()}catch(e){s.textContent="No se pudo guardar; revisa tu conexión."}finally{b.disabled=false}}})();</script>'
+        '<script>(function(){const f=document.getElementById("scorephotobulk");if(!f)return;f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),s=document.getElementById("scorephotobulkstatus"),file=f.elements.paquete.files[0];if(!file||file.size>8388608){s.textContent="Selecciona un ZIP de máximo 8 MB.";return}b.disabled=true;try{const r=await fetch("/api/reportes-comerciales/scorecard/fotos-importar",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});const j=await r.json();if(!r.ok){s.textContent=typeof j.detail==="string"?j.detail:"No se importaron las fotografías.";return}alert("Fotografías importadas: "+j.importadas+". Existentes conservadas: "+j.existentes);location.reload()}catch(e){s.textContent="No se pudo importar; revisa tu conexión."}finally{b.disabled=false}}})();</script>')
 def html_rows(t):
     out=[]
     for role,photos in t.get("fotos",[]):
@@ -81,7 +90,49 @@ def html_rows(t):
                 cells.append('<td style="height:66px;text-align:center;vertical-align:middle;color:#777">'+("—" if j==len(photos)-1 else "Sin foto")+'</td>')
         out.append("<tr>"+"".join(cells)+"</tr>")
     return "".join(out)
+def import_zip(root,blob,actor):
+    from PIL import Image,ImageOps,UnidentifiedImageError
+    rows=[];seen=set()
+    try:
+        with zipfile.ZipFile(BytesIO(blob)) as z:
+            infos=z.infolist()
+            if not 1<=len(infos)<=102 or sum(i.file_size for i in infos)>16*1024*1024:raise ValueError("Paquete fuera de límite")
+            for info in infos:
+                parts=info.filename.split("/")
+                if len(parts)!=4 or not parts[3].endswith(".jpg") or info.is_dir() or info.file_size>MAX:raise ValueError("Ruta de fotografía inválida")
+                tipo,periodo,rol,name=parts;tienda=name[:-4]
+                if not valid(tipo,periodo,rol) or tienda not in {r[0] for r in stores()}:raise ValueError("Tienda, puesto o periodo inválido en el paquete")
+                key=(tipo,periodo,rol,tienda)
+                if key in seen:raise ValueError("Fotografía repetida en el paquete")
+                seen.add(key)
+                with Image.open(BytesIO(z.read(info))) as src:
+                    if src.format!="JPEG" or src.width*src.height>12_000_000:raise ValueError("Imagen JPEG inválida")
+                    src.load();im=ImageOps.exif_transpose(src).convert("RGB");im.thumbnail((480,480),Image.Resampling.LANCZOS)
+                    buf=BytesIO();im.save(buf,format="JPEG",quality=88)
+                rows.append((*key,buf.getvalue(),actor))
+    except (zipfile.BadZipFile,UnidentifiedImageError,OSError,Image.DecompressionBombError,RuntimeError) as ex:raise ValueError("Paquete o imágenes inválidas") from ex
+    root.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if shutil.disk_usage(root).free<200*1024*1024:raise ValueError("Espacio insuficiente para proteger Operativo.")
+    with closing(sqlite3.connect(dbpath(root),timeout=5)) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS fotos(tipo TEXT,periodo TEXT,rol TEXT,tienda TEXT,foto BLOB,actor TEXT, PRIMARY KEY(tipo,periodo,rol,tienda))")
+        db.execute("BEGIN IMMEDIATE")
+        cur=db.executemany("INSERT OR IGNORE INTO fotos VALUES(?,?,?,?,?,?)",rows)
+        count=cur.rowcount;db.commit()
+    return {"importadas":count,"existentes":len(rows)-count}
+
 def install(m,auth,root):
+    @m.app.post("/api/reportes-comerciales/scorecard/fotos-importar")
+    async def upload_photos(request:Request):
+        u=auth(m,request,True)
+        if u.get("role") not in ("admin","superadmin") or u.get("view_role") or u.get("real_role",u.get("role"))!=u.get("role"):raise HTTPException(403,"Sin permiso de edición")
+        if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
+        blob=bytearray()
+        async for chunk in request.stream():
+            blob.extend(chunk)
+            if len(blob)>8*1024*1024:raise HTTPException(413,"ZIP máximo 8 MB")
+        try:return await run_in_threadpool(import_zip,root,bytes(blob),u["username"])
+        except ValueError as ex:raise HTTPException(422,str(ex))
+
     @m.app.post("/api/reportes-comerciales/scorecard/foto")
     async def upload_photo(request:Request,tipo:str,periodo:str,rol:str,tienda:str):
         u=auth(m,request,True)
