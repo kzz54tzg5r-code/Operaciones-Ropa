@@ -121,6 +121,12 @@ def build(db,d,a,b,r,where,args,previous):
         t["center"]=True
         t["compliance"]=(7,)
         t["note"]="BASE CENTRAL · Metas mensuales completas según SegmPerf, sin prorrateo. "+("Faltan metas de: "+", ".join(missing)+". No se calcula cumplimiento de un periodo con metas incompletas." if missing else "Metas acumuladas de "+periods[0]+" a "+periods[-1]+".")+" Venta e inventario según corte de la base central."
+        months="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
+        da,dbb=date.fromisoformat(a),date.fromisoformat(b)
+        title=f"DEL {da.day} AL {dbb.day} DE {months[dbb.month-1]} {dbb.year}" if (da.year,da.month)==(dbb.year,dbb.month) else f"DEL {da:%d/%m/%Y} AL {dbb:%d/%m/%Y}"
+        progress=[(row[0][6:],row[7]) for row,kind in rows if kind=="total"]
+        progress.sort(key=lambda x:(x[1] is None,-(x[1] or 0)))
+        t["advance"]={"title":title,"rows":progress}
         return [t]
     if r in ("ropa_mensual","lenceria_mensual"):
         src=sorted_rows(sources([group_expr(),"subcat"]));c,o,i=combine(src);groups=defaultdict(list)
@@ -372,9 +378,40 @@ full.onclick=()=>{const entering=!el.classList.contains('rc-full');if(entering){
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&el.classList.contains('rc-full'))full.click()});
 window.addEventListener('resize',size);window.addEventListener('orientationchange',size);size();
 })();</script>"""
+def advance_html(advance):
+    out=['<div style="width:370px;max-width:100%;margin:10px auto 14px"><table style="width:100%;border:2px solid #172c32;border-collapse:collapse;font-size:12px;color:#142c33"><thead><tr><th colspan="2" style="position:static;background:#006568;color:white;text-align:center;padding:4px">',escape(advance["title"]),'</th></tr><tr><th style="position:static;background:#006568;color:white;text-align:center;padding:3px">Subcategoría</th><th style="position:static;background:#dceaf2;text-align:center;width:28%;padding:3px">Alcance</th></tr></thead><tbody>']
+    for name,value in advance["rows"]:
+        pct=max(0,min(100,(value or 0)*100))
+        out.append(f'<tr><td style="background:#dceaf2;text-align:center;white-space:normal;padding:3px;border:0">{escape(name)}</td><td style="background:white;text-align:center;padding:2px;border:0"><div style="position:relative;background:#f7faf7;height:18px;line-height:18px"><span style="position:absolute;inset:0 auto 0 0;width:{pct:.2f}%;background:linear-gradient(90deg,#65bc80,#c6e7c9)"></span><b style="position:relative;color:#142c33">{escape(fmt(value,"%")) if value is None else format(value,".0%")}</b></div></td></tr>')
+    return "".join(out)+"</tbody></table></div>"
+
+def advance_png(advance):
+    from PIL import Image,ImageDraw,ImageFont
+    from pathlib import Path
+    import reportlab
+    fontdir=Path(reportlab.__file__).parent/"fonts"
+    normal=ImageFont.truetype(str(fontdir/"Vera.ttf"),23)
+    bold=ImageFont.truetype(str(fontdir/"VeraBd.ttf"),23)
+    small=ImageFont.truetype(str(fontdir/"VeraBd.ttf"),21)
+    w=760;left=540;rh=46;h=92+rh*len(advance["rows"])
+    im=Image.new("RGB",(w,h),"white");dr=ImageDraw.Draw(im)
+    dr.rectangle((0,0,w-1,45),fill="#006568")
+    dr.text((w/2,23),advance["title"],font=bold,fill="white",anchor="mm")
+    dr.rectangle((0,46,left-1,91),fill="#006568");dr.rectangle((left,46,w-1,91),fill="#dceaf2")
+    dr.text((left/2,69),"Subcategoría",font=bold,fill="white",anchor="mm");dr.text(((left+w)/2,69),"Alcance",font=bold,fill="#142c33",anchor="mm")
+    for j,(name,value) in enumerate(advance["rows"]):
+        y=92+j*rh
+        dr.rectangle((0,y,left-1,y+rh-1),fill="#dceaf2")
+        dr.text((left/2,y+rh/2),name,font=normal,fill="#142c33",anchor="mm")
+        pct=max(0,min(1,value or 0))
+        if pct:dr.rectangle((left+4,y+5,left+4+int((w-left-8)*pct),y+rh-5),fill="#9bd4a4")
+        dr.text(((left+w)/2,y+rh/2),"—" if value is None else format(value,".0%"),font=small,fill="#142c33",anchor="mm")
+    dr.rectangle((0,0,w-1,h-1),outline="#172c32",width=3);dr.line((left,46,left,h),fill="#172c32",width=2)
+    buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
+
 def html(t,tag,links,tabs):
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
-    out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p><div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
+    out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
@@ -439,7 +476,7 @@ def pdf(t,tag):
 
 def png(t,tag):
     if not _PNG_LOCK.acquire(blocking=False):raise ValueError("Hay otro recorte PNG en generación. Intenta nuevamente.")
-    try:return _png(t,tag)
+    try:return advance_png(t["advance"]) if t.get("advance") else _png(t,tag)
     finally:_PNG_LOCK.release()
 def _png(t,tag):
     from PIL import Image,ImageDraw,ImageFont
