@@ -538,6 +538,9 @@ def html(t,tag,links,tabs):
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
     out.append('<tr>'+''.join('<th'+(' style="background:#111;color:#fff"' if t["black"] else '')+'>'+escape(h)+'</th>' for h in t["h"])+'</tr></thead><tbody>')
+    if t.get("fotos"):
+        from reportes_scorecard_fotos import html_rows
+        out.append(html_rows(t))
     for i,(r,k) in enumerate(t["rows"]):
         out.append('<tr'+(' class=rc-total' if k else '')+'>')
         for j,(v,f) in enumerate(zip(r,t["k"])):
@@ -552,7 +555,7 @@ def geometry(t,tag):
     from reportlab.pdfbase.pdfmetrics import stringWidth
     widths=layout(t);rw=sum(widths);pad=12;rh=14;head=16;bands=16 if t["bands"] else 0
     w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(t.get("note",NOTE),"Helvetica",8)+2*pad)
-    h=80+bands+head+rh*len(t["rows"])
+    h=80+bands+head+rh*len(t["rows"])+64*len(t.get("fotos",[]))
     return widths,w,h,pad,rh,head,bands
 def pdf(t,tag):
     from reportlab.pdfgen import canvas
@@ -588,7 +591,23 @@ def pdf(t,tag):
     x=x0
     for ww,name in zip(widths,t["h"]):
         rect(x,top-head,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top-head,ww,head,font="Helvetica-Bold",color="#ffffff" if t["black"] else "#19365c");x+=ww
-    top-=head;spans,skip=row_spans(t)
+    top-=head
+    if t.get("fotos"):
+        from reportlab.lib.utils import ImageReader
+        from PIL import Image
+        for role,photos in t["fotos"]:
+            x=x0
+            for j,(ww,blob) in enumerate(zip(widths,photos)):
+                rect(x,top-64,ww,64,"#ffffff")
+                if blob:
+                    with Image.open(BytesIO(blob)) as im:
+                        factor=min((ww-6)/im.width,58/im.height)
+                        iw,ih=im.width*factor,im.height*factor
+                        c.drawImage(ImageReader(im),x+(ww-iw)/2,top-32-ih/2,iw,ih)
+                else:txt(role if j==0 else "—" if j==len(photos)-1 else "Sin foto",x,top-64,ww,64)
+                x+=ww
+            top-=64
+    spans,skip=row_spans(t)
     for i,(r,kind) in enumerate(t["rows"]):
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
@@ -636,7 +655,20 @@ def _png(t,tag):
     x=x0
     for ww,name in zip(widths,t["h"]):
         rect(x,top,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top,ww,head,bold=True,color="#ffffff" if t["black"] else "#19365c");x+=ww
-    top+=head;spans,skip=row_spans(t)
+    top+=head
+    for role,photos in t.get("fotos",[]):
+        x=x0
+        for j,(ww,blob) in enumerate(zip(widths,photos)):
+            rect(x,top,ww,64,"#ffffff")
+            if blob:
+                with Image.open(BytesIO(blob)) as source:
+                    photo=source.convert("RGB")
+                    photo.thumbnail((max(1,round((ww-6)*scale)),max(1,round(58*scale))))
+                    im.paste(photo,(round((x+ww/2)*scale-photo.width/2),round((top+32)*scale-photo.height/2)))
+            else:txt(role if j==0 else "—" if j==len(photos)-1 else "Sin foto",x,top,ww,64)
+            x+=ww
+        top+=64
+    spans,skip=row_spans(t)
     for i,(r,kind) in enumerate(t["rows"]):
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):

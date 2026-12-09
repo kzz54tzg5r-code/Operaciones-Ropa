@@ -11,6 +11,7 @@ from reportes_comprador import read_xml,NS,RID
 from reportes_proyecciones_lineas import cells
 from reportes_privados_recortes import table,html as matrix_html,pdf,png,fmt
 import reportes_scorecard_manual as manual
+import reportes_scorecard_fotos as fotos
 KINDS={"ropa":"Ropa","ol":"OL"}
 MONTHS="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
 MAX=8*1024*1024
@@ -100,6 +101,7 @@ def save(root,tipo,blob,name,actor,replace):
     return d
 def install(m,auth,layout,e,allow_import=True):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"scorecard"
+    fotos.install(m,auth,root)
     def get(tipo,periodo):
         if tipo not in KINDS:raise HTTPException(422,"Línea inválida")
         if periodo and not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])",periodo):raise HTTPException(422,"Periodo inválido")
@@ -122,8 +124,8 @@ def install(m,auth,layout,e,allow_import=True):
         out+=''.join('<p class=notice>'+e(a)+'</p>' for a in d["advertencias"])
         tabs=''.join(f'<a class="btn {"primary" if i==vista else ""}" href="/reportes-comerciales/scorecard?{urlencode(dict(tipo=tipo,periodo=periodo,vista=i))}">{e(t["rol"])}</a>' for i,t in enumerate(d["vistas"]))
         links=''.join(f'<a class=btn href="/reportes-comerciales/scorecard/archivo?{urlencode(dict(tipo=tipo,periodo=periodo,vista=vista,formato=k))}">Descargar {name}</a>' for k,name in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
-        out+=manual.panel(d,v,ctx,record,can_write)
-        return layout("Scorecard",out+matrix_html(manual.matrix(v,ctx,record),"Cierre "+periodo+" | "+v["rol"]+" | "+d["archivo"],links,tabs))
+        out+=fotos.panel(root,tipo,periodo,[v["rol"]],can_write)+manual.panel(d,v,ctx,record,can_write)
+        return layout("Scorecard",out+matrix_html(fotos.attach(manual.matrix(v,ctx,record),root,tipo,periodo,[v["rol"]]),"Cierre "+periodo+" | "+v["rol"]+" | "+d["archivo"],links,tabs))
     @m.app.get("/reportes-comerciales/scorecard/archivo")
     def archivo(request:Request,tipo:str="ropa",periodo:str="",vista:int=0,formato:str="pdf"):
         auth(m,request);d,_=get(tipo,periodo)
@@ -131,7 +133,7 @@ def install(m,auth,layout,e,allow_import=True):
         if formato not in ("pdf","png") or not 0<=vista<len(d["vistas"]):raise HTTPException(422,"Vista o formato inválido")
         v=d["vistas"][vista]
         ctx=manual.context(d,v,norm);record=manual.latest(root,d,ctx)
-        try:b=(pdf if formato=="pdf" else png)(manual.matrix(v,ctx,record),"Cierre "+d["periodo"]+" | "+v["rol"])
+        try:b=(pdf if formato=="pdf" else png)(fotos.attach(manual.matrix(v,ctx,record),root,tipo,d["periodo"],[v["rol"]]),"Cierre "+d["periodo"]+" | "+v["rol"])
         except ValueError as ex:raise HTTPException(422,str(ex))
         return Response(b,media_type="application/pdf" if formato=="pdf" else "image/png",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Disposition":f'attachment; filename="SCORECARD_{tipo}_{d["periodo"]}_{vista+1}.{formato}"'})
     @m.app.post("/api/reportes-comerciales/scorecard/manual")

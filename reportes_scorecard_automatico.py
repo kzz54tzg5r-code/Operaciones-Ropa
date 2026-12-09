@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from reportes_privados_recortes import table,html as matrix_html,pdf,png,fmt
 import reportes_scorecard_manual as manual
+import reportes_scorecard_fotos as fotos
 
 STORES=[("IZTAPALAPA","IZT"),("PUEBLA","PUE"),("VALLEJO","VAL"),("TOLUCA","TOL"),("ECATEPEC","ECA"),("ARCO NORTE","ARC"),("IXTAPALUCA","IXT"),("CENTRO HISTORICO","CEN","CENTRO","C.H"),("QUERETARO","QUE"),("NAUCALPAN","NAU"),("OLIVAR DEL CONDE","OLI","OLIVAR"),("LEON","LEO"),("GUADALAJARA","GUA","GUADALAJARA ATEMAJAC","ATEMAJAC"),("GUADALAJARA MIRAVALLE","MIR","MIRAVALLE"),("AGUASCALIENTES","AGU","AGS"),("VERACRUZ","VER"),("PUEBLA SUR","PUE SUR")]
 ALIASES={x:r[0] for r in STORES for x in r}
@@ -135,7 +136,8 @@ def install(m,auth,layout,e):
         panel=manual.panel(md,v,ctx,rec,editable).replace("/api/reportes-comerciales/scorecard/manual","/api/reportes-comerciales/scorecard/manual-auto").replace("El resultado original se conserva. Los puntos son informativos; el cumplimiento y ranking del Excel no se recalculan.","Captura por tienda y mes para esta vista automática. Puntos informativos.").replace("Original Excel","Referencia")
         params=dict(tipo=tipo,periodo=p,corte=d["cut"]);links=''.join(f'<a class=btn href="/reportes-comerciales/scorecard/automatico/archivo?{urlencode(dict(params,formato=k))}">Descargar {n}</a>' for k,n in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
         tag="Mes "+p+" | Ventas "+d["desde"]+" al "+(d["hasta"] or "sin datos")+" | Corte "+(d["cut"] or "sin datos")
-        return layout("Scorecard automático",nav+'<h1>Scorecard automático</h1>'+form+warnings+panel+matrix_html(matrix(tipo,d,rec),tag,links,""))
+        photo_panel=fotos.panel(score,tipo,p,fotos.ROLES[tipo],editable)
+        return layout("Scorecard automático",nav+'<h1>Scorecard automático</h1>'+form+warnings+photo_panel+panel+matrix_html(fotos.attach(matrix(tipo,d,rec),score,tipo,p,fotos.ROLES[tipo]),tag,links,""))
     @m.app.get("/reportes-comerciales/scorecard/automatico/archivo")
     def archivo(request:Request,tipo:str="ropa",periodo:str="",corte:str="",formato:str="pdf"):
         auth(m,request);d=data(tipo,periodo,corte)
@@ -143,7 +145,7 @@ def install(m,auth,layout,e):
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
         md,v,ctx=manual_context(tipo,d["periodo"]);rec=manual.latest(score,md,ctx)
         tag="Mes "+d["periodo"]+" | Ventas hasta "+(d["hasta"] or "sin datos")+" | Corte "+(d["cut"] or "sin datos")
-        try:b=(pdf if formato=="pdf" else png)(matrix(tipo,d,rec),tag)
+        try:b=(pdf if formato=="pdf" else png)(fotos.attach(matrix(tipo,d,rec),score,tipo,d["periodo"],fotos.ROLES[tipo]),tag)
         except ValueError as ex:raise HTTPException(422,str(ex))
         return Response(b,media_type="application/pdf" if formato=="pdf" else "image/png",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SCORECARD_AUTO_{tipo}_{d["periodo"]}.{formato}"'})
     @m.app.post("/api/reportes-comerciales/scorecard/manual-auto")
