@@ -77,7 +77,7 @@ def build(db,d,a,b,r,where,args,previous):
         current=mapped(sales(a,last,["tienda"]),4) if last else {}
         prior={}
         if first and last:
-            aa,bb=prev_day(first),prev_day(last)
+            aa,bb=prev_day(a),prev_day(last)
             days=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE familia='ROPA' AND fecha BETWEEN ? AND ?",(aa,bb)).fetchone()[0]
             if days==(date.fromisoformat(bb)-date.fromisoformat(aa)).days+1:
                 prior=mapped(sales(aa,bb,["tienda"]),4)
@@ -100,7 +100,7 @@ def build(db,d,a,b,r,where,args,previous):
         summary=line(None,"TOTAL",c,o,i,goal)
         rows.insert(0,(summary,"grand"))
         rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
-        t=table("LENCERIA · "+("VENTA"),h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
+        t=table("LENCERIA · "+("ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()[int(b[5:7])-1])+" VTA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
         t["lenceria_original"]=True
         t["note"]="Meta mensual completa. Comparativo 2025 al mismo corte real de 2026. — = sin dato disponible."
         return [t]
@@ -372,8 +372,13 @@ def build(db,d,a,b,r,where,args,previous):
     ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
     return [groups,ranking]
 
+def cell_text_color(t,j,v):
+    return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
+
 def cell_color(t,j,v,kind):
-    if t.get("lenceria_original") and j==4 and not kind:return "#bce4ef"
+    if t.get("lenceria_original"):
+        if j==4 or (kind=="total" and j<12):return "#bce4ef"
+        return "#ffffff"
     if kind=="projection" and j>=6:return "#d4a1f4"
     if t.get("projection_summary"):
         if j in (7,8,9,11,12) and isinstance(v,(int,float)):return "#f9cbca" if v<0 else "#c6e6bd"
@@ -485,7 +490,7 @@ def html(t,tag,links,tabs):
         for j,(v,f) in enumerate(zip(r,t["k"])):
             if j==0 and i in skip:continue
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
-            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)}">{escape(fmt(v,f))}</td>')
+            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v)};{\'border-color:#111\' if t.get(\'lenceria_original\') else \'\'}">{escape(fmt(v,f))}</td>')
         out.append('</tr>')
     return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
 
@@ -535,7 +540,7 @@ def pdf(t,tag):
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
             if j==0 and i in skip:x+=ww;continue
             hh=rh*spans.get(i,1) if j==0 else rh;y0=top-i*rh-hh
-            rect(x,y0,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,y0,ww,hh,"left" if k=="t" else "right","Helvetica-Bold" if kind else "Helvetica");x+=ww
+            rect(x,y0,ww,hh,cell_color(t,j,v,kind),"#111111" if t.get("lenceria_original") else "#aab9cb");txt(fmt(v,k),x,y0,ww,hh,"left" if k=="t" else "right","Helvetica-Bold" if kind else "Helvetica",color=cell_text_color(t,j,v));x+=ww
     txt(t.get("note",NOTE),12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
 
 def png(t,tag):
@@ -583,5 +588,5 @@ def _png(t,tag):
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
             if j==0 and i in skip:x+=ww;continue
             hh=rh*spans.get(i,1) if j==0 else rh;yy=top+i*rh
-            rect(x,yy,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,yy,ww,hh,"left" if k=="t" else "right",bool(kind));x+=ww
+            rect(x,yy,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,yy,ww,hh,"left" if k=="t" else "right",bool(kind),color=cell_text_color(t,j,v));x+=ww
     txt(t.get("note",NOTE),12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
