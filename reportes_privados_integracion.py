@@ -1,7 +1,7 @@
 """Menú de áreas y consultas comerciales privadas. No comparte tablas con Operativo.
 Carga agregada validada desde el paquete local; nunca recibe bases SQLite externas.
 """
-from datetime import date
+from datetime import date,timedelta
 from pathlib import Path
 from html import escape
 from urllib.parse import urlencode
@@ -232,6 +232,19 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
     from reportes_privados_recortes import build
     actual_dates=db.execute("SELECT MIN(fecha),MAX(fecha),COUNT(DISTINCT fecha) FROM v WHERE fecha BETWEEN ? AND ?"+(" AND familia=?" if f!="TODAS" else ""),(a,b,*([f] if f!="TODAS" else []))).fetchone()
     result["ventas_desde"],result["ventas_hasta"],result["ventas_dias"]=actual_dates
+    if r=="posicionamiento" and result["ventas_hasta"]:
+        # Calendar coverage uses the family-wide sales feed, not sparse SKU/store activity.
+        # Permit a week crossing the month boundary if its Sunday falls in the selected period.
+        first=date.fromisoformat(a);last=date.fromisoformat(result["ventas_hasta"])
+        first_monday=first-timedelta(days=first.weekday())
+        loaded={date.fromisoformat(row[0]) for row in db.execute("SELECT DISTINCT fecha FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(f,first_monday.isoformat(),last.isoformat()))}
+        sunday=last-timedelta(days=(last.weekday()+1)%7)
+        while sunday>=first:
+            if all(sunday-timedelta(days=i) in loaded for i in range(7)):
+                iso=sunday.isocalendar();result["ultima_semana_completa"]=iso.week;result["anio_semana_completa"]=iso.year
+                break
+            sunday-=timedelta(days=7)
+
     result["familia"]=f
     result["tienda"]=t
     result["proyeccion_pct"]=proyeccion_pct
@@ -352,7 +365,12 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
             if not 0<=vista<len(tables):raise ValueError("Vista inválida")
             from reportes_privados_recortes import sales_period
             tag=sales_period(d,inicio,fin) if formato=="pdf" else note(d,inicio,fin,tienda,familia)
-            data=(pdf if formato=="pdf" else png)(tables[vista],tag)
+            selected=tables[vista]
+            if formato=="pdf" and reporte=="posicionamiento":
+                week=d.get("ultima_semana_completa")
+                title=f"VTAS VS META OTRAS LINEAS SEM {week:02d}" if week is not None else "VTAS VS META OTRAS LINEAS · SIN SEMANA COMPLETA"
+                selected=dict(selected,title=title)
+            data=(pdf if formato=="pdf" else png)(selected,tag)
         except ValueError as ex:raise HTTPException(422,str(ex))
         return Response(data,media_type="application/pdf" if formato=="pdf" else "image/png",headers={**HEADERS,"Content-Disposition":f'attachment; filename="REVISION_{reporte}_{vista+1}_{inicio}_al_{fin}.{formato}"'})
     @m.app.get("/reportes-comerciales/administracion",include_in_schema=False)
