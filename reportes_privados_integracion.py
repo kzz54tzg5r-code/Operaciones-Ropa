@@ -185,6 +185,7 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
     proyeccion_pct=None if proyeccion_pct is None or str(proyeccion_pct).strip()=="" else float(proyeccion_pct)
     if proyeccion_pct is not None and (not math.isfinite(proyeccion_pct) or not -100<=proyeccion_pct<=1000):raise ValueError("Porcentaje fuera de rango")
     validate_date(a);validate_date(b)
+    if r=="proyecciones":a=date.fromisoformat(b).replace(day=1).isoformat()
     f=report_family(r,f)
     if r=="disney":
         from reportes_disney_grupos import GROUPS,expr,origins,year_range
@@ -259,6 +260,9 @@ def install(m,legacy_imports=False):
         if reporte in REMOVED:return RedirectResponse("/reportes-comerciales",status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
         familia=report_family(reporte,familia)
+        if reporte=="proyecciones":
+            try:inicio=date.fromisoformat(fin).replace(day=1).isoformat()
+            except ValueError:raise HTTPException(422,"Fecha de cierre inválida")
         if reporte=="disney":
             try:
                 from reportes_disney_grupos import year_range,GROUPS
@@ -305,6 +309,9 @@ def install(m,legacy_imports=False):
     @m.app.get("/reportes-comerciales/archivo")
     def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str=""):
         actor(m,request)
+        if reporte=="proyecciones":
+            try:inicio=date.fromisoformat(fin).replace(day=1).isoformat()
+            except ValueError:raise HTTPException(422,"Fecha de cierre inválida")
         if reporte=="disney":
             try:
                 from reportes_disney_grupos import year_range,GROUPS
