@@ -24,6 +24,7 @@ def fmt(v,k):
     if k=="t":return str(v)
     if k=="$":return f"${v:,.0f}"
     if k=="%":return f"{v:.1%}"
+    if k=="%0":return f"{v:.0%}"
     if k=="d":return f"{v:,.1f}"
     return f"{v:,.0f}"
 def table(title,h,k,rows,bands=(),merge=False,sem=(),ddi=(),yellow=(),black=False):
@@ -214,7 +215,7 @@ def build(db,d,a,b,r,where,args,previous):
             rows.append((["Total "+name,"",None,goal,c[1],div(goal,target),c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"total"))
         c,o,i=combine(allrows);goal=strict_sum(allgoals)
         rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
-        t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(11,))
+        t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%0","$","%","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(11,))
         t["center"]=True
         t["compliance"]=(7,)
         t["note"]="BASE CENTRAL · Metas mensuales completas según SegmPerf, sin prorrateo. "+("Faltan metas de: "+", ".join(missing)+". No se calcula cumplimiento de un periodo con metas incompletas." if missing else "Metas acumuladas de "+periods[0]+" a "+periods[-1]+".")+" Venta e inventario según corte de la base central."
