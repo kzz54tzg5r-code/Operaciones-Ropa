@@ -216,6 +216,11 @@ def build(db,d,a,b,r,where,args,previous):
         c,o,i=combine(allrows);goal=strict_sum(allgoals)
         rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
         t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%0","$","%","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(11,))
+        # Preserve participation internally; omit its display until explicitly re-enabled.
+        t["h"].pop(8)
+        t["k"].pop(8)
+        t["rows"]=[(row[:8]+row[9:],kind) for row,kind in t["rows"]]
+        t["ddi"]=(10,)
         t["center"]=True
         t["compliance"]=(7,)
         t["note"]="BASE CENTRAL · Metas mensuales completas según SegmPerf, sin prorrateo. "+("Faltan metas de: "+", ".join(missing)+". No se calcula cumplimiento de un periodo con metas incompletas." if missing else "Metas acumuladas de "+periods[0]+" a "+periods[-1]+".")+" Venta e inventario según corte de la base central."
