@@ -110,7 +110,7 @@ def build(db,d,a,b,r,where,args,previous):
         names=tuple(STORES.values())
         names=tuple(n for n in names if d.get("tienda","TODAS") in ("TODAS",n))
         # REGLA, U3:V19, CALCETAS SEM 48.xlsx: store share, not sales participation.
-        weights={"PUEBLA":0.1047578941651029,"IZTAPALAPA":0.12336977070790604,"VALLEJO":0.09982945654594587,"ECATEPEC":0.10268889460804713,"TOLUCA":0.08635335468692577,"ARCO NORTE":0.06535735625321197,"IXTAPALUCA":0.06355470555548716,"QUERETARO":0.03434158097417117,"CENTRO HISTORICO":0.04687572892653687,"NAUCALPAN":0.04084873880487454,"LEON":0.047272353426014976,"OLIVAR DEL CONDE":0.034092290894082986,"GUADALAJARA":0.048989777605955104,"AGUASCALIENTES":0.021637577304309544,"GUADALAJARA MIRAVALLE":0.03315143821569672,"VERACRUZ":0.017465045986343603,"PUEBLA SUR":0.02941403533939376}
+        weights=json.loads(os.environ.get("RC_CALCETAS_REGLA","{}"))
         plans=json.loads(db.execute("SELECT json FROM meta").fetchone()[0]).get("posicionamiento",{})
         # January-July source: METAS G150:M150, in thousands. Keep private amounts in Render.
         early=json.loads(os.environ.get("RC_CALCETAS_META_PV_2026","{}"))
@@ -156,13 +156,13 @@ def build(db,d,a,b,r,where,args,previous):
                     budget+=base*1000*((hi-lo).days+1)/days
                 month=date(month.year+int(month.month==12),month.month%12+1,1)
         if missing or not last:budget=None
-        def target(n):return budget*weights[n] if budget is not None else None
-        goal=sum(target(n) for n in names) if budget is not None else None
+        def target(n):return budget*weights[n] if budget is not None and n in weights else None
+        goal=sum(target(n) for n in names) if budget is not None and all(n in weights for n in names) else None
         c=total(list(current.values()),4);o=total(list(previous_sales.values()),4);i=total(list(inv.values()),3);matched=total(list(same_current.values()),4)
         def line(rank,name,cc,oo,ii,meta,match):
-            share=div(cc[0],c[0]);reg=weights.get(name) if rank is not None else sum(weights[n] for n in names)
+            share=div(cc[0],c[0]);reg=weights.get(name) if rank is not None else sum(weights[n] for n in names) if all(n in weights for n in names) else None
             ex,sug,_=ii
-            return [rank,name,oo[0],meta,cc[0],diff(match[0],oo[0]),diff(cc[0],meta),growth(match[0],oo[0]),growth(cc[0],meta),reg,share,growth(share,reg),ex,sug,div(ex,sug)]
+            return [rank,name,oo[0],meta,cc[0],diff(match[0],oo[0]) if paired==actual_days else None,diff(cc[0],meta),growth(match[0],oo[0]) if paired==actual_days else None,growth(cc[0],meta),reg,share,growth(share,reg),ex,sug,div(ex,sug)]
         h=["#","TIENDA",f"VTA {str(py)[-2:]}","META",f"REAL {str(y)[-2:]}",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META","REG","%","VAR","EX","SUG7","DDI"]
         ordered=sorted(names,key=lambda n:(-(current.get(n,(0,))[0] or 0),n))
         rows=[(line(j,n,current.get(n,(None,)*4),previous_sales.get(n,(None,)*4),inv.get(n,(None,)*3),target(n),same_current.get(n,(None,)*4)),"") for j,n in enumerate(ordered,1)]
@@ -171,7 +171,7 @@ def build(db,d,a,b,r,where,args,previous):
         rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
         t=table("CALCETAS · "+("ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()[int(b[5:7])-1])+" VTA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
         t["lenceria_original"]=True;t["center"]=True
-        t["note"]="Meta proporcional a los días del corte, según REGLA original. "+("Comparativo AA únicamente en fechas comunes ("+str(len(paired))+" días). " if paired!=actual_days else "Comparativo al mismo corte real. ")+("Faltan metas: "+", ".join(missing)+". " if missing else "")+("Sin histórico comparable. " if not paired else "")+"— = sin dato."
+        t["note"]="Meta proporcional a los días del corte, según REGLA original. "+("VTA AA parcial; variación no calculada por cobertura distinta ("+str(len(paired))+" días). " if paired!=actual_days else "Comparativo al mismo corte real. ")+("Faltan metas: "+", ".join(missing)+". " if missing else "")+("Sin histórico comparable. " if not paired else "")+("Falta REGLA de tiendas. " if not weights else "")+"— = sin dato."
         return [t]
     if r=="posicionamiento":
         from reportes_posicionamiento_metas import ORDER,STORES,subcat_expr
