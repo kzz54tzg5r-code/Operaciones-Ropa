@@ -65,9 +65,19 @@ def build(db,d,a,b,r,where,args,previous):
         expr=subcat_expr()
         data={k:(cc,oo,ii) for k,cc,oo,ii in sources([expr,"tienda"])}
         h=["SUBCAT2","TIENDA","POS","MTA TDA","VTA PZS","% TDA","VTA $","% CUMP","% PART","EX","S7","DDI S7"]
-        month=a[:7] if a[:7]==b[:7] else ""
-        plan=d.get("posicionamiento",{}).get(month,{})
-        targets=plan.get("metas_miles",{});shares=plan.get("participacion",{})
+        periods=[];cursor=date.fromisoformat(a).replace(day=1)
+        while cursor<=date.fromisoformat(b):
+            periods.append(cursor.strftime("%Y-%m"))
+            cursor=date(cursor.year+int(cursor.month==12),cursor.month%12+1,1)
+        plans=d.get("posicionamiento",{})
+        missing=[m for m in periods if m not in plans]
+        available=[plans[m] for m in periods if m in plans]
+        def monthly_goal(name,code):
+            if missing:return None
+            return sum(p["metas_miles"][name]*p["participacion"][code]*1000 for p in available)
+        def category_goal(name):
+            if missing:return None
+            return sum(p["metas_miles"][name]*1000 for p in available)
         stores=[(code,name) for code,name in STORES.items() if d.get("tienda","TODAS") in ("TODAS",name)]
         def strict_sum(values):
             return sum(values) if values and all(x is not None for x in values) else None
@@ -78,19 +88,19 @@ def build(db,d,a,b,r,where,args,previous):
                 cc,oo,ii=data.get((name,store),((0,)*4 if current_ok else (None,)*4,(None,)*4,(None,)*3))
                 items.append(((name,code),cc,oo,ii))
             items=sorted_rows(items);c,o,i=combine(items);allrows.extend(items)
-            target=targets.get(name);goals=[]
+            target=category_goal(name);goals=[]
             for n,(k,cc,oo,ii) in enumerate(items,1):
-                share=shares.get(k[1]);goal=target*share*1000 if target is not None and share is not None else None
+                goal=monthly_goal(name,k[1]);share=div(goal,target)
                 goals.append(goal)
                 rows.append(([name if n==1 else "",k[1],n,goal,cc[1],share,cc[0],div(cc[0],goal),div(cc[0],c[0]),*stocks(ii)],""))
             goal=strict_sum(goals);allgoals.extend(goals)
-            rows.append((["Total "+name,"",None,goal,c[1],strict_sum([shares.get(code) for code,_ in stores]),c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"total"))
+            rows.append((["Total "+name,"",None,goal,c[1],div(goal,target),c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"total"))
         c,o,i=combine(allrows);goal=strict_sum(allgoals)
         rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
         t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%","$","%","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(11,))
         t["center"]=True
         t["compliance"]=(7,)
-        t["note"]="BASE CENTRAL · Meta mensual según SegmPerf y clasificación autorizada; meta tienda = meta miles × % TDA × 1000. "+("Metas verificadas del mes "+month+"; no prorrateadas." if plan else "Sin metas verificadas para el periodo; no se reutilizan metas de otro mes.")+" Venta e inventario de la base central; REVISIÓN NO OFICIAL."
+        t["note"]="BASE CENTRAL · Metas mensuales completas según SegmPerf, sin prorrateo. "+("Faltan metas de: "+", ".join(missing)+". No se calcula cumplimiento de un periodo con metas incompletas." if missing else "Metas acumuladas de "+periods[0]+" a "+periods[-1]+".")+" Venta e inventario según corte de la base central."
         return [t]
     if r in ("ropa_mensual","lenceria_mensual"):
         src=sorted_rows(sources([group_expr(),"subcat"]));c,o,i=combine(src);groups=defaultdict(list)
