@@ -543,7 +543,8 @@ def html(t,tag,links,tabs):
         for j,(v,f) in enumerate(zip(r,t["k"])):
             if j==0 and i in skip:continue
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
-            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v)};{\'border-color:#111\' if t.get(\'lenceria_original\') else \'\'}">{escape(fmt(v,f))}</td>')
+            border_css="border-color:#111" if t.get("lenceria_original") else ""
+            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v)};{border_css}">{escape(fmt(v,f))}</td>')
         out.append('</tr>')
     return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
 
