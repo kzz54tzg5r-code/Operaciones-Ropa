@@ -230,6 +230,7 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
     result["inventory"]=db.execute("SELECT SUM(existencia),SUM(transito),SUM(inversion),SUM(sug7),SUM(invalidas) FROM i WHERE fecha=?"+where,(cut,*args)).fetchone() if cut else (None,)*5
     from reportes_privados_recortes import build
     result["familia"]=f
+    result["tienda"]=t
     result["proyeccion_pct"]=proyeccion_pct
     result["recortes"]=build(db,result,a,b,r,where,args,(x,y))
     return result
@@ -292,6 +293,11 @@ def install(m,legacy_imports=False):
         params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"])
         if reporte=="proyecciones" and proyeccion_pct is not None:params["proyeccion_pct"]=proyeccion_pct
         tabs="".join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables)) if len(tables)>1 else ""
+        if reporte=="proyecciones" and len(tables)>1:
+            if vista==0:
+                tabs=f'<a class="btn primary" href="/reportes-comerciales?{e(urlencode(dict(params,vista=1)))}">+Detalle</a>'
+            else:
+                tabs=f'<a class="btn primary" href="/reportes-comerciales?{e(urlencode(dict(params,vista=0)))}">Volver al resumen</a>'+''.join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables) if j>0)
         links="".join(f'<a class=btn href="/reportes-comerciales/archivo?{e(urlencode(dict(params,vista=vista,formato=ext)))}">Descargar {label}</a>' for ext,label in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
 
         out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
