@@ -299,7 +299,7 @@ function size(){
  const w=vp.clientWidth, height=inner.scrollHeight;
  const available=Math.max(120,window.innerHeight-(el.querySelector('.rc-actions').offsetHeight||0)-(el.querySelector('.rc-fit-note').offsetHeight||0)-(el.querySelector('.rc-sheet h2').offsetHeight||0)-[...el.querySelectorAll('.rc-note')].reduce((n,p)=>n+p.offsetHeight,0)-44);
  const scale=mode===2?1:Math.min(1,w/natural,mode===1?available/Math.max(1,height):1);
- inner.style.marginLeft=t.dataset.center==='1'?Math.max(0,(w-natural*scale)/2)+'px':'0px';inner.style.transform='scale('+scale+')';vp.style.height=Math.ceil(height*scale)+'px';vp.style.overflowX=mode===2?'auto':'hidden';
+ inner.style.marginLeft=Math.max(0,(w-natural*scale)/2)+'px';inner.style.transform='scale('+scale+')';vp.style.height=Math.ceil(height*scale)+'px';vp.style.overflowX=mode===2?'auto':'hidden';
  vp.dataset.fitMode=['ancho','hoja','detalle'][mode];
  fit.textContent=['Ver hoja completa','Ampliar / deslizar','Ajustar al ancho'][mode];
 }
