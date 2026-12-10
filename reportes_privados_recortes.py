@@ -306,6 +306,9 @@ def build(db,d,a,b,r,where,args,previous):
         def adjusted_trend(rate):
             adjustment=d.get("proyeccion_pct")
             return rate if adjustment is None or rate is None else max(-1.0,rate*adjustment/100)
+        def projection_stock(v):
+            ex,sug,bad=v
+            return [ex,sug,ex/sug if ex is not None and sug is not None and sug>0 else None]
         def calc(g):
             v24,v25,old24,old25,real=[val(data,g) for data in (f24,f25,a24,a25,a26)]
             hist=historic.get(g,{})
@@ -317,7 +320,7 @@ def build(db,d,a,b,r,where,args,previous):
             proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==monthrange(y,mm)[1] else None
             goal=historic.get(g,{}).get("meta") if historic else None
             if day==monthrange(y,mm)[1] and real is not None:proj=real
-            return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,growth(real,goal),proj,growth(proj,v25),growth(proj,goal),*stocks(ii.get((g,),(None,)*3))]
+            return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,growth(real,goal),proj,growth(proj,v25),growth(proj,goal),*projection_stock(ii.get((g,),(None,)*3))]
         heads=["SECCIÓN","Venta 24 Total mes","Venta 25 Total mes","PPTO 26","Venta Día 24","Venta Día 25","Venta Día 26","Var % 24 vs 26","Var % 25 vs 26","Alcance PPTO","Proy","Proy vs 25 %","Proy vs PPTO %","EX","SUG 7","DDI"]
         rows=[(calc(g),"") for g in groups]
         def sumrow(label,rr):
@@ -325,14 +328,15 @@ def build(db,d,a,b,r,where,args,previous):
             for j in (1,2,3,4,5,6,10,13,14):
                 vals[j]=sum(r[j] for r in rr) if rr and all(r[j] is not None for r in rr) else None
             for j,n,k in ((7,6,4),(8,6,5),(11,10,2),(12,10,3)):vals[j]=growth(vals[n],vals[k])
-            vals[9]=growth(vals[6],vals[3]);vals[15]=div(vals[13],vals[14]);return vals
+            vals[9]=growth(vals[6],vals[3]);vals[15]=projection_stock((vals[13],vals[14],None))[2];return vals
         if family=="ROPA" and len(rows)>=4:rows.insert(3,(sumrow("Subtotal Ropa",[r for r,_ in rows[:3]]),"total"))
         if family=="ROPA" and any(r[0]=="LENCERIA" for r,kind in rows if not kind):rows.append((sumrow("Subtotal Lencería",[r for r,kind in rows if not kind and r[0]=="LENCERIA"]),"total"))
         rows.append((sumrow("TOTAL CC",[r for r,kind in rows if not kind]),"grand"))
-        summary=table("RESUMEN · PROYECCIONES",heads,["t","$","$","$","$","$","$","%","%","%","$","%","%","n","d","d"],rows,bands=(("",1),("VENTA ACUMULADA",2),("META",1),("VENTA AL DÍA QUE VAMOS",3),("",3),("PROYECCIÓN",3),("EXISTENCIA",3)),sem=(7,8,9,11,12),ddi=(15,),yellow=(10,))
+        summary=table("RESUMEN · PROYECCIONES",heads,["t","$","$","$","$","$","$","%","%","%","$","%","%","n","n","n"],rows,bands=(("",1),("VENTA ACUMULADA",2),("META",1),("VENTA AL DÍA QUE VAMOS",3),("",3),("PROYECCIÓN",3),("EXISTENCIA",3)),sem=(7,8,9,11,12),ddi=(15,),yellow=(10,))
         ajuste=d.get("proyeccion_pct")
         ajuste=100 if ajuste is None else ajuste
         summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; días restantes: tendencia de cada sección × "+f"{ajuste:g}%"+" (límite inferior -100%). — sin fuente histórica o meta homologada."
+        summary["note"]+=" DDI = EX / SUG 7 sin redondear; corte provisional."
         summary["center"]=True;summary["projection_summary"]=True
         daily=[]
         for g in groups:
