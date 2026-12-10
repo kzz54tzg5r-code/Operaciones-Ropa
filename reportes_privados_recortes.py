@@ -99,10 +99,10 @@ def build(db,d,a,b,r,where,args,previous):
         ordered=sorted(names,key=lambda n:(-(current.get(n,(0,))[0] or 0),names.index(n)))
         rows=[(line(j,n,current.get(n,(None,)*4),prior.get(n,(None,)*4),inv.get(n,(None,)*3),target(n)),"") for j,n in enumerate(ordered,1)]
         summary=line(None,"TOTAL",c,o,i,goal)
-        rows.insert(0,(summary,"grand"))
         rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
         t=table("LENCERIA · "+("ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()[int(b[5:7])-1])+" VTA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
         t["lenceria_original"]=True
+        weekly_header(t,"LENCERIA",summary,"META MENSUAL",b)
         t["note"]="Meta mensual completa. Comparativo 2025 al mismo corte real de 2026. — = sin dato disponible."
         return [t]
     if r=="calcetas":
@@ -168,10 +168,10 @@ def build(db,d,a,b,r,where,args,previous):
         ordered=sorted(names,key=lambda n:(-(current.get(n,(0,))[0] or 0),n))
         rows=[(line(j,n,current.get(n,(None,)*4),previous_sales.get(n,(None,)*4),inv.get(n,(None,)*3),target(n),same_current.get(n,(None,)*4)),"") for j,n in enumerate(ordered,1)]
         summary=line(None,"TOTAL",c,o,i,goal,matched)
-        rows.insert(0,(summary,"grand"))
         rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
         t=table("CALCETAS · "+("ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()[int(b[5:7])-1])+" VTA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
         t["lenceria_original"]=True;t["center"]=True
+        weekly_header(t,"CALCETAS",summary,"META DEL "+sales_period(d,a,b).split(" | ")[0].upper(),b)
         t["note"]="Meta proporcional a los días del corte, según REGLA original. "+("VTA AA parcial; variación no calculada por cobertura distinta ("+str(len(paired))+" días). " if paired!=actual_days else "Comparativo al mismo corte real. ")+("Faltan metas: "+", ".join(missing)+". " if missing else "")+("Sin histórico comparable. " if not paired else "")+("Falta REGLA de tiendas. " if not weights else "")+"— = sin dato."
         return [t]
     if r=="posicionamiento":
@@ -563,6 +563,7 @@ def cell_text_color(t,j,v,kind=""):
             val=sc_number(v)
             if val is not None and val<0:return "#ff0000"
         return "#111111"
+    if t.get("weekly_header"):return "#ff0000" if j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#111111"
     return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
 
 def cell_color(t,j,v,kind):
@@ -575,7 +576,7 @@ def cell_color(t,j,v,kind):
         return "#ffffff"
     if t.get("scorecard_excel"):return scorecard_color(t,j,v,kind)
     if t.get("lenceria_original"):
-        if j==4 or (kind=="total" and j<12):return "#bce4ef"
+        if (j==4 and t.get("weekly_header",{}).get("name")!="CALCETAS") or (kind=="total" and j<12):return "#bce4ef"
         return "#ffffff"
     if kind=="projection" and j>=6:return "#d4a1f4"
     if t.get("projection_summary"):
@@ -608,6 +609,23 @@ def row_spans(t):
             while end<len(rows) and not rows[end][1] and not rows[end][0][0]:end+=1
             spans[i]=end-i;skip.update(range(i+1,end));i=end
     return spans,skip
+def weekly_header(t,name,summary,period,b):
+    t["weekly_header"]=dict(name=name,summary=summary,period=period,month="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()[int(b[5:7])-1]+" VTA")
+    # El Excel original muestra SUG7 y DDI como enteros, sin alterar los cálculos.
+    t["k"][13:15]=["n","n"]
+
+def weekly_header_cells(t):
+    w=t["weekly_header"]
+    suffix=len(t["h"])-15
+    top=[(0,2,w["name"],"#bce4ef","#111111",14),(2,13+suffix,w["month"],"#ffffff","#111111",16)]
+    second=[(0,2,w["period"],"#ffffff","#111111",9)]
+    for j in range(2,9):
+        v=w["summary"][j]
+        second.append((j,1,fmt(v,t["k"][j]),"#ffffff",cell_text_color(t,j,v,"grand"),9))
+    second.extend([(9,3,"","#ffffff","#111111",9),(12,3,"EXISTENCIA","#ffffff","#111111",12)])
+    if suffix:second.append((15,suffix,"","#ffffff","#111111",8))
+    return [(24,top),(30,second)]
+
 def with_store_suffix(t):
     """Presentación solamente: conserva la tienda inicial y repite su clave al extremo derecho."""
     if t.get("store_suffix") or t.get("scorecard_excel") or t.get("fotos"):return t
@@ -623,6 +641,7 @@ def with_store_suffix(t):
     def short(value,kind):
         name=norm(value)
         if not name:return ""
+        if t.get("weekly_header") and kind=="total":return ""
         if kind=="grand" or name.startswith("TOTAL"):return "TOTAL"
         return aliases.get(name,str(value))
     bands=list(t["bands"])
@@ -635,6 +654,7 @@ def layout(t):
     widths=[]
     for j,(h,k) in enumerate(zip(t["h"],t["k"])):
         vals=[fmt(row[j],k) for row,_ in t["rows"]]
+        if t.get("weekly_header") and 2<=j<=8:vals.append(fmt(t["weekly_header"]["summary"][j],k))
         w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
         if t.get("executive_compact"):w=max(30,w-4)
         if t.get("scorecard_excel"):
@@ -720,9 +740,17 @@ def html(t,tag,links,tabs):
     if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td.sc-block{padding:2px;position:relative;overflow:hidden}#rc-view .rc-matrix .sc-block-label{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:10px;font-weight:bold;line-height:1.15}#rc-view .rc-matrix td.sc-label{text-align:left;padding-left:5px;font-weight:normal;overflow-wrap:normal;word-break:normal}#rc-view .rc-matrix tr.sc-gap td,#rc-view .rc-matrix tr.sc-innergap td{height:8px;padding:0;border-color:#ddd}#rc-view .rc-matrix tr.sc-nombre td{height:34px;overflow-wrap:normal;word-break:normal;font-weight:normal}#rc-view .rc-matrix tr.sc-score td{height:28px}#rc-view .rc-matrix tr.sc-cluster td,#rc-view .rc-matrix tr.sc-nomina td,#rc-view .rc-matrix tr.sc-puesto td{font-size:11px}#rc-view .rc-matrix tr.sc-weight td.sc-label,#rc-view .rc-matrix tr.sc-budget td.sc-label,#rc-view .rc-matrix tr.sc-ddi_score td.sc-label{font-weight:bold}</style>"
     if t.get("projection_summary"):out[0]+="<style>#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:2px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}</style>"
     if t.get("executive_compact"):out[0]+="<style>#rc-view .rc-matrix{font-size:10px;line-height:1.12}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:2px 3px;border:1px solid #a5a5a5;white-space:nowrap;overflow-wrap:normal}#rc-view .rc-matrix th{background:#b4c6e7;color:#111}#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:1px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}@media(max-width:700px){#rc-view .rc-matrix{font-size:10px}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:1px 3px}}</style>"
+    if t.get("weekly_header"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #111;color:#111}#rc-view .rc-matrix thead th{background:#fff;color:#111;white-space:normal;line-height:1.2}#rc-view .rc-matrix .weekly-title{padding:5px 2px;font-weight:bold}#rc-view .rc-matrix .weekly-summary{padding:6px 2px;font-weight:bold}#rc-view .rc-matrix .weekly-footer{text-align:left;font-size:18px;font-weight:bold;padding:4px 5px}</style>"
     if t.get("store_suffix"):out[0]+="<style>#rc-view .rc-matrix td:last-child,#rc-view .rc-matrix thead tr:last-child th:last-child{text-align:center;font-weight:bold;border-left:2px solid #19365c}#rc-view .rc-matrix td:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}#rc-view .rc-matrix thead th:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}</style>"
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
+    if t.get("weekly_header"):
+        for idx,(_,cells) in enumerate(weekly_header_cells(t)):
+            out.append('<tr>')
+            for j,n,label,bg,color,size in cells:
+                cls="weekly-title" if idx==0 else "weekly-summary"
+                out.append(f'<th class="{cls}" colspan="{n}" style="background:{bg};color:{color};font-size:{size*1.28:g}px;position:static">{escape(label)}</th>')
+            out.append('</tr>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
     out.append('<tr>'+''.join('<th'+(' style="background:#111;color:#fff"' if t["black"] else '')+'>'+escape(h)+'</th>' for h in t["h"])+'</tr></thead><tbody>')
     if t.get("fotos"):
@@ -731,6 +759,9 @@ def html(t,tag,links,tabs):
     for i,(r,k) in enumerate(t["rows"]):
         out.append('<tr'+(' class="rc-total sc-'+k+'"' if k else '')+'>')
         for j,(v,f) in enumerate(zip(r,t["k"])):
+            if t.get("weekly_header") and k=="total" and j<12:
+                if j==0:out.append('<td colspan="12" class="weekly-footer" style="background:#bce4ef;color:#111">TOTAL</td>')
+                continue
             if j==0 and i in skip:continue
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
             border_css="border-color:#666" if t.get("scorecard_excel") else "border-color:#111" if t.get("lenceria_original") else ""
@@ -747,6 +778,7 @@ def html(t,tag,links,tabs):
     return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
 
 def row_heights(t,rh):
+    if t.get("weekly_header"):return [22 if kind=="total" else rh for _,kind in t["rows"]]
     if t.get("executive_compact"):return [13 if kind in ("total","grand") else 11 for _,kind in t["rows"]]
     if not t.get("scorecard_excel"):return [rh]*len(t["rows"])
     return [7 if kind in ("gap","innergap") else 28 if kind=="nombre" else 25 if kind=="score" else 22 if kind in ("rotation","coverage","supervisor") or kind=="weight" or (row[0] and kind not in ("growth","budget","ddi_score")) else 16 for row,kind in t["rows"]]
@@ -755,7 +787,7 @@ def geometry(t,tag):
     from reportlab.pdfbase.pdfmetrics import stringWidth
     widths=layout(t);rw=sum(widths);pad=12;rh=14;head=16;bands=16 if t["bands"] else 0
     w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(t.get("note",NOTE),"Helvetica",8)+2*pad)
-    h=80+bands+head+sum(row_heights(t,rh))+(86 if t.get("scorecard_excel") else 64)*len(t.get("fotos",[]))
+    h=80+bands+head+(sum(hh for hh,_ in weekly_header_cells(t)) if t.get("weekly_header") else 0)+sum(row_heights(t,rh))+(86 if t.get("scorecard_excel") else 64)*len(t.get("fotos",[]))
     return widths,w,h,pad,rh,head,bands
 def pdf(t,tag):
     t=with_store_suffix(t)
@@ -772,7 +804,7 @@ def pdf(t,tag):
     buf=BytesIO();c=canvas.Canvas(buf,pagesize=page,pageCompression=1)
     c.setTitle(t["title"]);c.translate((page[0]-w*scale)/2,page[1]-h*scale);c.scale(scale,scale)
     def rect(x,y,ww,hh,fill,stroke="#aab9cb"):
-        c.setFillColor(HexColor(fill));c.setStrokeColor(HexColor(stroke));c.setLineWidth(.35);c.rect(x,y,ww,hh,fill=1,stroke=1)
+        c.setFillColor(HexColor(fill));c.setStrokeColor(HexColor("#111111" if t.get("weekly_header") else stroke));c.setLineWidth(.65 if t.get("weekly_header") else .35);c.rect(x,y,ww,hh,fill=1,stroke=1)
     def txt(s,x,y,ww,hh,align="center",font="Helvetica",size=8,color="#19365c"):
         from reportlab.pdfbase.pdfmetrics import stringWidth
         size=min(size,(ww-6)*size/max(stringWidth(s,font,size),1))
@@ -789,9 +821,15 @@ def pdf(t,tag):
         for name,count in t["bands"]:
             ww=sum(widths[idx:idx+count]);rect(x,top-bands,ww,bands,"#19365c");txt(name,x,top-bands,ww,bands,color="#ffffff",font="Helvetica-Bold");x+=ww;idx+=count
         top-=bands
+    if t.get("weekly_header"):
+        for hh,cells in weekly_header_cells(t):
+            for j,n,label,bg,color,size in cells:
+                xx=x0+sum(widths[:j]);ww=sum(widths[j:j+n])
+                rect(xx,top-hh,ww,hh,bg);txt(label,xx,top-hh,ww,hh,font="Helvetica-Bold",size=size,color=color)
+            top-=hh
     x=x0
     for ww,name in zip(widths,t["h"]):
-        rect(x,top-head,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top-head,ww,head,font="Helvetica-Bold",color="#ffffff" if t["black"] else "#19365c");x+=ww
+        rect(x,top-head,ww,head,"#ffffff" if t.get("weekly_header") else "#111111" if t["black"] else "#b4c6e7");txt(name,x,top-head,ww,head,font="Helvetica-Bold",color="#111111" if t.get("weekly_header") else "#ffffff" if t["black"] else "#19365c");x+=ww
     top-=head
     ph=86 if t.get("scorecard_excel") else 64
     if t.get("fotos"):
@@ -813,6 +851,11 @@ def pdf(t,tag):
     for i,(r,kind) in enumerate(t["rows"]):
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
+            if t.get("weekly_header") and kind=="total" and j<12:
+                if j==0:
+                    hh=heights[i];wide=sum(widths[:12]);yy=top-offset-hh
+                    rect(x,yy,wide,hh,"#bce4ef");txt("TOTAL",x,yy,wide,hh,"left","Helvetica-Bold",size=15,color="#111111")
+                x+=ww;continue
             if j==0 and i in skip:x+=ww;continue
             hh=sum(heights[i:i+spans.get(i,1)]) if j==0 else heights[i];y0=top-offset-hh
             rect(x,y0,ww,hh,cell_color(t,j,v,kind),"#666666" if t.get("scorecard_excel") else "#111111" if t.get("lenceria_original") else "#aab9cb")
@@ -870,7 +913,7 @@ def _png(t,tag):
         f=Path(reportlab.__file__).parent/"fonts"/("VeraBd.ttf" if bold else "Vera.ttf")
         return ImageFont.truetype(str(f),max(1,round(size*scale)))
     def rect(x,y,ww,hh,fill):
-        dr.rectangle((round(x*scale),round(y*scale),round((x+ww)*scale),round((y+hh)*scale)),fill=fill,outline="#aab9cb")
+        dr.rectangle((round(x*scale),round(y*scale),round((x+ww)*scale),round((y+hh)*scale)),fill=fill,outline="#111111" if t.get("weekly_header") else "#aab9cb")
     def txt(s,x,y,ww,hh,align="center",bold=False,size=8,color="#19365c"):
         f=font(size,bold)
         if dr.textlength(s,font=f)>(ww-5)*scale:
@@ -885,9 +928,15 @@ def _png(t,tag):
         for name,n in t["bands"]:
             ww=sum(widths[idx:idx+n]);rect(x,top,ww,bands,"#19365c");txt(name,x,top,ww,bands,bold=True,color="#ffffff");idx+=n;x+=ww
         top+=bands
+    if t.get("weekly_header"):
+        for hh,cells in weekly_header_cells(t):
+            for j,n,label,bg,color,size in cells:
+                xx=x0+sum(widths[:j]);ww=sum(widths[j:j+n])
+                rect(xx,top,ww,hh,bg);txt(label,xx,top,ww,hh,bold=True,size=size,color=color)
+            top+=hh
     x=x0
     for ww,name in zip(widths,t["h"]):
-        rect(x,top,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top,ww,head,bold=True,color="#ffffff" if t["black"] else "#19365c");x+=ww
+        rect(x,top,ww,head,"#ffffff" if t.get("weekly_header") else "#111111" if t["black"] else "#b4c6e7");txt(name,x,top,ww,head,bold=True,color="#111111" if t.get("weekly_header") else "#ffffff" if t["black"] else "#19365c");x+=ww
     top+=head
     ph=86 if t.get("scorecard_excel") else 64
     for role,photos in t.get("fotos",[]):
@@ -906,6 +955,11 @@ def _png(t,tag):
     for i,(r,kind) in enumerate(t["rows"]):
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
+            if t.get("weekly_header") and kind=="total" and j<12:
+                if j==0:
+                    hh=heights[i];wide=sum(widths[:12]);yy=top+offset
+                    rect(x,yy,wide,hh,"#bce4ef");txt("TOTAL",x,yy,wide,hh,"left",True,size=15,color="#111111")
+                x+=ww;continue
             if j==0 and i in skip:x+=ww;continue
             hh=sum(heights[i:i+spans.get(i,1)]) if j==0 else heights[i];yy=top+offset
             rect(x,yy,ww,hh,cell_color(t,j,v,kind));color=cell_text_color(t,j,v,kind)
