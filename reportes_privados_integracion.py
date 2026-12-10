@@ -2,6 +2,7 @@
 Carga agregada validada desde el paquete local; nunca recibe bases SQLite externas.
 """
 from datetime import date,timedelta
+from reportes_periodo_vigente import resolve as resolve_period,today as local_today
 from pathlib import Path
 from html import escape
 from urllib.parse import urlencode,quote
@@ -282,11 +283,19 @@ def install(m,legacy_imports=False):
     @m.app.get("/menu",include_in_schema=False)
     def menu_route(request:Request):return menu(m,request)
     @m.app.get("/reportes-comerciales",include_in_schema=False)
-    def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:str=""):
+    def page(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:str="",modo_periodo:str=""):
         u=actor(m,request)
         if reporte in REMOVED:return RedirectResponse("/reportes-comerciales/comprador-mensual?"+urlencode(dict(tipo="vero" if reporte=="ropa_mensual" else "lenceria")),status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
         familia=report_family(reporte,familia)
+        try:
+            latest=None
+            now=local_today()
+            if dest.is_file() and reporte!="disney":
+                with closing(open_db(dest)) as db:
+                    latest=db.execute("SELECT MAX(fecha) FROM v WHERE fecha BETWEEN ? AND ?"+(" AND familia=?" if familia!="TODAS" else ""),(now.replace(day=1).isoformat(),now.isoformat(),*([familia] if familia!="TODAS" else []))).fetchone()[0]
+            inicio,fin,modo_periodo=resolve_period(reporte,inicio,fin,latest,modo_periodo)
+        except ValueError as ex:raise HTTPException(422,str(ex))
         if reporte=="proyecciones":
             try:inicio=date.fromisoformat(fin).replace(day=1).isoformat()
             except ValueError:raise HTTPException(422,"Fecha de cierre inválida")
@@ -296,7 +305,7 @@ def install(m,legacy_imports=False):
                 inicio,fin=year_range(inicio,fin)
                 if tienda not in GROUPS:tienda="TODAS"
             except ValueError as ex:raise HTTPException(422,str(ex))
-        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a></nav>'
+        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(reporte=k)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a></nav>'
         if reporte in ("disney","proyecciones"):
             nav+='<nav aria-label="Línea">'+''.join(f'<a class="btn {"primary" if familia==f else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=f,tienda="TODAS",corte=corte,vista=0)))}">{label}</a>' for f,label in (("ROPA","Ropa"),("OTROS","OL")))+'</nav>'
         if not dest.is_file():
@@ -313,8 +322,8 @@ def install(m,legacy_imports=False):
         if reporte in ("posicionamiento","lenceria_semanal","calcetas"):
             from calendar import monthrange
             aa=date.fromisoformat(inicio);bb=date.fromisoformat(fin);iso=bb.isocalendar()
-            mode="mes" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.day==monthrange(aa.year,aa.month)[1] else "semana" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.weekday()==6 else "rango"
-            selectors=f'<label>Consultar por<select id="rc-period-mode"><option value="rango" {"selected" if mode=="rango" else ""}>Rango de fechas</option><option value="semana" {"selected" if mode=="semana" else ""}>Semana ISO acumulada</option><option value="mes" {"selected" if mode=="mes" else ""}>Mes</option></select></label><label id="rc-week-label">Semana (acumulado del mes)<input type="week" id="rc-week" value="{iso.year}-W{iso.week:02d}"></label><label id="rc-month-label">Mes<input type="month" id="rc-month" value="{aa:%Y-%m}"></label>'
+            mode=modo_periodo or ("mes" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.day==monthrange(aa.year,aa.month)[1] else "semana" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.weekday()==6 else "rango")
+            selectors=f'<label>Consultar por<select id="rc-period-mode" name="modo_periodo"><option value="rango" {"selected" if mode=="rango" else ""}>Rango de fechas</option><option value="semana" {"selected" if mode=="semana" else ""}>Semana ISO acumulada</option><option value="mes" {"selected" if mode=="mes" else ""}>Mes</option></select></label><label id="rc-week-label">Semana (acumulado del mes)<input type="week" id="rc-week" value="{iso.year}-W{iso.week:02d}"></label><label id="rc-month-label">Mes<input type="month" id="rc-month" value="{aa:%Y-%m}"></label>'
             form=form.replace('<label>Desde',selectors+'<label>Desde',1)
             form+="""<script>(function(){
 const m=document.getElementById("rc-period-mode"),w=document.getElementById("rc-week"),n=document.getElementById("rc-month"),f=m.form,a=f.elements.inicio,b=f.elements.fin;
@@ -343,6 +352,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         if reporte=="disney":vista=0
         if not 0<=vista<len(tables):raise HTTPException(422,"Vista inválida")
         params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"])
+        if modo_periodo:params["modo_periodo"]=modo_periodo
         if reporte=="proyecciones" and proyeccion_pct is not None:params["proyeccion_pct"]=proyeccion_pct
         tabs="".join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables)) if len(tables)>1 else ""
         if reporte=="proyecciones" and len(tables)>1:
@@ -355,8 +365,16 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
         return html("Reportes",out)
     @m.app.get("/reportes-comerciales/archivo")
-    def archivo(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str=""):
+    def archivo(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str=""):
         actor(m,request)
+        familia=report_family(reporte,familia)
+        if not inicio and not fin:
+            try:
+                now=local_today();latest=None
+                if dest.is_file() and reporte!="disney":
+                    with closing(open_db(dest)) as db:latest=db.execute("SELECT MAX(fecha) FROM v WHERE fecha BETWEEN ? AND ?"+(" AND familia=?" if familia!="TODAS" else ""),(now.replace(day=1).isoformat(),now.isoformat(),*([familia] if familia!="TODAS" else []))).fetchone()[0]
+                inicio,fin,_=resolve_period(reporte,inicio,fin,latest)
+            except ValueError as ex:raise HTTPException(422,str(ex))
         if reporte=="proyecciones":
             try:inicio=date.fromisoformat(fin).replace(day=1).isoformat()
             except ValueError:raise HTTPException(422,"Fecha de cierre inválida")

@@ -107,14 +107,20 @@ def install(m,auth,layout,e,allow_import=True):
         if periodo and not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])",periodo):raise HTTPException(422,"Periodo inválido")
         folder=root/tipo
         periods=sorted((p.stem for p in folder.glob("20??-??.json")),reverse=True)
-        periodo=periodo or (periods[0] if periods else "")
+        from reportes_periodo_vigente import month
+        periodo=periodo or month()
         return (json.loads((folder/(periodo+".json")).read_text(encoding="utf-8")) if periodo in periods else None),periods
     @m.app.get("/reportes-comerciales/scorecard")
     def page(request:Request,tipo:str="ropa",periodo:str="",vista:int=0):
+        from reportes_periodo_vigente import month
+        periodo=periodo or month()
         u=auth(m,request);d,periods=get(tipo,periodo)
+        periods=sorted(set(periods+[periodo,month()]),reverse=True)
         nav='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a>'+''.join(f'<a class="btn {"primary" if k==tipo else ""}" href="/reportes-comerciales/scorecard?tipo={k}">{e(v)}</a>' for k,v in KINDS.items())+'</nav>'
         out=nav+'<h1>Scorecard · '+e(KINDS[tipo])+'</h1>'+'<p><a class="btn primary" href="/reportes-comerciales/scorecard/automatico?tipo='+tipo+'">Scorecard automático · Ventas, metas y existencias</a></p>'
-        if not d:return layout("Scorecard",out+'<section class=panel>Sin cierre publicado para esta línea y periodo. <a class="btn primary" href="/reportes-comerciales/administracion">Cargar Excel original</a></section>')
+        if not d:
+            out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Cierre mensual<select name=periodo>'+''.join(f'<option {"selected" if p==periodo else ""}>{e(p)}</option>' for p in periods)+'</select></label><button>Consultar</button></form>'
+            return layout("Scorecard",out+'<section class=panel>Sin cierre publicado para esta línea y periodo. <a class="btn primary" href="/reportes-comerciales/administracion">Cargar Excel original</a></section>')
         if not 0<=vista<len(d["vistas"]):raise HTTPException(422,"Vista inválida")
         v=d["vistas"][vista];periodo=d["periodo"]
         ctx=manual.context(d,v,norm);record=manual.latest(root,d,ctx)

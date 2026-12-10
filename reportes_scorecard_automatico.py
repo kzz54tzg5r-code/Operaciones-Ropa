@@ -63,7 +63,8 @@ def collect(db,tipo,periodo,corte=""):
     family=FAMILIES[tipo];meta=getmeta(db);sc=meta.get("scorecard",{});validate_metadata(meta)
     periods=sorted({r[0] for r in db.execute("SELECT DISTINCT substr(fecha,1,7) FROM v WHERE familia=?",(family,))}|{r[0] for r in sc.get("metas",[]) if r[1]==family},reverse=True)
     latest=db.execute("SELECT max(fecha) FROM v WHERE familia=?",(family,)).fetchone()[0]
-    periodo=periodo or (latest[:7] if latest else periods[0] if periods else "")
+    from reportes_periodo_vigente import month
+    periodo=periodo or month()
     if not period_ok(periodo):raise ValueError("Periodo inválido")
     y,m=map(int,periodo.split("-"));a=date(y,m,1);b=date(y,m,monthrange(y,m)[1])
     ds=[r[0] for r in db.execute("SELECT DISTINCT fecha FROM v WHERE familia=? AND fecha BETWEEN ? AND ? ORDER BY fecha",(family,a.isoformat(),b.isoformat()))]

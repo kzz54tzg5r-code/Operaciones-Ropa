@@ -120,17 +120,21 @@ def install(m,auth,layout,e):
         if not (root/"compradores_mensuales.sqlite").is_file():return None,[]
         with closing(connect(root)) as db:
             periods=[x[0] for x in db.execute("SELECT periodo FROM cierres WHERE tipo=? ORDER BY periodo DESC",(tipo,))]
-            p=periodo or (periods[0] if periods else "")
+            from reportes_periodo_vigente import month
+            p=periodo or month()
             r=db.execute("SELECT datos FROM cierres WHERE tipo=? AND periodo=?",(tipo,p)).fetchone()
         return (dict(json.loads(r[0]),periodo=p) if r else None),periods
     @m.app.get("/reportes-comerciales/comprador-mensual")
     def page(request:Request,tipo:str="vero",periodo:str="",vista:int=0):
+        from reportes_periodo_vigente import month
+        periodo=periodo or month()
         auth(m,request);d,ps=get(tipo,periodo)
+        ps=sorted(set(ps+[periodo,month()]),reverse=True)
         p=d["periodo"] if d else periodo
         out='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a><a class="btn primary" href="?tipo='+e(tipo)+'">INFO VERO</a></nav><h1>INFO VERO</h1>'
         out+='<nav aria-label="Reportes mensuales">'+''.join('<a class="btn '+("primary" if k==tipo else "")+'" href="?'+e(urlencode(dict(tipo=k,periodo=p)))+'"'+(' aria-current="page"' if k==tipo else '')+'>'+label+'</a>' for k,label in (("vero","Ropa mensual"),("lenceria","Lencería mensual")))+'</nav>'
         if not d:
-            if ps:out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Mes<select name=periodo>'+''.join(f'<option>{e(q)}</option>' for q in ps)+'</select></label><button>Consultar</button></form>'
+            if ps:out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Mes<select name=periodo>'+''.join(f'<option {"selected" if q==p else ""}>{e(q)}</option>' for q in ps)+'</select></label><button>Consultar</button></form>'
             return layout("INFO VERO",out+'<p class=notice>Sin archivo publicado para el periodo. Selecciona un mes disponible o carga el Excel original en Administración.</p>')
         if not 0<=vista<len(d["tablas"]):raise HTTPException(422,"Vista inválida")
         p=d["periodo"];out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Mes<select name=periodo>'+''.join(f'<option {"selected" if q==p else ""}>{e(q)}</option>' for q in ps)+'</select></label><button>Consultar</button></form><p class=muted>Fuente: '+e(d["archivo"])+' · '+e(d["hoja"])+'</p>'
