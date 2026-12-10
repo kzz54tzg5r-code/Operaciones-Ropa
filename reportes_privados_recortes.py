@@ -428,13 +428,15 @@ def build(db,d,a,b,r,where,args,previous):
 def cell_text_color(t,j,v,kind=""):
     if t.get("scorecard_excel"):
         bg=cell_color(t,j,v,kind)
-        return "#ffffff" if bg in ("#002060","#00b050","#c00000") else "#111111"
+        return "#ffffff" if bg in ("#002060","#00b050","#c00000","#5b9bd5") else "#111111"
     return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
 
 def cell_color(t,j,v,kind):
     if t.get("scorecard_excel"):
+        if kind in ("gap","innergap"):return "#ffffff"
         if j==0:return "#002060" if v else "#ffffff"
         if j==1:return "#dceaf4"
+        if kind=="cluster":return "#002060" if str(v) in ("A","C") else "#5b9bd5" if str(v) in ("B","D","E","F") else "#ffffff"
         if kind=="score":return "#e7e6e6"
         if kind=="rank" or kind=="header":return "#dceaf4"
         try:val=float(str(v).replace("%","").replace(",",""))
@@ -470,7 +472,7 @@ def row_spans(t):
         while i<len(rows):
             if not rows[i][0][0]:i+=1;continue
             end=i+1
-            while end<len(rows) and not rows[end][0][0]:end+=1
+            while end<len(rows) and not rows[end][0][0] and rows[end][1]!="gap":end+=1
             spans[i]=end-i;skip.update(range(i+1,end));i=end
         return spans,skip
     if t["merge"]:
@@ -489,7 +491,8 @@ def layout(t):
     for j,(h,k) in enumerate(zip(t["h"],t["k"])):
         vals=[fmt(row[j],k) for row,_ in t["rows"]]
         w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
-        if t.get("scorecard_excel"):w=max(w,72 if j>=2 else 65 if j==0 else 175)
+        if t.get("scorecard_excel"):
+            w=47 if j==0 else 210 if j==1 else max(74,min(110,w))
         widths.append(w)
     return widths
 def sales_period(d,a,b):
@@ -562,7 +565,7 @@ def advance_png(advance):
 def html(t,tag,links,tabs):
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
     out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
-    if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td[rowspan]{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:bold}</style>"
+    if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td.sc-block{padding:2px;position:relative;overflow:hidden}#rc-view .rc-matrix .sc-block-label{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:10px;font-weight:bold;line-height:1.15}#rc-view .rc-matrix td.sc-label{text-align:left;padding-left:5px;font-weight:normal;overflow-wrap:normal;word-break:normal}#rc-view .rc-matrix tr.sc-gap td,#rc-view .rc-matrix tr.sc-innergap td{height:8px;padding:0;border-color:#ddd}#rc-view .rc-matrix tr.sc-nombre td{height:34px;overflow-wrap:normal;word-break:normal;font-weight:normal}#rc-view .rc-matrix tr.sc-score td{height:28px}#rc-view .rc-matrix tr.sc-cluster td,#rc-view .rc-matrix tr.sc-nomina td,#rc-view .rc-matrix tr.sc-puesto td{font-size:11px}#rc-view .rc-matrix tr.sc-weight td.sc-label,#rc-view .rc-matrix tr.sc-budget td.sc-label,#rc-view .rc-matrix tr.sc-ddi_score td.sc-label{font-weight:bold}</style>"
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
@@ -576,15 +579,27 @@ def html(t,tag,links,tabs):
             if j==0 and i in skip:continue
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
             border_css="border-color:#666" if t.get("scorecard_excel") else "border-color:#111" if t.get("lenceria_original") else ""
-            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v,k)};{border_css}">{escape(fmt(v,f))}</td>')
+            content=escape(fmt(v,f))
+            cls="rc-text" if f=="t" else ""
+            if t.get("scorecard_excel"):
+                if j==0 and v:
+                    cls+=" sc-block"
+                    content='<span class=sc-block-label>'+escape(str(v))+'</span>'
+                elif j==1:cls+=" sc-label"
+                if k in ("gap","innergap"):content=""
+            out.append(f'<td{span} class="{cls}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v,k)};{border_css}">{content}</td>')
         out.append('</tr>')
     return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
+
+def row_heights(t,rh):
+    if not t.get("scorecard_excel"):return [rh]*len(t["rows"])
+    return [7 if kind in ("gap","innergap") else 28 if kind=="nombre" else 25 if kind=="score" else 22 if kind in ("rotation","coverage","supervisor") or kind=="weight" or (row[0] and kind not in ("growth","budget","ddi_score")) else 16 for row,kind in t["rows"]]
 
 def geometry(t,tag):
     from reportlab.pdfbase.pdfmetrics import stringWidth
     widths=layout(t);rw=sum(widths);pad=12;rh=14;head=16;bands=16 if t["bands"] else 0
     w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(t.get("note",NOTE),"Helvetica",8)+2*pad)
-    h=80+bands+head+rh*len(t["rows"])+64*len(t.get("fotos",[]))
+    h=80+bands+head+sum(row_heights(t,rh))+(86 if t.get("scorecard_excel") else 64)*len(t.get("fotos",[]))
     return widths,w,h,pad,rh,head,bands
 def pdf(t,tag):
     from reportlab.pdfgen import canvas
@@ -621,28 +636,42 @@ def pdf(t,tag):
     for ww,name in zip(widths,t["h"]):
         rect(x,top-head,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top-head,ww,head,font="Helvetica-Bold",color="#ffffff" if t["black"] else "#19365c");x+=ww
     top-=head
+    ph=86 if t.get("scorecard_excel") else 64
     if t.get("fotos"):
         from reportlab.lib.utils import ImageReader
         from PIL import Image
         for role,photos in t["fotos"]:
             x=x0
             for j,(ww,blob) in enumerate(zip(widths,photos)):
-                rect(x,top-64,ww,64,"#ffffff")
+                rect(x,top-ph,ww,ph,"#ffffff")
                 if blob:
                     with Image.open(BytesIO(blob)) as im:
-                        factor=min((ww-6)/im.width,58/im.height)
+                        factor=min((ww-6)/im.width,(ph-6)/im.height)
                         iw,ih=im.width*factor,im.height*factor
-                        c.drawImage(ImageReader(im),x+(ww-iw)/2,top-32-ih/2,iw,ih)
-                else:txt(role if j==0 else "—" if j==len(photos)-1 else "Sin foto",x,top-64,ww,64)
+                        c.drawImage(ImageReader(im),x+(ww-iw)/2,top-ph/2-ih/2,iw,ih)
+                elif not (t.get("scorecard_excel") and j==0):txt(role if j==0 else "—" if j==len(photos)-1 else "Sin foto",x,top-ph,ww,ph)
                 x+=ww
-            top-=64
-    spans,skip=row_spans(t)
+            top-=ph
+    spans,skip=row_spans(t);heights=row_heights(t,rh);offset=0
     for i,(r,kind) in enumerate(t["rows"]):
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
             if j==0 and i in skip:x+=ww;continue
-            hh=rh*spans.get(i,1) if j==0 else rh;y0=top-i*rh-hh
-            rect(x,y0,ww,hh,cell_color(t,j,v,kind),"#111111" if t.get("lenceria_original") else "#aab9cb");txt(fmt(v,k),x,y0,ww,hh,"left" if k=="t" else "right","Helvetica-Bold" if kind else "Helvetica",color=cell_text_color(t,j,v,kind));x+=ww
+            hh=sum(heights[i:i+spans.get(i,1)]) if j==0 else heights[i];y0=top-offset-hh
+            rect(x,y0,ww,hh,cell_color(t,j,v,kind),"#666666" if t.get("scorecard_excel") else "#111111" if t.get("lenceria_original") else "#aab9cb")
+            color=cell_text_color(t,j,v,kind)
+            if t.get("scorecard_excel") and j==0 and v:
+                c.saveState();c.translate(x+ww/2,y0+hh/2);c.rotate(90)
+                txt(fmt(v,k),-hh/2,-ww/2,hh,ww,font="Helvetica-Bold",size=8,color=color);c.restoreState()
+            elif t.get("scorecard_excel") and kind=="nombre" and j>=2 and v not in ("—",""):
+                from reportlab.lib.utils import simpleSplit
+                lines=simpleSplit(str(v),"Helvetica",8,ww-6)
+                for line_no,line in enumerate(lines[:3]):txt(line,x,y0+hh/2+(len(lines[:3])-1-2*line_no)*4-4,ww,8,size=8,color=color)
+            elif kind not in ("gap","innergap"):
+                align=("left" if j==1 else "center") if t.get("scorecard_excel") else "left" if k=="t" else "right"
+                txt(fmt(v,k),x,y0,ww,hh,align,"Helvetica-Bold" if kind else "Helvetica",size=12 if kind=="score" and t.get("scorecard_excel") else 8,color=color)
+            x+=ww
+        offset+=heights[i]
     txt(t.get("note",NOTE),12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
 
 def png(t,tag):
@@ -685,23 +714,37 @@ def _png(t,tag):
     for ww,name in zip(widths,t["h"]):
         rect(x,top,ww,head,"#111111" if t["black"] else "#b4c6e7");txt(name,x,top,ww,head,bold=True,color="#ffffff" if t["black"] else "#19365c");x+=ww
     top+=head
+    ph=86 if t.get("scorecard_excel") else 64
     for role,photos in t.get("fotos",[]):
         x=x0
         for j,(ww,blob) in enumerate(zip(widths,photos)):
-            rect(x,top,ww,64,"#ffffff")
+            rect(x,top,ww,ph,"#ffffff")
             if blob:
                 with Image.open(BytesIO(blob)) as source:
                     photo=source.convert("RGB")
-                    photo.thumbnail((max(1,round((ww-6)*scale)),max(1,round(58*scale))))
-                    im.paste(photo,(round((x+ww/2)*scale-photo.width/2),round((top+32)*scale-photo.height/2)))
-            else:txt(role if j==0 else "—" if j==len(photos)-1 else "Sin foto",x,top,ww,64)
+                    photo.thumbnail((max(1,round((ww-6)*scale)),max(1,round((ph-6)*scale))))
+                    im.paste(photo,(round((x+ww/2)*scale-photo.width/2),round((top+ph/2)*scale-photo.height/2)))
+            elif not (t.get("scorecard_excel") and j==0):txt(role if j==0 else "—" if j==len(photos)-1 else "Sin foto",x,top,ww,ph)
             x+=ww
-        top+=64
-    spans,skip=row_spans(t)
+        top+=ph
+    spans,skip=row_spans(t);heights=row_heights(t,rh);offset=0
     for i,(r,kind) in enumerate(t["rows"]):
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
             if j==0 and i in skip:x+=ww;continue
-            hh=rh*spans.get(i,1) if j==0 else rh;yy=top+i*rh
-            rect(x,yy,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,yy,ww,hh,"left" if k=="t" else "right",bool(kind),color=cell_text_color(t,j,v,kind));x+=ww
+            hh=sum(heights[i:i+spans.get(i,1)]) if j==0 else heights[i];yy=top+offset
+            rect(x,yy,ww,hh,cell_color(t,j,v,kind));color=cell_text_color(t,j,v,kind)
+            if t.get("scorecard_excel") and j==0 and v:
+                tile=Image.new("RGBA",(max(1,round(hh*scale)),max(1,round(ww*scale))),(0,0,0,0));dd=ImageDraw.Draw(tile);f=font(8,True)
+                if dd.textlength(str(v),font=f)>(hh-4)*scale:f=font(max(1,8*(hh-4)*scale/max(dd.textlength(str(v),font=f),1)),True)
+                dd.text((tile.width/2,tile.height/2),str(v),font=f,fill=color,anchor="mm");tile=tile.rotate(90,expand=True);im.paste(tile,(round(x*scale),round(yy*scale)),tile)
+            elif t.get("scorecard_excel") and kind=="nombre" and j>=2 and v not in ("—",""):
+                from reportlab.lib.utils import simpleSplit
+                lines=simpleSplit(str(v),"Helvetica",8,ww-6)[:3]
+                for line_no,line in enumerate(lines):txt(line,x,yy+hh/2+(line_no-(len(lines)-1)/2)*8-4,ww,8,size=8,color=color)
+            elif kind not in ("gap","innergap"):
+                align=("left" if j==1 else "center") if t.get("scorecard_excel") else "left" if k=="t" else "right"
+                txt(fmt(v,k),x,yy,ww,hh,align,bool(kind),size=12 if kind=="score" and t.get("scorecard_excel") else 8,color=color)
+            x+=ww
+        offset+=heights[i]
     txt(t.get("note",NOTE),12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()

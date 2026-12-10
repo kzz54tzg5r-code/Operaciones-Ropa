@@ -120,7 +120,10 @@ def matrix(tipo,data,record,puesto="",extra=None):
         rows.append(([group,label,*[fmt(x,f) for x in values],fmt(subtotal,f)],kind))
     def source(group,label,key,f,kind="",transform=lambda x:x,eligible=True):
         row(group,label,[transform(r[key]) if eligible and r[key] is not None else None for r in rs],kind,f,transform(total[key]) if eligible and total[key] is not None else None)
-    def weight(label):row("",label,pending,"weight")
+    def gap(kind="gap"):rows.append(([""]*(n+3),kind))
+    def weight(label):
+        row("",label,pending,"weight")
+        gap()
     def captured(group,label,key,f,kind):
         values=extra.get(key,{}).get("valores",{})
         row(group,label,[values[s]/100 if f=="%" and s in values else values.get(s) for s in stores],kind,f)
@@ -128,13 +131,18 @@ def matrix(tipo,data,record,puesto="",extra=None):
         row(group,"RESULTADO "+metric,[record["valores"][s]/100 if s in record["valores"] else None for s in stores],"promo","%")
         weight("PONDERACIÓN ("+percent+"%)")
     y=int(data["periodo"][:4]);month=int(data["periodo"][5:]);day=monthrange(y,month)[1]
-    row("","PUESTO",[VIEWS[puesto][1]]*n,"header")
+    row("","CLUSTER",pending,"cluster")
+    row("","NÓMINA",pending,"nomina")
+    row("","NOMBRE:",pending,"nombre")
+    row("","PUESTO",[VIEWS[puesto][1]]*n,"puesto")
     row("","RANKING",pending,"rank")
     row("","PORCENTAJE CUMPLIMIENTO:",pending,"score")
+    gap()
     if puesto in ("gerente","ol"):
         source("PRESUPUESTO VS META","VENTA "+str(y-1),"anterior","$")
         source("","VENTA "+str(y),"venta","$")
         source("","% VARIACIÓN","crecimiento","%","growth")
+        gap("innergap")
         source("","PRESUPUESTO AL "+str(day),"meta","$",eligible=data["complete"])
         source("","PRESUPUESTO TOTAL MES","meta","$")
         row("","DIFERENCIA",[r["venta"]-r["meta"] if data["complete"] and r["venta"] is not None and r["meta"] is not None else None for r in rs],"","$",total["venta"]-total["meta"] if data["complete"] and total["venta"] is not None and total["meta"] is not None else None)
@@ -164,7 +172,8 @@ def matrix(tipo,data,record,puesto="",extra=None):
             weight("PONDERACIÓN (10%)")
             promo("3X2","3X2","10")
     months="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
-    t=table("SCORECARD TIENDAS "+VIEWS[puesto][2].upper()+" · "+months[month-1],["BLOQUE",months[month-1]+" "+str(y),*stores,"TOTAL 17 TIENDAS"],["t"]*(n+3),rows)
+    if rows and rows[-1][1]=="gap":rows.pop()
+    t=table("SCORECARD TIENDAS "+VIEWS[puesto][2].upper()+" · "+months[month-1],["",months[month-1]+" "+str(y),*stores,"TOTAL 17 TIENDAS"],["t"]*(n+3),rows)
     t["scorecard_excel"]=True
     t["note"]="— = pendiente. Ponderaciones y ranking sin calcular hasta validar las reglas y fuentes. Presupuesto al cierre solo para meses completos."
     return t

@@ -5,7 +5,7 @@ from pathlib import Path
 from html import escape
 from io import BytesIO
 from urllib.parse import urlencode
-import base64,re,sqlite3,shutil,unicodedata,zipfile
+import base64,re,sqlite3,shutil,unicodedata,zipfile,json
 from fastapi import Request,HTTPException
 from starlette.concurrency import run_in_threadpool
 
@@ -49,9 +49,39 @@ def save(root,tipo,periodo,rol,tienda,blob,actor):
         db.execute("CREATE TABLE IF NOT EXISTS fotos(tipo TEXT,periodo TEXT,rol TEXT,tienda TEXT,foto BLOB,actor TEXT, PRIMARY KEY(tipo,periodo,rol,tienda))")
         db.execute("INSERT INTO fotos VALUES(?,?,?,?,?,?) ON CONFLICT(tipo,periodo,rol,tienda) DO UPDATE SET foto=excluded.foto,actor=excluded.actor",(tipo,periodo,rol,tienda,buf.getvalue(),actor))
         db.commit()
+def identity_table(db):
+    db.execute("CREATE TABLE IF NOT EXISTS identidades(tipo TEXT,periodo TEXT,rol TEXT,tienda TEXT,cluster TEXT,nomina TEXT,nombre TEXT,puesto TEXT,actor TEXT, PRIMARY KEY(tipo,periodo,rol,tienda))")
+def identities(root,tipo,periodo,rol):
+    if not valid(tipo,periodo,rol) or not dbpath(root).is_file():return {}
+    with closing(sqlite3.connect(dbpath(root),timeout=5)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='identidades'").fetchone():return {}
+        return {s:dict(cluster=c,nomina=n,nombre=nm,puesto=p) for s,c,n,nm,p in db.execute("SELECT tienda,cluster,nomina,nombre,puesto FROM identidades WHERE tipo=? AND rol=? AND periodo<=? ORDER BY periodo",(tipo,rol,periodo))}
+def validate_identities(payload):
+    if not isinstance(payload,list) or len(payload)>102:raise ValueError("Datos de responsables inválidos")
+    valid_stores={r[0] for r in stores()};seen=set();rows=[]
+    for item in payload:
+        if not isinstance(item,dict) or set(item)!={"tipo","periodo","rol","tienda","cluster","nomina","nombre","puesto"} or not all(isinstance(v,str) for v in item.values()):raise ValueError("Registro inválido")
+        t,p,r,s=(item[k] for k in ("tipo","periodo","rol","tienda"))
+        if not valid(t,p,r) or s not in valid_stores or (t,p,r,s) in seen:raise ValueError("Tienda, puesto o periodo inválido")
+        seen.add((t,p,r,s))
+        cl,nu,nm,pu=(item[k].strip() for k in ("cluster","nomina","nombre","puesto"))
+        if not re.fullmatch(r"[A-Z0-9]{0,4}",cl) or not re.fullmatch(r"[0-9]{0,20}",nu) or len(nm)>120 or len(pu)>50 or any(ord(ch)<32 for ch in nm+pu):raise ValueError("Dato de responsable inválido")
+        rows.append((t,p,r,s,cl,nu,nm,pu))
+    return rows
 def attach(t,root,tipo,periodo,roles):
     t=dict(t)
     t["fotos"]=[]
+    if t.get("scorecard_excel") and roles:
+        info=identities(root,tipo,periodo,roles[0])
+        rows=[]
+        for old,kind in t["rows"]:
+            row=list(old)
+            if kind in ("cluster","nomina","nombre","puesto"):
+                for j in range(2,len(row)-1):
+                    person=info.get(canonical(t["h"][j]),{})
+                    if kind in person:row[j]=person[kind] or "—"
+            rows.append((row,kind))
+        t["rows"]=rows
     for role in roles:
         data=load(root,tipo,periodo,role)
         headers=t["h"]
@@ -77,10 +107,10 @@ def panel(root,tipo,periodo,roles,editable):
         '<label>Puesto<select name=rol required>'+ropts+'</select></label> '
         '<label>Fotografía<input name=foto type=file accept="image/jpeg,image/png,image/webp" required></label> '
         '<button type=submit>Guardar / cambiar foto</button><p id=scorephotostatus role=status></p></form>'
-        '<hr><h3>Importar fotografías originales en bloque</h3><p>Selecciona el paquete ZIP preparado de Scorecard. Conserva las fotografías ya registradas en el mismo mes y puesto.</p>'
-        '<form id=scorephotobulk><input type=file name=paquete accept=".zip,application/zip" required> <button type=submit>Importar fotografías</button><p id=scorephotobulkstatus role=status></p></form></details></section>'
+        '<hr><h3>Importar responsables y fotografías originales en bloque</h3><p>Selecciona el ZIP de Scorecard con cluster, nómina, nombre, puesto y fotografías. Conserva los registros existentes del mismo mes y puesto.</p>'
+        '<form id=scorephotobulk><input type=file name=paquete accept=".zip,application/zip" required> <button type=submit>Importar responsables</button><p id=scorephotobulkstatus role=status></p></form></details></section>'
         '<script>(function(){const f=document.getElementById("scorephoto");if(!f)return;f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),s=document.getElementById("scorephotostatus"),file=f.elements.foto.files[0];if(!file||file.size>5242880){s.textContent="Selecciona una imagen de máximo 5 MB.";return}b.disabled=true;try{const r=await fetch("/api/reportes-comerciales/scorecard/foto?'+cfg+'&"+new URLSearchParams({tienda:f.elements.tienda.value,rol:f.elements.rol.value}),{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});const j=await r.json();if(!r.ok){s.textContent=typeof j.detail==="string"?j.detail:"No se guardó la foto.";return}location.reload()}catch(e){s.textContent="No se pudo guardar; revisa tu conexión."}finally{b.disabled=false}}})();</script>'
-        '<script>(function(){const f=document.getElementById("scorephotobulk");if(!f)return;f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),s=document.getElementById("scorephotobulkstatus"),file=f.elements.paquete.files[0];if(!file||file.size>8388608){s.textContent="Selecciona un ZIP de máximo 8 MB.";return}b.disabled=true;try{const r=await fetch("/api/reportes-comerciales/scorecard/fotos-importar",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});const j=await r.json();if(!r.ok){s.textContent=typeof j.detail==="string"?j.detail:"No se importaron las fotografías.";return}alert("Fotografías importadas: "+j.importadas+". Existentes conservadas: "+j.existentes);location.reload()}catch(e){s.textContent="No se pudo importar; revisa tu conexión."}finally{b.disabled=false}}})();</script>')
+        '<script>(function(){const f=document.getElementById("scorephotobulk");if(!f)return;f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),s=document.getElementById("scorephotobulkstatus"),file=f.elements.paquete.files[0];if(!file||file.size>8388608){s.textContent="Selecciona un ZIP de máximo 8 MB.";return}b.disabled=true;try{const r=await fetch("/api/reportes-comerciales/scorecard/fotos-importar",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file});const j=await r.json();if(!r.ok){s.textContent=typeof j.detail==="string"?j.detail:"No se importaron las fotografías.";return}alert("Fotografías importadas: "+j.importadas+". Responsables importados: "+(j.responsables||0)+". Existentes conservados: "+(j.existentes+(j.responsables_existentes||0)));location.reload()}catch(e){s.textContent="No se pudo importar; revisa tu conexión."}finally{b.disabled=false}}})();</script>')
 def html_rows(t):
     out=[]
     for role,photos in t.get("fotos",[]):
@@ -98,12 +128,15 @@ def html_rows(t):
     return "".join(out)
 def import_zip(root,blob,actor):
     from PIL import Image,ImageOps,UnidentifiedImageError
-    rows=[];seen=set()
+    rows=[];seen=set();people=[];has_people=False
     try:
         with zipfile.ZipFile(BytesIO(blob)) as z:
             infos=z.infolist()
             if not 1<=len(infos)<=102 or sum(i.file_size for i in infos)>16*1024*1024:raise ValueError("Paquete fuera de límite")
             for info in infos:
+                if info.filename=="responsables.json":
+                    if has_people or info.file_size>128*1024:raise ValueError("Archivo de responsables inválido")
+                    people=validate_identities(json.loads(z.read(info)));has_people=True;continue
                 parts=info.filename.split("/")
                 if len(parts)!=4 or not parts[3].endswith(".jpg") or info.is_dir() or info.file_size>MAX:raise ValueError("Ruta de fotografía inválida")
                 tipo,periodo,rol,name=parts;tienda=name[:-4]
@@ -123,8 +156,11 @@ def import_zip(root,blob,actor):
         db.execute("CREATE TABLE IF NOT EXISTS fotos(tipo TEXT,periodo TEXT,rol TEXT,tienda TEXT,foto BLOB,actor TEXT, PRIMARY KEY(tipo,periodo,rol,tienda))")
         db.execute("BEGIN IMMEDIATE")
         cur=db.executemany("INSERT OR IGNORE INTO fotos VALUES(?,?,?,?,?,?)",rows)
-        count=cur.rowcount;db.commit()
-    return {"importadas":count,"existentes":len(rows)-count}
+        count=cur.rowcount
+        identity_table(db)
+        pcur=db.executemany("INSERT OR IGNORE INTO identidades VALUES(?,?,?,?,?,?,?,?,?)",[(*r,actor) for r in people]);pcount=pcur.rowcount
+        db.commit()
+    return {"importadas":count,"existentes":len(rows)-count,"responsables":pcount,"responsables_existentes":len(people)-pcount}
 
 def install(m,auth,root):
     @m.app.post("/api/reportes-comerciales/scorecard/fotos-importar")
