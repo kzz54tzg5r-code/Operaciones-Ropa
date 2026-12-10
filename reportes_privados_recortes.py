@@ -425,11 +425,10 @@ def build(db,d,a,b,r,where,args,previous):
         rank["note"]=note_text;rank["center"]=True
         return [full]
     src=sorted_rows(sources(["familia",group_expr()]));c,o,i=combine(src)
-    from reportes_oferta_inventario import regroup
-    raw=inventory(["familia",group_expr()])
-    regrouped,oferta_covered=regroup(db,cut,d.get("familia","TODAS"),d.get("tienda","TODAS"),raw)
+    from reportes_ejecutivo_homologacion import stock as executive_inventory
+    regrouped,oferta_covered,legacy_offer=executive_inventory(db,cut,d.get("familia","TODAS"),d.get("tienda","TODAS"),where,args)
     seen_groups={k for k,_,_,_ in src}
-    src=[(k,cc,oo,regrouped.get(k,(None,)*3)) for k,cc,oo,ii in src]
+    src=[(k,cc,oo,regrouped.get(k,(None,)*3)) for k,cc,oo,ii in src if k in regrouped or any(v not in (None,0) for v in (*cc,*oo))]
     for k,ii in regrouped.items():
         if k not in seen_groups:src.append((k,(0,)*4 if current_ok else (None,)*4,(0,)*4 if old_ok else (None,)*4,ii))
     src=sorted_rows(src)
@@ -455,7 +454,8 @@ def build(db,d,a,b,r,where,args,previous):
         t["executive_compact"]=True
         t["executive_part"]=part
         t["note"]="REVISIÓN NO OFICIAL · DDI = EX / SUG 7 cuando el sugerido es positivo; inventario según corte provisional. — = sin dato."
-    groups["note"]+=" TOONS ROPA oculto; sus cifras permanecen en los totales."
+    groups["note"]+=" Inventario OL homologado por grupo y subcategoría; licencias y demás coincidencias ambiguas permanecen en su grupo original. TOONS ROPA oculto."
+    if legacy_offer:groups["note"]+=" Corte con Oferta antigua: reconvertir para separar subcategorías afectadas."
     if oferta_covered:groups["note"]+=" OFERTA incluye estatus OFERTA y OUTLET en "+", ".join(sorted(oferta_covered))+"; sin duplicar EX/SUG 7."
     if oferta_missing:groups["note"]+=" OFERTA: sin registros asociados; reconvertir el corte original con Estatus."
     return [groups,ranking]

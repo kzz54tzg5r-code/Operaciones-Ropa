@@ -73,8 +73,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
             db.execute("CREATE TABLE v(fecha TEXT,tienda TEXT,familia TEXT,grupo TEXT,subcat TEXT,disney INTEGER,piezas REAL,dev REAL,pesos REAL,costo REAL,PRIMARY KEY(fecha,tienda,familia,grupo,subcat,disney)) WITHOUT ROWID")
             db.execute("CREATE TABLE i(fecha TEXT,tienda TEXT,familia TEXT,grupo TEXT,subcat TEXT,disney INTEGER,existencia REAL,transito REAL,total REAL,inversion REAL,sug7 REAL,invalidas REAL,PRIMARY KEY(fecha,tienda,familia,grupo,subcat,disney)) WITHOUT ROWID")
             db.execute("CREATE TABLE meta(json TEXT)")
-            raw=f.readline(65537);expanded+=len(raw)
-            if len(raw)>65536:raise ValueError("Encabezado demasiado grande")
+            raw=f.readline(1048577);expanded+=len(raw)
+            if len(raw)>1048576:raise ValueError("Encabezado demasiado grande")
             meta=json.loads(raw)
             if not isinstance(meta,dict) or meta.get("schema")!="PS_RC_AGREGADO_1" or meta.get("estado")!="REVISION_NO_OFICIAL":raise ValueError("Paquete no reconocido")
             if fuente in ("ventas","existencias") and "disney_catalogo_revision" in meta:

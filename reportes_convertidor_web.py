@@ -100,7 +100,7 @@ async function convert(data,ids){
     let [shop,fam,grp,sub,art]=dims.map(c=>dim(row[c]));
     if(!["ROPA","OTROS"].includes(fam)){if(inv?!ic.some(c=>num(row[c])):labels.every(k=>!num(row[tm.get(k)]))&&!days.some(([,cols])=>cols.some(c=>num(row[c]))))continue;fail("Familia no reconocida en "+name+" fila "+nr)}
     let disney=Number(ids.has(id(art)));seen.add(fam);
-    if(inv){let vals=ic.map(c=>num(row[c]));plus(agg,[data.cut,shop,fam,grp,sub,disney],[...vals,Number(shop==="-"||!id(art)||art==="-")]);if(["OFERTA","OUTLET"].includes(norm(row[statusCol])))plus(offers,[data.cut,fam,shop,grp],[vals[0],vals[4]])}
+    if(inv){let vals=ic.map(c=>num(row[c]));plus(agg,[data.cut,shop,fam,grp,sub,disney],[...vals,Number(shop==="-"||!id(art)||art==="-")]);if(["OFERTA","OUTLET"].includes(norm(row[statusCol])))plus(offers,[data.cut,fam,shop,grp,sub],[vals[0],vals[4]])}
     else{
      if(shop==="-"||!id(art)||art==="-")fail("Tienda o ID vacío en "+name+" fila "+nr);
      let actual=[0,0,0,0];for(const [day,cols] of days){let vals=cols.map(c=>num(row[c]));if(vals.some(Boolean))plus(agg,[day,shop,fam,grp,sub,disney],vals);for(let j=0;j<4;j++)actual[j]+=vals[j]}
@@ -114,8 +114,8 @@ async function convert(data,ids){
   }if(!valid)fail("No se reconoce ninguna hoja seleccionada en "+file.name);
  }
  if(!agg.size)fail("Sin registros para convertir");
- const offerRows=[...offers].map(([key,vals])=>[...JSON.parse(key),...vals]);const offerTotals=[0,0];for(const row of offerRows){offerTotals[0]+=row[4];offerTotals[1]+=row[5]}
- return {agg,extra:{fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{oferta_inventario:{version:1,cortes:[...families].map(f=>[data.cut,f]),filas:offerRows}}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff,oferta:offerTotals}};
+ const offerRows=[...offers].map(([key,vals])=>[...JSON.parse(key),...vals]);const offerTotals=[0,0];for(const row of offerRows){offerTotals[0]+=row[5];offerTotals[1]+=row[6]}
+ return {agg,extra:{fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{oferta_inventario:{version:2,cortes:[...families].map(f=>[data.cut,f]),filas:offerRows}}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff,oferta:offerTotals}};
 }
 async function pack(kind,result){
  const k=kind==="ventas"?"v":"i",counts={v:0,i:0},tot={v:[0,0,0,0],i:[0,0,0,0,0,0]},enc=new TextEncoder(),cs=new CompressionStream("gzip"),writer=cs.writable.getWriter(),out=new Response(cs.readable).blob();
@@ -123,7 +123,7 @@ async function pack(kind,result){
  async function flush(){if(batch.length){await writer.write(enc.encode(batch.join("")));batch=[];bytes=0}}
  async function emit(obj,max=4096){let line=JSON.stringify(obj)+"\n",len=enc.encode(line).length;expanded+=len;if(len>max||expanded>160*1024*1024)fail("Paquete supera límite del servidor");batch.push(line);bytes+=len;if(bytes>=262144)await flush()}
  try{
-  await emit({schema:"PS_RC_AGREGADO_1",estado:"REVISION_NO_OFICIAL",corte_provisional:true,scorecard:{version:1,metas:[],modelos:[]},...result.extra},65536);
+  await emit({schema:"PS_RC_AGREGADO_1",estado:"REVISION_NO_OFICIAL",corte_provisional:true,scorecard:{version:1,metas:[],modelos:[]},...result.extra},1048576);
   for(const [key,vals] of result.agg){if(vals.some(v=>!Number.isFinite(v)||Math.abs(v)>1e15))fail("Importe agregado fuera de rango");await emit([k,...JSON.parse(key),...vals]);counts[k]++;for(let j=0;j<vals.length;j++)tot[k][j]+=vals[j]}
   await emit({fin:true,filas:counts,totales:tot});await flush();await writer.close();const blob=await out;if(blob.size>16*1024*1024)fail("El paquete excede 16 MB. Divide por meses completos.");return {blob,counts,tot,summary:result.summary};
  }catch(e){try{await writer.abort()}catch(_){}try{await out}catch(_){}throw e}
