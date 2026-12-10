@@ -116,6 +116,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
             if not done:raise ValueError("Paquete incompleto")
             from reportes_oferta_inventario import validate as validate_oferta,merge as merge_oferta,KEY as oferta_key
             oferta_scope=validate_oferta(meta,db,fuente)
+            from reportes_basicos_modelo import validate as validate_basic,merge as merge_basic,KEY as basic_key
+            basic_scope=validate_basic(meta,db,fuente)
             ol_scope={k:[r[0] for r in db.execute("SELECT DISTINCT fecha FROM "+k+" WHERE familia='OTROS'")] for k in ("v","i")}
             ol_verified=bool(meta.get("disney_catalogo_revision")) and fuente in ("ventas","existencias")
             if fuente!="agregado":
@@ -166,6 +168,7 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                     meta["corte_provisional"]=bool(original.get("corte_provisional",True))
                     meta[oferta_key]=merge_oferta(old,original,oferta_scope)
                 if chosen:
+                    meta[basic_key]=merge_basic(old,original,basic_scope,chosen)
                     coverage=dict(old.get("disney_ol_cobertura",{}))
                     coverage[chosen]=sorted((set(coverage.get(chosen,[]))-set(ol_scope[chosen]))|(set(ol_scope[chosen]) if ol_verified else set()))
                     meta["disney_ol_cobertura"]=coverage
@@ -220,13 +223,17 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
         if recovered_cut and recovered_cut not in cuts:cuts=sorted(set(cuts+[recovered_cut]),reverse=True)
         usable=sorted(set(ol_coverage.get("i",[]))|({recovered_cut} if recovered_cut else set()),reverse=True)
         if not cut and usable:cut=usable[0]
+    if r=="basicos":
+        from reportes_basicos_modelo import read as read_basic,cuts as basic_cuts
+        basic_data=read_basic(db);cuts=basic_cuts(basic_data)
+        if cut not in cuts:cut=cuts[0] if cuts else ""
     if cut and cut not in cuts:raise ValueError("Corte no disponible")
     if not cut:cut=cuts[0] if cuts else ""
     result=dict(stores=stores,cuts=cuts,cut=cut)
     if r=="basicos":
         from reportes_basicos_historico import build,STORES
         result["stores"]=list(STORES)
-        try:tables=build(a,b,t)
+        try:tables=build(a,b,t,basic_data,cut)
         except (ValueError,OSError,TypeError,KeyError) as ex:
             result["blocked"]="No se pudo verificar el histórico de Básicos: "+str(ex);return result
         if not tables:
@@ -342,7 +349,7 @@ def install(m,legacy_imports=False):
         proyeccion_pct=d.get("proyeccion_pct")
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         if reporte=="basicos":
-            form=f'<form class="filters panel"><input type=hidden name=reporte value="basicos"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="ROPA"><input type=hidden name=vista value="{vista}"><label>Histórico hasta el mes<input type=month value="{fin[:7]}" onchange="this.form.inicio.value=this.value+\'-01\';this.form.fin.value=this.value+\'-01\'"></label><label>Tienda<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><button>Consultar</button></form><p class=panel>Histórico original por modelo y tienda. Diciembre y el inventario actual requieren la fuente detallada por modelo.</p>'
+            form=f'<form class="filters panel"><input type=hidden name=reporte value="basicos"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="ROPA"><input type=hidden name=vista value="{vista}"><label>Histórico hasta el mes<input type=month value="{fin[:7]}" onchange="this.form.inicio.value=this.value+\'-01\';this.form.fin.value=this.value+\'-01\'"></label><label>Tienda<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         if reporte=="disney":
             years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
             opts=options([(y,y) for y in years],inicio[:4])
@@ -370,11 +377,11 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
 })();</script>"""
         if reporte=="proyecciones":
             form=form.replace("<button>Consultar</button>",f'<label>Ajuste % de tendencia<input type="number" name="proyeccion_pct" min="0" max="1000" step="1" title="100% conserva tendencia real; 50% aplica la mitad a los días pendientes" value="{e(str(proyeccion_pct)) if proyeccion_pct is not None else "100"}"></label><button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
-        out=nav+'<h1>'+e(REPORTS[reporte])+'</h1><p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>'+form
+        out=nav+'<h1>'+e(REPORTS[reporte])+'</h1>'+('' if reporte=="basicos" else '<p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>')+form
         if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
         v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None
         items=[("Venta neta",fmt(v)),("Año anterior",fmt(o)),("Crecimiento",fmt(v/o-1,"%") if o and v is not None and d["complete"] else "—"),("Piezas",fmt(p,"n")),("Devoluciones",fmt(dev,"n")),("Utilidad",fmt(profit)),("Margen",fmt(profit/v,"%") if v and profit is not None else "—"),("Existencia",fmt(ex,"n")),("Tránsito",fmt(tr,"n")),("Inversión",fmt(inv)),("DDI S7",f"{ex/s7:.1f}" if ex is not None and s7 and not bad else "Pendiente")]
-        if not d["complete"]:out+='<p class=notice>Periodo incompleto: no interpretar como cierre.</p>'
+        if not d["complete"] and reporte!="basicos":out+='<p class=notice>Periodo incompleto: no interpretar como cierre.</p>'
         from reportes_privados_recortes import html as matrix_html,note
         tables=d["recortes"]
         if reporte=="disney":vista=0

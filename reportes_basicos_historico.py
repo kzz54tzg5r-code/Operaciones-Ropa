@@ -38,7 +38,9 @@ def load():
         data[code]=(stores,prior,original)
     return data
 
-def build(a,b,shop):
+def build(a,b,shop,data=None,cut=""):
+    from reportes_basicos_modelo import current
+    data=data or {}
     from reportes_privados_recortes import table,total,growth
     end=date.fromisoformat(b)
     if end.year!=2026 or end.month<5:return []
@@ -52,31 +54,44 @@ def build(a,b,shop):
     def extract(v):
         return list(v[:2*available])+[None,None]*(count-available)
     def sum_pair(v):
-        return list(total([(v[i],v[i+1]) for i in range(0,2*available,2)],2))
+        return list(total([(v[i],v[i+1]) for i in range(0,2*count,2)],2))
     def summed(stores,original):
         return original if shop=="TODAS" else total([stores[n] for n in names],14)
-    msg="Fuente: VENTA BASICOS OTOÑO.xlsx, histórico mensual de las 14 hojas visibles (mayo–noviembre 2026). No es venta de un rango diario; diciembre pendiente de clasificación por modelo. EX/SUG 7/DDI del corte actual no disponibles. Los modelos ocultos y hojas especiales no se incluyen."
-    rows=[];details=[];summaries=[]
+    msg="Histórico mensual del Excel original; diciembre según Modelo. DDI = EX TOTAL / SUG 7. Inventario: "+(cut or "sin corte disponible")+". 14 modelos visibles; 17 tiendas."
+    rows=[];details=[];summaries=[];coverage=set()
     for code,label in MODELS:
         stores,prior,original=history[code]
-        sums=extract(summed(stores,original));summaries.append(sums)
-        rows.append(([label,*sums,*sum_pair(sums)],""))
-        ordered=sorted(names,key=lambda n:(-(sum_pair(extract(stores[n]))[0] or 0),n))
+        model_rows={}
+        inv_rows=[]
+        for n in names:
+            dec,days,inv=current(data,2026,12,code,n,cut)
+            if count==8:coverage.update(days)
+            v=extract(stores[n])
+            if count==8:v[-2:]=dec
+            model_rows[n]=(v,inv);inv_rows.append(inv[:2])
+        sums=extract(summed(stores,original))
+        if count==8:sums[-2:]=total([model_rows[n][0][-2:] for n in names],2)
+        ex,sug=total(inv_rows,2)
+        stock=[ex,sug,ex/sug if ex is not None and sug and sug>0 else None]
+        summaries.append([*sums,ex,sug])
+        rows.append(([label,*sums,*sum_pair(sums),*stock],""))
+        ordered=sorted(names,key=lambda n:(-(sum_pair(model_rows[n][0])[0] or 0),n))
         detail=[]
         for rank,n in enumerate(ordered,1):
-            v=extract(stores[n]);detail.append(([rank,n,*v,*sum_pair(v),None,None,None],""))
-        detail.append(([None,"TOTAL 2026",*sums,*sum_pair(sums),None,None,None],"grand"))
+            v,inv=model_rows[n];detail.append(([rank,n,*v,*sum_pair(v),*inv],""))
+        detail.append(([None,"TOTAL 2026",*sums,*sum_pair(sums),*stock],"grand"))
         if shop=="TODAS":
             old=extract(prior)
             detail.append(([None,"TOTAL 2025",*old,*sum_pair(old),None,None,None],"total"))
             v=[None if not old[i] else f"{growth(sums[i],old[i]):.1%}" if sums[i] is not None else None for i in range(len(sums))]
-            oldpair=sum_pair(old);newpair=sum_pair(sums)
+            oldpair=sum_pair(old);newpair=sum_pair([sums[i] if old[i] is not None else None for i in range(len(sums))])
             v.extend([f"{growth(newpair[j],oldpair[j]):.1%}" if oldpair[j] and newpair[j] is not None else None for j in range(2)])
             detail.append(([None,"% VAR",*v,None,None,None],"variation"))
-        t=table(label,["RANK","TIENDA"]+headers+["EX TOTAL","SUG 7","DDI"],["n","t"]+["$","n"]*pairs+["n","d","d"],detail,[("",2)]+bands+[("INVENTARIO",3)],black=True,ddi=(2+2*pairs+2,))
+        t=table(label,["RANK","TIENDA"]+headers+["EX TOTAL","SUG 7","DDI"],["n","t"]+["$","n"]*pairs+["n","n","n"],detail,[("",2)]+bands+[("INVENTARIO",3)],black=True,ddi=(2+2*pairs+2,))
         t["note"]=msg;t["center"]=True;details.append(t)
-    sums=list(total(summaries,2*count))
-    rows.append((["TOTAL",*sums,*sum_pair(sums)],"grand"))
-    t=table("BÁSICOS OTOÑO · RESUMEN POR MODELO",["MODELO"]+headers,["t"]+["$","n"]*pairs,rows,[("",1)]+bands,black=True)
-    t["note"]=msg;t["center"]=True
+    allvals=list(total(summaries,2*count+2));sums=allvals[:2*count];ex,sug=allvals[-2:]
+    rows.append((["TOTAL",*sums,*sum_pair(sums),ex,sug,ex/sug if ex is not None and sug and sug>0 else None],"grand"))
+    t=table("BÁSICOS OTOÑO · RESUMEN POR MODELO",["MODELO"]+headers+["EX TOTAL","SUG 7","DDI"],["t"]+["$","n"]*pairs+["n","n","n"],rows,[("",1)]+bands+[("INVENTARIO",3)],black=True,ddi=(len(headers)+3,))
+    suffix=(" Diciembre: "+str(len(coverage))+" días disponibles hasta "+max(coverage)+".") if coverage else (" Diciembre sin datos por modelo." if count==8 else "")
+    for tab in [t,*details]:tab["note"]=msg+suffix;tab["center"]=True
     return [t,*details]

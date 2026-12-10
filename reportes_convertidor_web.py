@@ -74,7 +74,7 @@ async function book(file){
 }
 function plus(agg,key,vals){let k=JSON.stringify(key),old=agg.get(k);if(old){for(let j=0;j<vals.length;j++)old[j]+=vals[j]}else{agg.set(k,vals.slice());if(agg.size>MAX)fail("Más de 800,000 filas agregadas. Divide por meses completos.")}}
 async function convert(data,ids){
- let agg=new Map(),offers=new Map(),scope=new Set(),src=[],count=0,diff=[0,0,0,0],families=new Set(),inv=data.kind==="existencias";
+ let agg=new Map(),offers=new Map(),basic=new Map(),basicDates=new Set(),scope=new Set(),src=[],count=0,diff=[0,0,0,0],families=new Set(),inv=data.kind==="existencias";
  const labels=["VENTAS NETA PZS","DEV PZS","VENTA NETA EN $","VENTA COSTO"];
  if(inv&&!dateOk(data.cut))fail("Indica la fecha real de corte");
  for(const file of data.files){
@@ -86,7 +86,8 @@ async function convert(data,ids){
    if(!inv){const second=await it.next();if(second.done)continue;hdr=second.value[1]}
    if(!Object.values(hdr).some(v=>norm(v)===(inv?"EXISTENCIA TIENDA":"FAMILIA RLN"))){await it.return();continue}
    let dims=(inv?["Tienda","Familia","Grupo","SubCategoría","ID_Art"]:["Tienda","Familia RLN","Grupo RLN","Sub Categoria","Id Art"]).map(x=>col(hdr,x));
-   let days=[],tm=new Map(),ic=[],seen=new Set(),n=0,statusCol=null;
+   let days=[],tm=new Map(),ic=[],seen=new Set(),n=0,statusCol=null,modelCol=col(hdr,"Modelo");
+   const basicModels=new Set("S148 S149 NOEL 0345 SID NGER L18D V96 3001 1214 178M HOLI 9240 HC10".split(" ")),basicStores=new Set("AGUASCALIENTES|ARCO NORTE|CENTRO HISTORICO|ECATEPEC|GUADALAJARA|GUADALAJARA MIRAVALLE|IXTAPALUCA|IZTAPALAPA|LEON|NAUCALPAN|OLIVAR DEL CONDE|PUEBLA|PUEBLA SUR|QUERETARO|TOLUCA|VALLEJO|VERACRUZ".split("|"));
    if(inv){ic=["Existencia Tienda","Existencia Tránsito","Existencia Total","Inversión (Precio Neto Sin Iva)","Sugerido 7"].map(x=>col(hdr,x));statusCol=col(hdr,"Estatus");scope.add(data.cut)}
    else{
     let dates=new Map();for(const [c,v] of Object.entries(h1)){let d=dateSerial(v);if(d){if(!dates.has(d))dates.set(d,[]);dates.get(d).push(c)}}
@@ -100,10 +101,11 @@ async function convert(data,ids){
     let [shop,fam,grp,sub,art]=dims.map(c=>dim(row[c]));
     if(!["ROPA","OTROS"].includes(fam)){if(inv?!ic.some(c=>num(row[c])):labels.every(k=>!num(row[tm.get(k)]))&&!days.some(([,cols])=>cols.some(c=>num(row[c]))))continue;fail("Familia no reconocida en "+name+" fila "+nr)}
     let disney=Number(ids[fam].has(id(art)));seen.add(fam);
-    if(inv){let vals=ic.map(c=>num(row[c]));plus(agg,[data.cut,shop,fam,grp,sub,disney],[...vals,Number(shop==="-"||!id(art)||art==="-")]);if(["OFERTA","OUTLET"].includes(norm(row[statusCol])))plus(offers,[data.cut,fam,shop,grp,sub],[vals[0],vals[4]])}
+    let model=norm(row[modelCol]);if(model==="345"||model==="345.0")model="0345";const basicMatch=fam==="ROPA"&&basicModels.has(model)&&basicStores.has(shop);
+    if(inv){let vals=ic.map(c=>num(row[c]));if(fam==="ROPA")basicDates.add(data.cut);if(basicMatch)plus(basic,[data.cut,model,shop],[vals[2],vals[4]]);plus(agg,[data.cut,shop,fam,grp,sub,disney],[...vals,Number(shop==="-"||!id(art)||art==="-")]);if(["OFERTA","OUTLET"].includes(norm(row[statusCol])))plus(offers,[data.cut,fam,shop,grp,sub],[vals[0],vals[4]])}
     else{
      if(shop==="-"||!id(art)||art==="-")fail("Tienda o ID vacío en "+name+" fila "+nr);
-     let actual=[0,0,0,0];for(const [day,cols] of days){let vals=cols.map(c=>num(row[c]));if(vals.some(Boolean))plus(agg,[day,shop,fam,grp,sub,disney],vals);for(let j=0;j<4;j++)actual[j]+=vals[j]}
+     let actual=[0,0,0,0];for(const [day,cols] of days){let vals=cols.map(c=>num(row[c]));if(vals.some(Boolean)){plus(agg,[day,shop,fam,grp,sub,disney],vals);if(fam==="ROPA")basicDates.add(day);if(basicMatch)plus(basic,[day,model,shop],[vals[2],vals[0]])}for(let j=0;j<4;j++)actual[j]+=vals[j]}
      for(let j=0;j<4;j++)diff[j]+=actual[j]-num(row[tm.get(labels[j])]);
     }
     n++;count++;if(n%25000===0)say(name+" · "+n.toLocaleString("es-MX")+" filas leídas");
@@ -115,7 +117,7 @@ async function convert(data,ids){
  }
  if(!agg.size)fail("Sin registros para convertir");
  const offerRows=[...offers].map(([key,vals])=>[...JSON.parse(key),...vals]);const offerTotals=[0,0];for(const row of offerRows){offerTotals[0]+=row[5];offerTotals[1]+=row[6]}
- return {agg,extra:{fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{oferta_inventario:{version:2,cortes:[...families].map(f=>[data.cut,f]),filas:offerRows}}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff,oferta:offerTotals}};
+ return {agg,extra:{basicos_modelo_v1:{kind:inv?"i":"v",dates:[...basicDates].sort(),rows:[...basic].map(([k,v])=>[...JSON.parse(k),...v])},fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{oferta_inventario:{version:2,cortes:[...families].map(f=>[data.cut,f]),filas:offerRows}}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff,oferta:offerTotals}};
 }
 async function pack(kind,result){
  const k=kind==="ventas"?"v":"i",counts={v:0,i:0},tot={v:[0,0,0,0],i:[0,0,0,0,0,0]},enc=new TextEncoder(),cs=new CompressionStream("gzip"),writer=cs.writable.getWriter(),out=new Response(cs.readable).blob();
