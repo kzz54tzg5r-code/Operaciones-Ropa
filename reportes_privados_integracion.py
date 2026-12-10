@@ -223,8 +223,18 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
     if cut and cut not in cuts:raise ValueError("Corte no disponible")
     if not cut:cut=cuts[0] if cuts else ""
     result=dict(stores=stores,cuts=cuts,cut=cut)
-    if r in ("basicos","levis"):
-        result["blocked"]={"basicos":"Catálogo autorizado por modelo pendiente.","levis":"Sólo marca LEVIS: ropa de dama y caballero por partes altas/bajas, sin accesorios; todos los accesorios de la marca en bloque independiente. La base agregada no contiene marca/ID; falta la fuente detallada."}[r];return result
+    if r=="basicos":
+        from reportes_basicos_historico import build,STORES
+        result["stores"]=list(STORES)
+        try:tables=build(a,b,t)
+        except (ValueError,OSError,TypeError,KeyError) as ex:
+            result["blocked"]="No se pudo verificar el histórico de Básicos: "+str(ex);return result
+        if not tables:
+            result["blocked"]="Sin histórico disponible antes de mayo de 2026 o para el año seleccionado.";return result
+        result.update(recortes=tables,complete=False,total=(None,)*4,old=(None,)*4,inventory=(None,)*5,basicos_historico=True)
+        return result
+    if r=="levis":
+        result["blocked"]="Sólo marca LEVIS: ropa de dama y caballero por partes altas/bajas, sin accesorios; todos los accesorios de la marca en bloque independiente. La base agregada no contiene marca/ID; falta la fuente detallada.";return result
     filters=[];args=[]
     if f!="TODAS":filters.append("familia=?");args.append(f)
     if t!="TODAS":filters.append((expr() if r=="disney" else "tienda")+"=?");args.append(t)
@@ -331,6 +341,8 @@ def install(m,legacy_imports=False):
         except ValueError as ex:raise HTTPException(422,str(ex))
         proyeccion_pct=d.get("proyeccion_pct")
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+        if reporte=="basicos":
+            form=f'<form class="filters panel"><input type=hidden name=reporte value="basicos"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="ROPA"><input type=hidden name=vista value="{vista}"><label>Histórico hasta el mes<input type=month value="{fin[:7]}" onchange="this.form.inicio.value=this.value+\'-01\';this.form.fin.value=this.value+\'-01\'"></label><label>Tienda<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><button>Consultar</button></form><p class=panel>Histórico original por modelo y tienda. Diciembre y el inventario actual requieren la fuente detallada por modelo.</p>'
         if reporte=="disney":
             years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
             opts=options([(y,y) for y in years],inicio[:4])
@@ -410,7 +422,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
             tables=d["recortes"]
             if not 0<=vista<len(tables):raise ValueError("Vista inválida")
             from reportes_privados_recortes import sales_period
-            tag=sales_period(d,inicio,fin) if formato=="pdf" else note(d,inicio,fin,tienda,familia)
+            tag=note(d,inicio,fin,tienda,familia) if reporte=="basicos" or formato!="pdf" else sales_period(d,inicio,fin)
             selected=tables[vista]
             if formato=="pdf" and reporte=="posicionamiento":
                 week=d.get("ultima_semana_completa")
