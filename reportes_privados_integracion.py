@@ -212,6 +212,14 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
         stores=list(STORES.values())
     if r=="disney":stores=list(GROUPS)
     if t!="TODAS" and t not in stores:raise ValueError("Tienda desconocida")
+    if r=="disney" and f=="OTROS":
+        row=db.execute("SELECT json FROM meta").fetchone()
+        ol_coverage=json.loads(row[0]).get("disney_ol_cobertura",{}) if row else {}
+        ol_recovery=json.loads(os.environ.get("RC_DISNEY_OL_RECUPERACION_SEM50","{}"))
+        recovered_cut=ol_recovery.get("inventory",{}).get("cut")
+        if recovered_cut and recovered_cut not in cuts:cuts=sorted(set(cuts+[recovered_cut]),reverse=True)
+        usable=sorted(set(ol_coverage.get("i",[]))|({recovered_cut} if recovered_cut else set()),reverse=True)
+        if not cut and usable:cut=usable[0]
     if cut and cut not in cuts:raise ValueError("Corte no disponible")
     if not cut:cut=cuts[0] if cuts else ""
     result=dict(stores=stores,cuts=cuts,cut=cut)
@@ -229,8 +237,8 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
         result["disney_tienda"]=t
         result["years"]=[z[0] for z in db.execute("SELECT DISTINCT substr(fecha,1,4) FROM v WHERE familia=? ORDER BY 1 DESC",(f,))]
     if r=="disney" and f=="OTROS":
-        row=db.execute("SELECT json FROM meta").fetchone()
-        result["disney_ol_cobertura"]=json.loads(row[0]).get("disney_ol_cobertura",{}) if row else {}
+        result["disney_ol_cobertura"]=ol_coverage
+        result["disney_ol_recuperacion"]=ol_recovery
     if r=="posicionamiento":
         filters.append("subcat IN ("+",".join("?" for _ in SUBS)+") AND tienda IN ("+",".join("?" for _ in STORES)+")")
         args.extend(SUBS);args.extend(STORES.values())

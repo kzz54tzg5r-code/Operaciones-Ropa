@@ -376,6 +376,8 @@ def build(db,d,a,b,r,where,args,previous):
         historic=json.loads(os.environ.get("RC_DISNEY_ROPA_2026_HISTORICO","{}")) if y==2026 and family=="ROPA" else {}
         verified=d.get("disney_ol_cobertura",{})
         verified_days=set(verified.get("v",[]))
+        recovered=d.get("disney_ol_recuperacion",{}) if family=="OTROS" else {}
+        recovered_labels=[]
         months=[];monthnames="ENE FEB MAR ABR MAY JUN JUL AGO SEP OCT NOV DIC".split()
         for month,mon in enumerate(monthnames,1):
             start=f"{y}-{month:02d}-01";last=f"{y}-{month:02d}-{monthrange(y,month)[1]}"
@@ -389,11 +391,20 @@ def build(db,d,a,b,r,where,args,previous):
                 if confirmed:
                     sql="SELECT "+group+",SUM(pesos),SUM(piezas) FROM v WHERE fecha IN ("+",".join("?" for _ in confirmed)+")"+where+" GROUP BY "+group
                     data={(r[0],):tuple(r[1:]) for r in db.execute(sql,(*confirmed,*args))}
+            seed=recovered.get(f"{y}-{month:02d}",{})
+            if seed and (not count or count<seed["days"]):
+                data={(name,):tuple(seed["stores"][name]) for name in names if name in seed["stores"]}
+                count=seed["days"];latest=seed["latest"];ok=count==monthrange(y,month)[1];label=mon+(" *" if not ok else "")
+                recovered_labels.append(mon)
             if historic and month<=10:
                 data={(name,):tuple(historic[name][2*(month-1):2*month]) for name in names if name in historic}
                 count=monthrange(y,month)[1];ok=True;latest=last;label=mon
             months.append((label,data,count,ok,latest))
-        inv=inventory([group]) if family!="OTROS" or cut in verified.get("i",[]) else {};annual={}
+        inv=inventory([group]) if family!="OTROS" or cut in verified.get("i",[]) else {}
+        seed_inv=recovered.get("inventory",{})
+        if family=="OTROS" and cut and cut==seed_inv.get("cut") and cut not in verified.get("i",[]):
+            inv={(name,):(*seed_inv["stores"][name],0) for name in names if name in seed_inv["stores"]}
+        annual={}
         def pair(data,name,count,ok):
             row=data.get((name,))
             return row[:2] if row is not None else (0,0) if ok else (None,None)
@@ -415,7 +426,12 @@ def build(db,d,a,b,r,where,args,previous):
         partial=", ".join(f"{mon.replace(' *','')} ({count} días hasta {latest})" for mon,_,count,ok,latest in months if count and not ok)
         missing=", ".join(mon for mon,_,count,_,_ in months if not count)
         note_text="REVISIÓN NO OFICIAL · 21 grupos; DAR agrupa Darkstore, OUT outlets, COM comercio y MER marketplaces (COM/MER provisionales). Excluye CEDIS, resguardo y sin tienda. Total = meses disponibles; — sin dato. "+("Sin histórico: "+missing+". " if missing else "")+("* Parcial: "+partial+". " if partial else "")+"Inventario según corte."
-        if family=="OTROS":note_text+=" Catálogo OL: Hoja1 columna E. — = periodo o corte sin reclasificar con este catálogo; reconvertir Excel original en Administración."
+        if family=="OTROS":
+            note_text+=" Catálogo OL: Hoja1 columna E."
+            if recovered_labels:note_text+=" Ventas recuperadas del Excel original: "+", ".join(recovered_labels)+"."
+            if cut==seed_inv.get("cut") and cut not in verified.get("i",[]):note_text+=" Existencias recuperadas del Excel original, corte provisional "+cut+"."
+            elif cut not in verified.get("i",[]):note_text+=" Corte sin reclasificar; selecciona el corte recuperado "+str(seed_inv.get("cut","—"))+" o reconvierte el Excel correspondiente."
+            note_text+=" — = periodo o corte no disponible; reconvertir Excel original en Administración."
         full["note"]=note_text;full["center"]=True
         h=[];kinds=[];bands=[];rankings=[]
         for mon,data,count,ok,_ in months:
