@@ -569,6 +569,27 @@ def row_spans(t):
             while end<len(rows) and not rows[end][1] and not rows[end][0][0]:end+=1
             spans[i]=end-i;skip.update(range(i+1,end));i=end
     return spans,skip
+def with_store_suffix(t):
+    """Presentación solamente: conserva la tienda inicial y repite su clave al extremo derecho."""
+    if t.get("store_suffix") or t.get("scorecard_excel") or t.get("fotos"):return t
+    import unicodedata
+    from reportes_posicionamiento_metas import STORES
+    def norm(s):
+        return " ".join(unicodedata.normalize("NFKD",str(s or "")).encode("ascii","ignore").decode().upper().split())
+    ix=next((i for i,h in enumerate(t["h"]) if norm(h) in ("TIENDA","TIENDA / CANAL","TIENDA/CANAL","SUCURSAL")),None)
+    if ix is None:return t
+    aliases={norm(v):k for k,v in STORES.items()}
+    aliases.update({norm(k):k for k in STORES})
+    aliases.update({"CENTRO":"C.H","OLIVAR":"OLI","MIRAVALLE":"MIR","GUADALAJARA ATEMAJAC":"GUA","ATEMAJAC":"GUA","DARKSTORE":"DAR","DARKSTORE GDL":"DAR","CEN":"CEN","AGU":"AGU","DAR":"DAR","COM":"COM","MER":"MER","OUT":"OUT"})
+    def short(value,kind):
+        name=norm(value)
+        if not name:return ""
+        if kind=="grand" or name.startswith("TOTAL"):return "TOTAL"
+        return aliases.get(name,str(value))
+    bands=list(t["bands"])
+    if bands:bands.append(("",1))
+    return dict(t,h=[*t["h"],"TDA"],k=[*t["k"],"t"],rows=[([*row,short(row[ix],kind)],kind) for row,kind in t["rows"]],bands=bands,store_suffix=True)
+
 def layout(t):
     # Widths computed from all displayed strings, not sampled/truncated.
     from reportlab.pdfbase.pdfmetrics import stringWidth
@@ -597,18 +618,23 @@ def sales_period(d,a,b):
 def note(d,a,b,shop,family):
     return f"Periodo {a} al {b} | {shop} | {family} | Inventario: {d['cut'] or 'sin corte'} (provisional)"+(" | PERIODO INCOMPLETO" if not d["complete"] else "")
 NOTE="REVISIÓN NO OFICIAL · Metas, modelos, canales y corte de inventario pendientes de conciliación. — = no disponible."
-CSS="""<style>.rc-sheet{background:#fff;border:1px solid #bbcadd;margin:0;padding:4px;min-width:0}.rc-sheet h2{font-size:15px;margin:5px 0;text-align:center}.rc-matrix{border-collapse:collapse;width:100%;table-layout:fixed;font-size:11px}.rc-matrix td,.rc-matrix th{border:1px solid #aab9cb;padding:3px;text-align:right;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rc-matrix th{position:static;background:#b4c6e7;color:#17345b;text-align:center;font-weight:bold}.rc-matrix .rc-band{background:#19365c;color:white}.rc-matrix .rc-text{text-align:left}.rc-matrix .rc-total{font-weight:bold}.rc-viewport{width:100%;overflow:auto;min-width:0}.rc-scale{transform-origin:top left}.rc-actions{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.rc-full{position:fixed!important;inset:0!important;z-index:99999;background:#edf1f7;overflow:auto;padding:5px!important;margin:0!important;width:100vw!important;height:100dvh!important}.rc-fit-note{font-size:11px;color:#526780}.rc-sheet .rc-note{font-size:11px;margin:4px 0;color:#526780}@media(max-width:700px){main{padding:3px!important;max-width:none!important}.rc-sheet{padding:2px}.rc-actions .btn,.rc-actions button{font-size:11px;padding:6px}.rc-matrix{font-size:10px}}@media print{.rc-actions,.rc-fit-note{display:none!important}}</style>"""
+CSS="""<style>.rc-sheet{background:#fff;border:1px solid #bbcadd;margin:0;padding:4px;min-width:0}.rc-sheet h2{font-size:15px;margin:5px 0;text-align:center}.rc-matrix{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;font-size:11px}.rc-matrix thead{position:sticky;top:0;z-index:5;box-shadow:0 1px 0 #19365c}.rc-matrix td,.rc-matrix th{background-clip:padding-box}.rc-matrix td,.rc-matrix th{border:1px solid #aab9cb;padding:3px;text-align:right;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rc-matrix th{position:static;background:#b4c6e7;color:#17345b;text-align:center;font-weight:bold}.rc-matrix .rc-band{background:#19365c;color:white}.rc-matrix .rc-text{text-align:left}.rc-matrix .rc-total{font-weight:bold}.rc-viewport{width:100%;overflow:auto;min-width:0;max-height:70vh;overscroll-behavior:contain;position:relative;isolation:isolate}.rc-full .rc-viewport{max-height:none}.rc-scale{transform:none;transform-origin:top left}.rc-actions{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.rc-full{position:fixed!important;inset:0!important;z-index:99999;background:#edf1f7;overflow:auto;padding:5px!important;margin:0!important;width:100vw!important;height:100dvh!important}.rc-fit-note{font-size:11px;color:#526780}.rc-sheet .rc-note{font-size:11px;margin:4px 0;color:#526780}@media(max-width:700px){main{padding:3px!important;max-width:none!important}.rc-sheet{padding:2px}.rc-actions .btn,.rc-actions button{font-size:11px;padding:6px}.rc-matrix{font-size:10px}}@media print{.rc-actions,.rc-fit-note{display:none!important}}</style>"""
 SCRIPT="""<script>(function(){
 const el=document.getElementById('rc-view');if(!el)return;
 const vp=el.querySelector('.rc-viewport'),inner=el.querySelector('.rc-scale'),t=inner.querySelector('table'),fit=document.getElementById('rc-fit'),full=document.getElementById('rc-full');
 let mode=0,previous=0;
 function size(){
  const natural=Number(t.dataset.width);
- t.style.width=natural+'px';inner.style.width=natural+'px';
- const w=vp.clientWidth, height=inner.scrollHeight;
- const available=Math.max(120,window.innerHeight-(el.querySelector('.rc-actions').offsetHeight||0)-(el.querySelector('.rc-fit-note').offsetHeight||0)-(el.querySelector('.rc-sheet h2').offsetHeight||0)-[...el.querySelectorAll('.rc-note')].reduce((n,p)=>n+p.offsetHeight,0)-44);
+ t.style.width=natural+'px';inner.style.width=natural+'px';inner.style.zoom='1';inner.style.marginLeft='0';inner.style.transform='none';
+ const height=t.getBoundingClientRect().height;
+ const available=Math.max(120,el.classList.contains('rc-full')?window.innerHeight-(el.querySelector('.rc-actions').offsetHeight||0)-(el.querySelector('.rc-fit-note').offsetHeight||0)-(el.querySelector('.rc-sheet h2').offsetHeight||0)-[...el.querySelectorAll('.rc-note')].reduce((n,p)=>n+p.offsetHeight,0)-44:Math.floor(window.innerHeight*.68));
+ vp.style.height=Math.min(available,Math.ceil(height))+'px';vp.style.overflowY='auto';vp.style.overflowX='auto';
+ const w=vp.clientWidth;
  const scale=mode===2?1:Math.min(1,w/natural,mode===1?available/Math.max(1,height):1);
- inner.style.marginLeft=Math.max(0,(w-natural*scale)/2)+'px';inner.style.transform='scale('+scale+')';vp.style.height=Math.ceil(height*scale)+'px';vp.style.overflowX=mode===2?'auto':'hidden';
+ inner.style.zoom=String(scale);
+ inner.style.marginLeft=Math.max(0,(w-natural*scale)/(2*scale))+'px';
+ vp.style.height=Math.min(available,Math.ceil(height*scale)+(mode===2?18:2))+'px';
+ vp.style.overflowX=mode===2?'auto':'hidden';
  vp.dataset.fitMode=['ancho','hoja','detalle'][mode];
  fit.textContent=['Ver hoja completa','Ampliar / deslizar','Ajustar al ancho'][mode];
 }
@@ -649,11 +675,13 @@ def advance_png(advance):
     buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
 
 def html(t,tag,links,tabs):
+    t=with_store_suffix(t)
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
     out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
     if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td.sc-block{padding:2px;position:relative;overflow:hidden}#rc-view .rc-matrix .sc-block-label{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:10px;font-weight:bold;line-height:1.15}#rc-view .rc-matrix td.sc-label{text-align:left;padding-left:5px;font-weight:normal;overflow-wrap:normal;word-break:normal}#rc-view .rc-matrix tr.sc-gap td,#rc-view .rc-matrix tr.sc-innergap td{height:8px;padding:0;border-color:#ddd}#rc-view .rc-matrix tr.sc-nombre td{height:34px;overflow-wrap:normal;word-break:normal;font-weight:normal}#rc-view .rc-matrix tr.sc-score td{height:28px}#rc-view .rc-matrix tr.sc-cluster td,#rc-view .rc-matrix tr.sc-nomina td,#rc-view .rc-matrix tr.sc-puesto td{font-size:11px}#rc-view .rc-matrix tr.sc-weight td.sc-label,#rc-view .rc-matrix tr.sc-budget td.sc-label,#rc-view .rc-matrix tr.sc-ddi_score td.sc-label{font-weight:bold}</style>"
     if t.get("projection_summary"):out[0]+="<style>#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:2px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}</style>"
     if t.get("executive_compact"):out[0]+="<style>#rc-view .rc-matrix{font-size:10px;line-height:1.12}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:2px 3px;border:1px solid #a5a5a5;white-space:nowrap;overflow-wrap:normal}#rc-view .rc-matrix th{background:#b4c6e7;color:#111}#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:1px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}@media(max-width:700px){#rc-view .rc-matrix{font-size:10px}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:1px 3px}}</style>"
+    if t.get("store_suffix"):out[0]+="<style>#rc-view .rc-matrix td:last-child,#rc-view .rc-matrix thead tr:last-child th:last-child{text-align:center;font-weight:bold;border-left:2px solid #19365c}#rc-view .rc-matrix td:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}#rc-view .rc-matrix thead th:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}</style>"
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
@@ -691,6 +719,7 @@ def geometry(t,tag):
     h=80+bands+head+sum(row_heights(t,rh))+(86 if t.get("scorecard_excel") else 64)*len(t.get("fotos",[]))
     return widths,w,h,pad,rh,head,bands
 def pdf(t,tag):
+    t=with_store_suffix(t)
     from reportlab.pdfgen import canvas
     from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import A4,A3,landscape
@@ -785,6 +814,7 @@ def png(t,tag):
     try:return advance_png(t["advance"]) if t.get("advance") else _png(t,tag)
     finally:_PNG_LOCK.release()
 def _png(t,tag):
+    t=with_store_suffix(t)
     from PIL import Image,ImageDraw,ImageFont
     widths,w,h,pad,rh,head,bands=geometry(t,tag)
     # Bounded raster size to protect the 512 MB server; very large details use vector PDF.
