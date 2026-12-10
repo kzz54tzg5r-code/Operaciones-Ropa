@@ -77,6 +77,9 @@ def import_package(source,dest,username,replace,fuente='agregado'):
             if len(raw)>65536:raise ValueError("Encabezado demasiado grande")
             meta=json.loads(raw)
             if not isinstance(meta,dict) or meta.get("schema")!="PS_RC_AGREGADO_1" or meta.get("estado")!="REVISION_NO_OFICIAL":raise ValueError("Paquete no reconocido")
+            if fuente in ("ventas","existencias") and "disney_catalogo_revision" in meta:
+                from reportes_catalogo_disney import current as catalog_current
+                if meta["disney_catalogo_revision"]!=catalog_current(dest.parent)["revision"]:raise ValueError("El catálogo Disney cambió después de convertir; genera el paquete de nuevo")
             from reportes_scorecard_automatico import validate_metadata
             validate_metadata(meta)
             from reportes_posicionamiento_metas import validate as validate_pos,merge as merge_pos
@@ -255,6 +258,8 @@ def report_table(title,rows):
 def install(m,legacy_imports=False):
     from reportes_convertidor_web import install as install_converter
     install_converter(m,actor)
+    from reportes_catalogo_disney import install as install_catalogo_disney
+    install_catalogo_disney(m,actor,LOCK)
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"
     dest=root/"agregado.sqlite"
     from reportes_metas_privadas import initialize as initialize_metas
