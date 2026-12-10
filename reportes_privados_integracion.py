@@ -118,6 +118,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
             oferta_scope=validate_oferta(meta,db,fuente)
             from reportes_basicos_modelo import validate as validate_basic,merge as merge_basic,KEY as basic_key
             basic_scope=validate_basic(meta,db,fuente)
+            from reportes_info_vero_auto import validate as validate_vero,merge as merge_vero,KEY as vero_key
+            vero_obj,vero_scope=validate_vero(meta,db,fuente)
             ol_scope={k:[r[0] for r in db.execute("SELECT DISTINCT fecha FROM "+k+" WHERE familia='OTROS'")] for k in ("v","i")}
             ol_verified=bool(meta.get("disney_catalogo_revision")) and fuente in ("ventas","existencias")
             if fuente!="agregado":
@@ -168,6 +170,7 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                     meta["corte_provisional"]=bool(original.get("corte_provisional",True))
                     meta[oferta_key]=merge_oferta(old,original,oferta_scope)
                 if chosen:
+                    if chosen=="v":meta[vero_key]=merge_vero(old,vero_obj,vero_scope)
                     meta[basic_key]=merge_basic(old,original,basic_scope,chosen)
                     coverage=dict(old.get("disney_ol_cobertura",{}))
                     coverage[chosen]=sorted((set(coverage.get(chosen,[]))-set(ol_scope[chosen]))|(set(ol_scope[chosen]) if ol_verified else set()))

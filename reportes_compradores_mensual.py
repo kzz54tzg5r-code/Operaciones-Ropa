@@ -117,13 +117,27 @@ def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"mensuales_comprador"
     def get(tipo,periodo):
         if tipo not in KINDS:raise HTTPException(422,"Fuente inválida")
-        if not (root/"compradores_mensuales.sqlite").is_file():return None,[]
-        with closing(connect(root)) as db:
-            periods=[x[0] for x in db.execute("SELECT periodo FROM cierres WHERE tipo=? ORDER BY periodo DESC",(tipo,))]
-            from reportes_periodo_vigente import month
-            p=periodo or month()
-            r=db.execute("SELECT datos FROM cierres WHERE tipo=? AND periodo=?",(tipo,p)).fetchone()
-        return (dict(json.loads(r[0]),periodo=p) if r else None),periods
+        from reportes_periodo_vigente import month
+        from reportes_info_vero_auto import historical,automatic
+        p=periodo or month()
+        if not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])",p):raise HTTPException(422,"Mes inválido")
+        periods=[];r=None
+        if (root/"compradores_mensuales.sqlite").is_file():
+            with closing(connect(root)) as db:
+                periods=[x[0] for x in db.execute("SELECT periodo FROM cierres WHERE tipo=? ORDER BY periodo DESC",(tipo,))]
+                r=db.execute("SELECT datos FROM cierres WHERE tipo=? AND periodo=?",(tipo,p)).fetchone()
+        try:hist=historical().get(tipo)
+        except (ValueError,OSError,KeyError,IndexError) as ex:raise HTTPException(503,"No se pudo verificar histórico INFO VERO") from ex
+        if hist:periods.append("2026-11")
+        dest=root.parent/"agregado.sqlite"
+        if dest.is_file():
+            from reportes_privados_integracion import open_db
+            with closing(open_db(dest)) as db:
+                periods.extend(x[0] for x in db.execute("SELECT DISTINCT substr(fecha,1,7) FROM v WHERE familia='ROPA' AND fecha>='2026-12-01'"))
+                if p>="2026-12":
+                    d=automatic(db,tipo,p)
+                    if d:return d,sorted(set(periods),reverse=True)
+        return (dict(json.loads(r[0]),periodo=p) if r else hist if p=="2026-11" else None),sorted(set(periods),reverse=True)
     @m.app.get("/reportes-comerciales/comprador-mensual")
     def page(request:Request,tipo:str="vero",periodo:str="",vista:int=0):
         from reportes_periodo_vigente import month
@@ -135,7 +149,7 @@ def install(m,auth,layout,e):
         out+='<nav aria-label="Reportes mensuales">'+''.join('<a class="btn '+("primary" if k==tipo else "")+'" href="?'+e(urlencode(dict(tipo=k,periodo=p)))+'"'+(' aria-current="page"' if k==tipo else '')+'>'+label+'</a>' for k,label in (("vero","Ropa mensual"),("lenceria","Lencería mensual")))+'</nav>'
         if not d:
             if ps:out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Mes<select name=periodo>'+''.join(f'<option {"selected" if q==p else ""}>{e(q)}</option>' for q in ps)+'</select></label><button>Consultar</button></form>'
-            return layout("INFO VERO",out+'<p class=notice>Sin archivo publicado para el periodo. Selecciona un mes disponible o carga el Excel original en Administración.</p>')
+            return layout("INFO VERO",out+'<p class=notice>Sin ventas disponibles para el periodo. Consulta otro mes o actualiza la base comercial.</p>')
         if not 0<=vista<len(d["tablas"]):raise HTTPException(422,"Vista inválida")
         p=d["periodo"];out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Mes<select name=periodo>'+''.join(f'<option {"selected" if q==p else ""}>{e(q)}</option>' for q in ps)+'</select></label><button>Consultar</button></form><p class=muted>Fuente: '+e(d["archivo"])+' · '+e(d["hoja"])+'</p>'
         tabs=''.join(f'<a class="btn {"primary" if j==vista else ""}" href="?{urlencode(dict(tipo=tipo,periodo=p,vista=j))}">{e(t["title"])}</a>' for j,t in enumerate(d["tablas"]))

@@ -74,7 +74,7 @@ async function book(file){
 }
 function plus(agg,key,vals){let k=JSON.stringify(key),old=agg.get(k);if(old){for(let j=0;j<vals.length;j++)old[j]+=vals[j]}else{agg.set(k,vals.slice());if(agg.size>MAX)fail("Más de 800,000 filas agregadas. Divide por meses completos.")}}
 async function convert(data,ids){
- let agg=new Map(),offers=new Map(),basic=new Map(),basicDates=new Set(),scope=new Set(),src=[],count=0,diff=[0,0,0,0],families=new Set(),inv=data.kind==="existencias";
+ let agg=new Map(),offers=new Map(),basic=new Map(),basicDates=new Set(),vero=new Map(),veroIds=new Map(),veroDates=new Set(),scope=new Set(),src=[],count=0,diff=[0,0,0,0],families=new Set(),inv=data.kind==="existencias";
  const labels=["VENTAS NETA PZS","DEV PZS","VENTA NETA EN $","VENTA COSTO"];
  if(inv&&!dateOk(data.cut))fail("Indica la fecha real de corte");
  for(const file of data.files){
@@ -86,7 +86,7 @@ async function convert(data,ids){
    if(!inv){const second=await it.next();if(second.done)continue;hdr=second.value[1]}
    if(!Object.values(hdr).some(v=>norm(v)===(inv?"EXISTENCIA TIENDA":"FAMILIA RLN"))){await it.return();continue}
    let dims=(inv?["Tienda","Familia","Grupo","SubCategoría","ID_Art"]:["Tienda","Familia RLN","Grupo RLN","Sub Categoria","Id Art"]).map(x=>col(hdr,x));
-   let days=[],tm=new Map(),ic=[],seen=new Set(),n=0,statusCol=null,modelCol=col(hdr,"Modelo");
+   let days=[],tm=new Map(),ic=[],seen=new Set(),n=0,statusCol=null,modelCol=col(hdr,"Modelo"),sectionCol=inv?null:col(hdr,"Seccion");
    const basicModels=new Set("S148 S149 NOEL 0345 SID NGER L18D V96 3001 1214 178M HOLI 9240 HC10".split(" ")),basicStores=new Set("AGUASCALIENTES|ARCO NORTE|CENTRO HISTORICO|ECATEPEC|GUADALAJARA|GUADALAJARA MIRAVALLE|IXTAPALUCA|IZTAPALAPA|LEON|NAUCALPAN|OLIVAR DEL CONDE|PUEBLA|PUEBLA SUR|QUERETARO|TOLUCA|VALLEJO|VERACRUZ".split("|"));
    if(inv){ic=["Existencia Tienda","Existencia Tránsito","Existencia Total","Inversión (Precio Neto Sin Iva)","Sugerido 7"].map(x=>col(hdr,x));statusCol=col(hdr,"Estatus");scope.add(data.cut)}
    else{
@@ -105,7 +105,7 @@ async function convert(data,ids){
     if(inv){let vals=ic.map(c=>num(row[c]));if(fam==="ROPA")basicDates.add(data.cut);if(basicMatch)plus(basic,[data.cut,model,shop],[vals[2],vals[4]]);plus(agg,[data.cut,shop,fam,grp,sub,disney],[...vals,Number(shop==="-"||!id(art)||art==="-")]);if(["OFERTA","OUTLET"].includes(norm(row[statusCol])))plus(offers,[data.cut,fam,shop,grp,sub],[vals[0],vals[4]])}
     else{
      if(shop==="-"||!id(art)||art==="-")fail("Tienda o ID vacío en "+name+" fila "+nr);
-     let actual=[0,0,0,0];for(const [day,cols] of days){let vals=cols.map(c=>num(row[c]));if(vals.some(Boolean)){plus(agg,[day,shop,fam,grp,sub,disney],vals);if(fam==="ROPA")basicDates.add(day);if(basicMatch)plus(basic,[day,model,shop],[vals[2],vals[0]])}for(let j=0;j<4;j++)actual[j]+=vals[j]}
+     let actual=[0,0,0,0];for(const [day,cols] of days){let vals=cols.map(c=>num(row[c]));if(vals.some(Boolean)){plus(agg,[day,shop,fam,grp,sub,disney],vals);if(fam==="ROPA"){basicDates.add(day);veroDates.add(day);const kind=grp==="LENCERIA"?"lenceria":"vero",section=dim(row[sectionCol]);plus(vero,[day,kind,section,sub],[vals[2],vals[0],vals[3]]);const identity=kind==="lenceria"?model:id(art);if(identity&&identity!=="-"&&(vals[0]||vals[1]||vals[2])){const k=JSON.stringify([day.slice(0,7),kind,section,sub,String(identity)]);veroIds.set(k,(veroIds.get(k)||0)|(1<<(Number(day.slice(-2))-1)))}}if(basicMatch)plus(basic,[day,model,shop],[vals[2],vals[0]])}for(let j=0;j<4;j++)actual[j]+=vals[j]}
      for(let j=0;j<4;j++)diff[j]+=actual[j]-num(row[tm.get(labels[j])]);
     }
     n++;count++;if(n%25000===0)say(name+" · "+n.toLocaleString("es-MX")+" filas leídas");
@@ -117,7 +117,9 @@ async function convert(data,ids){
  }
  if(!agg.size)fail("Sin registros para convertir");
  const offerRows=[...offers].map(([key,vals])=>[...JSON.parse(key),...vals]);const offerTotals=[0,0];for(const row of offerRows){offerTotals[0]+=row[5];offerTotals[1]+=row[6]}
- return {agg,extra:{basicos_modelo_v1:{kind:inv?"i":"v",dates:[...basicDates].sort(),rows:[...basic].map(([k,v])=>[...JSON.parse(k),...v])},fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{oferta_inventario:{version:2,cortes:[...families].map(f=>[data.cut,f]),filas:offerRows}}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff,oferta:offerTotals}};
+ let veroPacked={};
+ if(!inv){const raw=new TextEncoder().encode(JSON.stringify({dates:[...veroDates].sort(),rows:[...vero].map(([k,v])=>[...JSON.parse(k),...v]),ids:[...veroIds].map(([k,v])=>[...JSON.parse(k),v])}));const packed=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());let binary="";for(let i=0;i<packed.length;i+=32768)binary+=String.fromCharCode(...packed.subarray(i,i+32768));veroPacked.info_vero_detalle_v1=btoa(binary)}
+ return {agg,extra:{...veroPacked,basicos_modelo_v1:{kind:inv?"i":"v",dates:[...basicDates].sort(),rows:[...basic].map(([k,v])=>[...JSON.parse(k),...v])},fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{oferta_inventario:{version:2,cortes:[...families].map(f=>[data.cut,f]),filas:offerRows}}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff,oferta:offerTotals}};
 }
 async function pack(kind,result){
  const k=kind==="ventas"?"v":"i",counts={v:0,i:0},tot={v:[0,0,0,0],i:[0,0,0,0,0,0]},enc=new TextEncoder(),cs=new CompressionStream("gzip"),writer=cs.writable.getWriter(),out=new Response(cs.readable).blob();
