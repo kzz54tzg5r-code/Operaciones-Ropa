@@ -614,6 +614,7 @@ def html(t,tag,links,tabs):
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
     out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
     if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td.sc-block{padding:2px;position:relative;overflow:hidden}#rc-view .rc-matrix .sc-block-label{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:10px;font-weight:bold;line-height:1.15}#rc-view .rc-matrix td.sc-label{text-align:left;padding-left:5px;font-weight:normal;overflow-wrap:normal;word-break:normal}#rc-view .rc-matrix tr.sc-gap td,#rc-view .rc-matrix tr.sc-innergap td{height:8px;padding:0;border-color:#ddd}#rc-view .rc-matrix tr.sc-nombre td{height:34px;overflow-wrap:normal;word-break:normal;font-weight:normal}#rc-view .rc-matrix tr.sc-score td{height:28px}#rc-view .rc-matrix tr.sc-cluster td,#rc-view .rc-matrix tr.sc-nomina td,#rc-view .rc-matrix tr.sc-puesto td{font-size:11px}#rc-view .rc-matrix tr.sc-weight td.sc-label,#rc-view .rc-matrix tr.sc-budget td.sc-label,#rc-view .rc-matrix tr.sc-ddi_score td.sc-label{font-weight:bold}</style>"
+    if t.get("projection_summary"):out[0]+="<style>#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:2px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}</style>"
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
@@ -720,6 +721,23 @@ def pdf(t,tag):
                 txt(fmt(v,k),x,y0,ww,hh,align,"Helvetica-Bold" if kind else "Helvetica",size=12 if kind=="score" and t.get("scorecard_excel") else 8,color=color)
             x+=ww
         offset+=heights[i]
+    if t.get("projection_summary"):
+        c.saveState();c.setStrokeColor(HexColor("#19365c"))
+        offset=0
+        boundaries={}
+        for i,(_,kind) in enumerate(t["rows"]):
+            if kind=="total":
+                boundaries.setdefault(offset,"single")
+                boundaries.setdefault(offset+heights[i],"single")
+            elif kind=="grand":boundaries[offset]="double"
+            offset+=heights[i]
+        for off,style in boundaries.items():
+            yy=top-off
+            if style=="double":
+                c.setLineWidth(.8);c.line(x0,yy+.9,x0+sum(widths),yy+.9);c.line(x0,yy-.9,x0+sum(widths),yy-.9)
+            else:
+                c.setLineWidth(1.2);c.line(x0,yy,x0+sum(widths),yy)
+        c.restoreState()
     txt(t.get("note",NOTE),12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
 
 def png(t,tag):
@@ -795,4 +813,19 @@ def _png(t,tag):
                 txt(fmt(v,k),x,yy,ww,hh,align,bool(kind),size=12 if kind=="score" and t.get("scorecard_excel") else 8,color=color)
             x+=ww
         offset+=heights[i]
+    if t.get("projection_summary"):
+        offset=0
+        boundaries={}
+        for i,(_,kind) in enumerate(t["rows"]):
+            if kind=="total":
+                boundaries.setdefault(offset,"single")
+                boundaries.setdefault(offset+heights[i],"single")
+            elif kind=="grand":boundaries[offset]="double"
+            offset+=heights[i]
+        for off,style in boundaries.items():
+            yy=round((top+off)*scale);left=round(x0*scale);right=round((x0+sum(widths))*scale)
+            if style=="double":
+                gap=max(1,round(.9*scale))
+                for yline in (yy-gap,yy+gap):dr.line((left,yline,right,yline),fill="#19365c",width=max(1,round(.8*scale)))
+            else:dr.line((left,yy,right,yy),fill="#19365c",width=max(1,round(1.2*scale)))
     txt(t.get("note",NOTE),12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
