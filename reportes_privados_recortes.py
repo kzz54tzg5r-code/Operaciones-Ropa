@@ -425,31 +425,71 @@ def build(db,d,a,b,r,where,args,previous):
     ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
     return [groups,ranking]
 
+def sc_number(v):
+    try:return float(str(v).replace("%","").replace(",","").replace("$","").strip())
+    except (ValueError,TypeError):return None
+
+def sc_rank_color(t,value):
+    from statistics import median
+    vals=[n for row,kind in t["rows"] if kind=="rank" for v in row[2:-1] if (n:=sc_number(v)) is not None and n>0]
+    if not vals:return "#ffffff"
+    lo,mid,hi=min(vals),median(vals),max(vals)
+    if lo==hi:return "#63be7b"
+    if value<=mid:
+        first,last=(99,190,123),(255,235,132)
+        frac=(value-lo)/(mid-lo) if mid>lo else 0
+    else:
+        first,last=(255,235,132),(248,105,107)
+        frac=(value-mid)/(hi-mid) if hi>mid else 1
+    frac=max(0,min(1,frac))
+    return "#"+"".join(f"{round(x+(y-x)*frac):02x}" for x,y in zip(first,last))
+
+def scorecard_color(t,j,v,kind):
+    if kind in ("gap","innergap"):return "#ffffff"
+    if j==0:return "#002060" if v else "#ffffff"
+    if j==1:return "#dceaf4"
+    if kind=="cluster":return "#002060" if str(v) in ("A","C") else "#5b9bd5" if str(v) in ("B","D","E","F") else "#ffffff"
+    val=sc_number(v)
+    if val is None:return "#e7e6e6" if kind in ("score","rank") else "#ffffff"
+    green,yellow,red="#00b050","#ffc000","#ff0000"
+    role=t.get("scorecard_role","gerente")
+    if kind=="rank":return sc_rank_color(t,val) if val>0 else "#e7e6e6"
+    if kind=="score":
+        # Prioridad Excel: amarillo de Gerente hasta 75%, aunque el verde se traslapa desde 70%.
+        if role=="gerente":return red if val<=35 else yellow if val<=75 else green
+        if role=="supervisor":return red if val<=35 else yellow if val<60 else green
+        return red if val<=38 else yellow if val<70 else green
+    if kind=="growth":return green if val>0 else red if val<0 else "#ffffff"
+    if kind=="budget":
+        if role=="ol":return green if val>=1 else red if val<0 else "#ffffff"
+        return green if val>=0 else red
+    if kind=="ddi_score":return green if val<=90 else yellow if val<121 else red
+    if kind=="rotation":return green if val<=10 else yellow if val<15 else red
+    if kind=="coverage":return green if val>=100 else yellow if val>=80 else red
+    if kind=="supervisor":return green if val>=60 else yellow if val>=40 else red
+    if kind=="promo":
+        if role=="supervisor":return green if val>=40 else yellow if val>10 else red
+        return green if val>=40 else yellow if val>0 else red
+    if kind=="zero":return green if val<=30 else yellow if val<50 else red
+    if kind=="deliveries":return green if val>=8 else yellow if val>=6 else red
+    # Negados y ES no tienen formato condicional completo por tienda.
+    # Los colores de Negados se basan en los ejemplos de septiembre, no en ponderaciones.
+    if kind=="negados":return green if val<=0.9 else yellow if val<3 else red
+    if kind=="es":return green if val>=100 else yellow if val>=90 else red
+    return "#ffffff"
+
 def cell_text_color(t,j,v,kind=""):
     if t.get("scorecard_excel"):
-        bg=cell_color(t,j,v,kind)
-        return "#ffffff" if bg in ("#002060","#00b050","#c00000","#5b9bd5") else "#111111"
+        bg=scorecard_color(t,j,v,kind)
+        if bg in ("#002060","#5b9bd5"):return "#ffffff"
+        if kind=="difference" and j>=2:
+            val=sc_number(v)
+            if val is not None and val<0:return "#ff0000"
+        return "#111111"
     return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
 
 def cell_color(t,j,v,kind):
-    if t.get("scorecard_excel"):
-        if kind in ("gap","innergap"):return "#ffffff"
-        if j==0:return "#002060" if v else "#ffffff"
-        if j==1:return "#dceaf4"
-        if kind=="cluster":return "#002060" if str(v) in ("A","C") else "#5b9bd5" if str(v) in ("B","D","E","F") else "#ffffff"
-        if kind=="score":return "#e7e6e6"
-        if kind=="rank" or kind=="header":return "#dceaf4"
-        try:val=float(str(v).replace("%","").replace(",",""))
-        except (ValueError,TypeError):return "#ffffff"
-        green,yellow,red="#00b050","#ffc000","#c00000"
-        if kind in ("growth","budget"):return green if val>=0 else red
-        if kind=="ddi_score":return green if val<90 else yellow if val<120 else red
-        if kind=="rotation":return green if val<10 else yellow if val<15 else red
-        if kind=="coverage":return green if val>=100 else yellow if val>90 else red
-        if kind=="supervisor":return green if val>=60 else yellow if val>=40 else red
-        if kind=="promo":return green if val>39 else yellow if val>19 else red
-        if kind=="zero":return green if val<30 else yellow if val<40 else red
-        return "#ffffff"
+    if t.get("scorecard_excel"):return scorecard_color(t,j,v,kind)
     if t.get("lenceria_original"):
         if j==4 or (kind=="total" and j<12):return "#bce4ef"
         return "#ffffff"

@@ -145,7 +145,7 @@ def matrix(tipo,data,record,puesto="",extra=None):
         gap("innergap")
         source("","PRESUPUESTO AL "+str(day),"meta","$",eligible=data["complete"])
         source("","PRESUPUESTO TOTAL MES","meta","$")
-        row("","DIFERENCIA",[r["venta"]-r["meta"] if data["complete"] and r["venta"] is not None and r["meta"] is not None else None for r in rs],"","$",total["venta"]-total["meta"] if data["complete"] and total["venta"] is not None and total["meta"] is not None else None)
+        row("","DIFERENCIA",[r["venta"]-r["meta"] if data["complete"] and r["venta"] is not None and r["meta"] is not None else None for r in rs],"difference","$",total["venta"]-total["meta"] if data["complete"] and total["venta"] is not None and total["meta"] is not None else None)
         source("","CUMPLIMIENTO (Meta 100%)","cumplimiento","%","budget",lambda x:x-1,eligible=data["complete"])
         weight("PONDERACIÓN (30%)")
         source("DDI","EXISTENCIA","existencia","n")
@@ -153,7 +153,7 @@ def matrix(tipo,data,record,puesto="",extra=None):
         source("","DDI (MENOR 90 DDI)","ddi","d","ddi_score")
         weight("PONDERACIÓN ("+("20" if puesto=="gerente" else "10")+"%)")
     if puesto=="gerente":
-        for group,label,key,pct,kind in (("ROTACIÓN","ROTACIÓN DEL PERSONAL A 30 DÍAS","rotacion",10,"rotation"),("COBERTURA","COBERTURA DEL PERSONAL","cobertura",10,"coverage"),("SUPERVISOR","RESULTADO DE SUPERVISOR","supervisor",15,"supervisor"),("NEGADOS","RESULTADO DE NEGADOS","negados",15,"")):
+        for group,label,key,pct,kind in (("ROTACIÓN","ROTACIÓN DEL PERSONAL A 30 DÍAS","rotacion",10,"rotation"),("COBERTURA","COBERTURA DEL PERSONAL","cobertura",10,"coverage"),("SUPERVISOR","RESULTADO DE SUPERVISOR","supervisor",15,"supervisor"),("NEGADOS","RESULTADO DE NEGADOS","negados",15,"negados")):
             captured(group,label,key,"%",kind)
             weight("PONDERACIÓN ("+str(pct)+"%)")
     else:
@@ -168,14 +168,15 @@ def matrix(tipo,data,record,puesto="",extra=None):
             captured("ENTREGABLES","ENTREGAS SEMANALES","entregas","n","deliveries")
             weight("PONDERACIÓN (10%)")
         else:
-            captured("ES","CUMPLIMIENTO","es","%","")
+            captured("ES","CUMPLIMIENTO","es","%","es")
             weight("PONDERACIÓN (10%)")
             promo("3X2","3X2","10")
     months="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
     if rows and rows[-1][1]=="gap":rows.pop()
     t=table("SCORECARD TIENDAS "+VIEWS[puesto][2].upper()+" · "+months[month-1],["",months[month-1]+" "+str(y),*stores,"TOTAL 17 TIENDAS"],["t"]*(n+3),rows)
     t["scorecard_excel"]=True
-    t["note"]="— = pendiente. Ponderaciones y ranking sin calcular hasta validar las reglas y fuentes. Presupuesto al cierre solo para meses completos."
+    t["scorecard_role"]=puesto
+    t["note"]="— = pendiente. Semáforos por puesto; huecos de reglas Excel unificados. Negados: límites provisionales. Ponderaciones y ranking pendientes de validar."
     return t
 def extra_context(tipo,periodo,puesto,key):
     d=dict(tipo=tipo,periodo=periodo)
