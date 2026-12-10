@@ -15,6 +15,15 @@ import reportes_scorecard_fotos as fotos
 STORES=[("IZTAPALAPA","IZT"),("PUEBLA","PUE"),("VALLEJO","VAL"),("TOLUCA","TOL"),("ECATEPEC","ECA"),("ARCO NORTE","ARC"),("IXTAPALUCA","IXT"),("CENTRO HISTORICO","CEN","CENTRO","C.H"),("QUERETARO","QUE"),("NAUCALPAN","NAU"),("OLIVAR DEL CONDE","OLI","OLIVAR"),("LEON","LEO"),("GUADALAJARA","GUA","GUADALAJARA ATEMAJAC","ATEMAJAC"),("GUADALAJARA MIRAVALLE","MIR","MIRAVALLE"),("AGUASCALIENTES","AGU","AGS"),("VERACRUZ","VER"),("PUEBLA SUR","PUE SUR")]
 ALIASES={x:r[0] for r in STORES for x in r}
 FAMILIES={"ropa":"ROPA","ol":"OTROS"}
+VIEWS={"gerente":("ropa","Gerente","Gerentes de Ropa"),"supervisor":("ropa","Supervisor","Supervisores de Ropa"),"ol":("ol","Supervisor","Otras Líneas")}
+def selected_view(tipo,puesto=""):
+    if tipo not in FAMILIES:raise HTTPException(422,"Línea inválida")
+    key=puesto or ("ol" if tipo=="ol" else "supervisor")
+    if key not in VIEWS or VIEWS[key][0]!=tipo:raise HTTPException(422,"Puesto no válido para la línea")
+    return key
+
+def role_fields(key):
+    return {"gerente":[("ROTACIÓN DEL PERSONAL A 30 DÍAS (10%)","rotacion","%"),("COBERTURA DEL PERSONAL (10%)","cobertura","%"),("RESULTADO DE SUPERVISOR (15%)","supervisor","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"supervisor":[("ENTREGAS SEMANALES (10%)","entregas","n")],"ol":[("ES · CUMPLIMIENTO (10%)","es","%")]}[key]
 def canonical(s):return ALIASES.get(str(s).strip().upper(),str(s).strip().upper())
 def period_ok(p):
     return isinstance(p,str) and re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])",p)
@@ -99,7 +108,8 @@ def manual_context(tipo,periodo):
     d=dict(tipo=tipo,periodo=periodo,sha256="automatico:"+tipo+":"+periodo,vistas=[v])
     ctx=dict(metric=metric,index=0,stores=[r[0] for r in STORES],original=[None]*len(STORES),sha=d["sha256"])
     return d,v,ctx
-def matrix(tipo,data,record):
+def matrix(tipo,data,record,puesto="",extra=None):
+    puesto=selected_view(tipo,puesto);extra=extra or {}
     rs=data["records"];stores=[r["tienda"] for r in rs];metric="FINDE" if tipo=="ropa" else "3x2"
     fields=[("Venta año anterior","anterior","$"),("Venta neta actual","venta","$"),("% crecimiento","crecimiento","%"),("Meta mensual","meta","$"),("% alcance de meta","cumplimiento","%"),("Existencia física","existencia","n"),("SUG 7","sug7","d"),("DDI S7","ddi","d"),("IDs con existencia","ids","n"),("IDs con venta neta positiva 30d","positivos","n"),("IDs con venta neta cero 30d","cero","n"),("IDs con venta neta negativa 30d","negativos","n"),("% IDs sin venta neta (cero)","pct_cero","%")]
     vals={k:add([r[k] for r in rs]) for k in ("anterior","venta","meta","existencia","sug7","ids","positivos","cero","negativos")}
@@ -107,13 +117,42 @@ def matrix(tipo,data,record):
     vals["cumplimiento"]=divide(vals["venta"],vals["meta"]) if all(r["cumplimiento"] is not None for r in rs) else None
     vals["ddi"]=divide(vals["existencia"],vals["sug7"]) if all(r["ddi"] is not None for r in rs) else None
     vals["pct_cero"]=divide(vals["cero"],vals["ids"])
-    rows=[([label,*[fmt(r[k],kind) for r in rs],fmt(vals[k],kind)],"total" if k in ("cumplimiento","ddi","pct_cero") else "") for label,k,kind in fields]
-    captured=[record["valores"].get(s) for s in stores]
-    rows.append(([metric+" · RESULTADO MANUAL",*[f"{x:g}%" if x is not None else "Pendiente" for x in captured],None],"total"))
-    rows.append(([metric+" · PUNTOS INFORMATIVOS",*[str(manual.points(metric,x)) if x is not None else None for x in captured],None],""))
-    t=table("SCORECARD "+("ROPA" if tipo=="ropa" else "OL")+" · INDICADORES AUTOMÁTICOS",["INDICADOR",*stores,"TOTAL 17 TIENDAS"],["t"]*(len(stores)+2),rows)
-    t["note"]="REVISIÓN · Ventas, metas, existencia e IDs según fuentes disponibles. FINDE/3x2 manual. Sin score integral oficial."
+    keys={"gerente":{"anterior","venta","crecimiento","meta","cumplimiento","existencia","sug7","ddi"},"supervisor":{"ids","positivos","cero","negativos","pct_cero"},"ol":{k for _,k,_ in fields}}[puesto]
+    labels={"cumplimiento":"% alcance de meta · 30% referencia","ddi":"DDI S7 · "+("20%" if puesto=="gerente" else "10%")+" referencia","pct_cero":"% IDs sin venta neta (cero) · "+("20%" if puesto=="supervisor" else "10%")+" referencia"}
+    rows=[([labels.get(k,label),*[fmt(r[k],kind) for r in rs],fmt(vals[k],kind)],"total" if k in ("cumplimiento","ddi","pct_cero") else "") for label,k,kind in fields if k in keys]
+    if puesto!="gerente":
+        captured=[record["valores"].get(s) for s in stores]
+        rows.append(([metric+" · RESULTADO MANUAL",*[f"{x:g}%" if x is not None else "Pendiente" for x in captured],None],"total"))
+        rows.append(([metric+" · PUNTOS INFORMATIVOS",*[str(manual.points(metric,x)) if x is not None else None for x in captured],None],""))
+    for label,key,kind in role_fields(puesto):
+        values=extra.get(key,{}).get("valores",{})
+        def display(x):
+            if x is None:return "Pendiente"
+            return f"{x:g}%" if kind=="%" else fmt(x,"n")
+        rows.append(([label,*[display(values.get(s)) for s in stores],None],""))
+    rows.append((["SCORE INTEGRAL · PENDIENTE",*["Pendiente"]*len(stores),None],"total"))
+    t=table("SCORECARD · "+VIEWS[puesto][2].upper(),["INDICADOR",*stores,"TOTAL 17 TIENDAS"],["t"]*(len(stores)+2),rows)
+    t["note"]="REVISIÓN · Indicadores por puesto según fuentes disponibles. Ponderaciones de referencia del Excel; score oficial pendiente."
     return t
+def extra_context(tipo,periodo,puesto,key):
+    d=dict(tipo=tipo,periodo=periodo)
+    ctx=dict(metric="puesto:"+puesto+":"+key,stores=[r[0] for r in STORES],sha="automatico:"+tipo+":"+periodo)
+    return d,ctx
+def extras(root,tipo,periodo,puesto):
+    return {key:manual.latest(root,*extra_context(tipo,periodo,puesto,key)) for _,key,_ in role_fields(puesto)}
+def extra_panel(tipo,periodo,puesto,records,editable):
+    from html import escape
+    if not editable:return ""
+    out=['<section class=panel><details><summary><b>Captura manual · indicadores sin fuente automática</b></summary><p>Porcentajes: escribe 95 para 95%. Vacío = pendiente. No calcula el score integral.</p>']
+    for label,key,kind in role_fields(puesto):
+        rec=records[key];config=json.dumps(dict(url="/api/reportes-comerciales/scorecard/manual-indicador?"+urlencode(dict(tipo=tipo,periodo=periodo,puesto=puesto,indicador=key)),revision=rec["revision"],fuente="automatico:"+tipo+":"+periodo)).replace("<","\\u003c")
+        out.append('<details><summary>'+escape(label)+'</summary><form class=score-extra data-config="'+escape(config,quote=True)+'"><div class=scroll><table><thead><tr><th>Tienda</th><th>Resultado'+(" (%)" if kind=="%" else " (cantidad)")+'</th></tr></thead><tbody>')
+        for shop,*_ in STORES:
+            val=rec["valores"].get(shop,"")
+            out.append('<tr><td>'+escape(shop)+'</td><td><input data-store="'+escape(shop,quote=True)+'" aria-label="'+escape(shop,quote=True)+'" type=number min=0 step="'+("0.0001" if kind=="%" else "1")+'" value="'+escape(str(val),quote=True)+'" placeholder="Pendiente"></td></tr>')
+        out.append('</tbody></table></div><button type=submit>Guardar indicador</button><p role=status></p></form></details>')
+    out.append('</details></section><script>(function(){document.querySelectorAll(".score-extra").forEach(f=>{const cfg=JSON.parse(f.dataset.config);f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button"),s=f.querySelector("[role=status]");b.disabled=true;try{const valores=Object.create(null);f.querySelectorAll("[data-store]").forEach(x=>{valores[x.dataset.store]=x.value===""?null:Number(x.value)});const r=await fetch(cfg.url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revision:cfg.revision,fuente:cfg.fuente,valores})});const j=await r.json();if(!r.ok){s.textContent=j.detail||"No se guardó";return}location.reload()}catch(e){s.textContent="No se pudo guardar"}finally{b.disabled=false}}})})();</script>')
+    return "".join(out)
 def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente";dest=root/"agregado.sqlite";score=root/"scorecard"
     def data(tipo,p,c):
@@ -122,32 +161,57 @@ def install(m,auth,layout,e):
             with closing(sqlite3.connect(dest.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as db:return collect(db,tipo,p,c)
         except ValueError as ex:raise HTTPException(422,str(ex))
     @m.app.get("/reportes-comerciales/scorecard/automatico")
-    def page(request:Request,tipo:str="ropa",periodo:str="",corte:str=""):
+    def page(request:Request,tipo:str="ropa",periodo:str="",corte:str="",puesto:str=""):
         u=auth(m,request)
-        if tipo not in FAMILIES:raise HTTPException(422,"Línea inválida")
+        puesto=selected_view(tipo,puesto);role=VIEWS[puesto][1];title=VIEWS[puesto][2]
         d=data(tipo,periodo,corte)
-        nav='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a><a class="btn '+("primary" if tipo=="ropa" else "")+'" href="?tipo=ropa">Ropa</a><a class="btn '+("primary" if tipo=="ol" else "")+'" href="?tipo=ol">OL</a><a class=btn href="/reportes-comerciales/scorecard?tipo='+tipo+'">Cierres originales Excel</a></nav>'
+        p=d["periodo"] if d else periodo
+        nav='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a><a class=btn href="/reportes-comerciales/scorecard?'+urlencode(dict(tipo=tipo,vista=0 if puesto!="supervisor" else 1))+'">Cierres originales Excel</a></nav>'
+        nav+='<nav style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0" aria-label="Tipo de Scorecard">'+''.join('<a class="btn '+("primary" if key==puesto else "")+'" href="?'+urlencode(dict(tipo=spec[0],puesto=key,periodo=p))+'"'+(' aria-current="page"' if key==puesto else '')+'>'+e(spec[2])+'</a>' for key,spec in VIEWS.items())+'</nav>'
         if not d:return layout("Scorecard",nav+'<h1>Scorecard automático</h1><p class=notice>Sin base comercial publicada. Carga ventas, metas y existencias en Administración.</p>')
         p=d["periodo"];md,v,ctx=manual_context(tipo,p);rec=manual.latest(score,md,ctx)
         # Historico de capturas manuales del modo automático permanece independiente de cierres Excel.
         editable=u["role"] in ("admin","superadmin") and not u.get("view_role") and u.get("real_role",u["role"])==u["role"]
-        form='<form class="filters panel"><input type=hidden name=tipo value="'+tipo+'"><label>Cierre mensual<select name=periodo onchange="this.form.elements.corte.value=\'\'">'+''.join(f'<option {"selected" if x==p else ""}>{e(x)}</option>' for x in sorted(set(d["periodos"]+[p]),reverse=True))+'</select></label><label>Corte del mes<select name=corte><option value="">Último del mes</option>'+''.join(f'<option {"selected" if x==d["cut"] else ""}>{e(x)}</option>' for x in d["cuts"])+'</select></label><button>Consultar</button></form>'
-        warnings=''.join('<p class=notice>'+e(x)+'</p>' for x in d["warnings"])
+        form='<form class="filters panel"><input type=hidden name=tipo value="'+tipo+'"><input type=hidden name=puesto value="'+puesto+'"><label>Cierre mensual<select name=periodo onchange="this.form.elements.corte.value=\'\'">'+''.join(f'<option {"selected" if x==p else ""}>{e(x)}</option>' for x in sorted(set(d["periodos"]+[p]),reverse=True))+'</select></label><label>Corte del mes<select name=corte><option value="">Último del mes</option>'+''.join(f'<option {"selected" if x==d["cut"] else ""}>{e(x)}</option>' for x in d["cuts"])+'</select></label><button>Consultar</button></form>'
+        warnings='<details class=panel><summary><b>Validación de datos · '+str(len(d["warnings"]))+' avisos</b></summary>'+''.join('<p class=notice>'+e(x)+'</p>' for x in d["warnings"])+'</details>'
         panel=manual.panel(md,v,ctx,rec,editable).replace("/api/reportes-comerciales/scorecard/manual","/api/reportes-comerciales/scorecard/manual-auto").replace("El resultado original se conserva. Los puntos son informativos; el cumplimiento y ranking del Excel no se recalculan.","Captura por tienda y mes para esta vista automática. Puntos informativos.").replace("Original Excel","Referencia")
-        params=dict(tipo=tipo,periodo=p,corte=d["cut"]);links=''.join(f'<a class=btn href="/reportes-comerciales/scorecard/automatico/archivo?{urlencode(dict(params,formato=k))}">Descargar {n}</a>' for k,n in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
+        if puesto=="gerente":panel=""
+        extra=extras(score,tipo,p,puesto)
+        panel+=extra_panel(tipo,p,puesto,extra,editable)
+        params=dict(tipo=tipo,periodo=p,corte=d["cut"],puesto=puesto);links=''.join(f'<a class=btn href="/reportes-comerciales/scorecard/automatico/archivo?{urlencode(dict(params,formato=k))}">Descargar {n}</a>' for k,n in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
         tag="Mes "+p+" | Ventas "+d["desde"]+" al "+(d["hasta"] or "sin datos")+" | Corte "+(d["cut"] or "sin datos")
-        photo_panel=fotos.panel(score,tipo,p,fotos.ROLES[tipo],editable)
-        return layout("Scorecard automático",nav+'<h1>Scorecard automático</h1>'+form+warnings+photo_panel+panel+matrix_html(fotos.attach(matrix(tipo,d,rec),score,tipo,p,fotos.ROLES[tipo]),tag,links,""))
+        photo_panel=fotos.panel(score,tipo,p,[role],editable)
+        return layout("Scorecard automático",nav+'<h1>Scorecard · '+e(title)+'</h1>'+form+photo_panel+matrix_html(fotos.attach(matrix(tipo,d,rec,puesto,extra),score,tipo,p,[role]),tag,links,"")+panel+warnings)
     @m.app.get("/reportes-comerciales/scorecard/automatico/archivo")
-    def archivo(request:Request,tipo:str="ropa",periodo:str="",corte:str="",formato:str="pdf"):
-        auth(m,request);d=data(tipo,periodo,corte)
+    def archivo(request:Request,tipo:str="ropa",periodo:str="",corte:str="",formato:str="pdf",puesto:str=""):
+        auth(m,request);puesto=selected_view(tipo,puesto);d=data(tipo,periodo,corte)
         if not d:raise HTTPException(409,"Sin base comercial publicada")
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
         md,v,ctx=manual_context(tipo,d["periodo"]);rec=manual.latest(score,md,ctx)
         tag="Mes "+d["periodo"]+" | Ventas hasta "+(d["hasta"] or "sin datos")+" | Corte "+(d["cut"] or "sin datos")
-        try:b=(pdf if formato=="pdf" else png)(fotos.attach(matrix(tipo,d,rec),score,tipo,d["periodo"],fotos.ROLES[tipo]),tag)
+        try:b=(pdf if formato=="pdf" else png)(fotos.attach(matrix(tipo,d,rec,puesto,extras(score,tipo,d["periodo"],puesto)),score,tipo,d["periodo"],[VIEWS[puesto][1]]),tag)
         except ValueError as ex:raise HTTPException(422,str(ex))
-        return Response(b,media_type="application/pdf" if formato=="pdf" else "image/png",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SCORECARD_AUTO_{tipo}_{d["periodo"]}.{formato}"'})
+        return Response(b,media_type="application/pdf" if formato=="pdf" else "image/png",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="SCORECARD_{puesto}_{d["periodo"]}.{formato}"'})
+    @m.app.post("/api/reportes-comerciales/scorecard/manual-indicador")
+    async def capture_indicator(request:Request,tipo:str,periodo:str,puesto:str,indicador:str):
+        u=auth(m,request,True)
+        if u.get("role") not in ("admin","superadmin") or u.get("view_role") or u.get("real_role",u.get("role"))!=u.get("role"):raise HTTPException(403,"Sin permiso de edición")
+        if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
+        puesto=selected_view(tipo,puesto)
+        allowed={key:kind for _,key,kind in role_fields(puesto)}
+        if not period_ok(periodo) or indicador not in allowed or not dest.is_file():raise HTTPException(422,"Indicador o periodo inválido")
+        blob=bytearray()
+        async for chunk in request.stream():
+            blob.extend(chunk)
+            if len(blob)>32768:raise HTTPException(413,"Captura demasiado grande")
+        try:
+            payload=json.loads(blob);values=payload.get("valores",{}) if isinstance(payload,dict) else {}
+            if not isinstance(payload,dict) or not isinstance(values,dict) or any(x is not None and (type(x) not in (int,float) or not math.isfinite(x) or x<0 or (allowed[indicador]=="n" and x!=int(x))) for x in values.values()):raise ValueError("Resultado inválido")
+            md,ctx=extra_context(tipo,periodo,puesto,indicador)
+            score.mkdir(mode=0o700,parents=True,exist_ok=True)
+            rev=await run_in_threadpool(manual.save,score,md,ctx,payload,u["username"])
+        except (ValueError,UnicodeError) as ex:raise HTTPException(422,str(ex))
+        return {"estado":"GUARDADO","revision":rev}
     @m.app.post("/api/reportes-comerciales/scorecard/manual-auto")
     async def capture(request:Request,tipo:str,periodo:str,vista:int=0):
         u=auth(m,request,True)
