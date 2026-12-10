@@ -435,14 +435,14 @@ def build(db,d,a,b,r,where,args,previous):
     for fam in families:
         block=[item for item in src if item[0][0]==fam]
         bc,bo,bi=combine(block)
-        group_rows.append((line((fam,"SUBTOTAL"),bc,bo,bi),"total"))
-        group_rows.extend((line(k,cc,oo,ii),"") for k,cc,oo,ii in block)
-    group_rows.append((line(("TOTAL GENERAL",""),c,o,i),"grand"))
-    groups=table("CENTRO EJECUTIVO · GRUPO RLN",h,["t","t","$","$","%","n","n","$","%","n","d","d"],group_rows,sem=(4,),ddi=(11,))
+        group_rows.append((line((fam,),bc,bo,bi),"total"))
+        group_rows.extend((line(("\u00a0\u00a0"+k[1],),cc,oo,ii),"") for k,cc,oo,ii in block)
+    group_rows.append((line(("TOTAL GENERAL",),c,o,i),"grand"))
+    groups=table("CENTRO EJECUTIVO · GRUPO RLN",["GRUPO RLN"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],group_rows,sem=(3,),ddi=(10,))
     from reportes_disney_grupos import expr as store_group_expr
     src=sorted_rows(sources(["COALESCE("+store_group_expr()+",tienda)"]));c,o,i=combine(src)
     ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
-    for t,part in ((groups,8),(ranking,7)):
+    for t,part in ((groups,7),(ranking,7)):
         t["executive_compact"]=True
         t["executive_part"]=part
         t["note"]="REVISIÓN NO OFICIAL · DDI = EX / SUG 7 cuando el sugerido es positivo; inventario según corte provisional. — = sin dato."
