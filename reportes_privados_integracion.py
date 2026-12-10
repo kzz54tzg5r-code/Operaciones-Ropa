@@ -272,7 +272,7 @@ def install(m,legacy_imports=False):
     @m.app.get("/reportes-comerciales",include_in_schema=False)
     def page(request:Request,inicio:str="2026-11-01",fin:str="2026-11-30",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:str=""):
         u=actor(m,request)
-        if reporte in REMOVED:return RedirectResponse("/reportes-comerciales",status_code=303,headers=HEADERS)
+        if reporte in REMOVED:return RedirectResponse("/reportes-comerciales/comprador-mensual?"+urlencode(dict(tipo="vero" if reporte=="ropa_mensual" else "lenceria")),status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
         familia=report_family(reporte,familia)
         if reporte=="proyecciones":
@@ -284,7 +284,7 @@ def install(m,legacy_imports=False):
                 inicio,fin=year_range(inicio,fin)
                 if tienda not in GROUPS:tienda="TODAS"
             except ValueError as ex:raise HTTPException(422,str(ex))
-        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">Ventas por comprador</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=lenceria">Lencería por comprador</a></nav>'
+        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=k,familia=familia,tienda=tienda,corte=corte)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a></nav>'
         if reporte in ("disney","proyecciones"):
             nav+='<nav aria-label="Línea">'+''.join(f'<a class="btn {"primary" if familia==f else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=f,tienda="TODAS",corte=corte,vista=0)))}">{label}</a>' for f,label in (("ROPA","Ropa"),("OTROS","OL")))+'</nav>'
         if not dest.is_file():

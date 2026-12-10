@@ -126,8 +126,12 @@ def install(m,auth,layout,e):
     @m.app.get("/reportes-comerciales/comprador-mensual")
     def page(request:Request,tipo:str="vero",periodo:str="",vista:int=0):
         auth(m,request);d,ps=get(tipo,periodo)
-        out='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a><a class=btn href="?tipo=vero">INFO VERO</a><a class=btn href="?tipo=lenceria">Lencería por comprador</a></nav><h1>'+e(KINDS[tipo])+'</h1>'
-        if not d:return layout(KINDS[tipo],out+'<p class=notice>Sin archivo publicado para el periodo. Carga el Excel original en Administración.</p>')
+        p=d["periodo"] if d else periodo
+        out='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/administracion">Administración</a><a class="btn primary" href="?tipo='+e(tipo)+'">INFO VERO</a></nav><h1>INFO VERO</h1>'
+        out+='<nav aria-label="Reportes mensuales">'+''.join('<a class="btn '+("primary" if k==tipo else "")+'" href="?'+e(urlencode(dict(tipo=k,periodo=p)))+'"'+(' aria-current="page"' if k==tipo else '')+'>'+label+'</a>' for k,label in (("vero","Ropa mensual"),("lenceria","Lencería mensual")))+'</nav>'
+        if not d:
+            if ps:out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Mes<select name=periodo>'+''.join(f'<option>{e(q)}</option>' for q in ps)+'</select></label><button>Consultar</button></form>'
+            return layout("INFO VERO",out+'<p class=notice>Sin archivo publicado para el periodo. Selecciona un mes disponible o carga el Excel original en Administración.</p>')
         if not 0<=vista<len(d["tablas"]):raise HTTPException(422,"Vista inválida")
         p=d["periodo"];out+='<form class="filters panel"><input type=hidden name=tipo value="'+e(tipo)+'"><label>Mes<select name=periodo>'+''.join(f'<option {"selected" if q==p else ""}>{e(q)}</option>' for q in ps)+'</select></label><button>Consultar</button></form><p class=muted>Fuente: '+e(d["archivo"])+' · '+e(d["hoja"])+'</p>'
         tabs=''.join(f'<a class="btn {"primary" if j==vista else ""}" href="?{urlencode(dict(tipo=tipo,periodo=p,vista=j))}">{e(t["title"])}</a>' for j,t in enumerate(d["tablas"]))
