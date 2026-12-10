@@ -426,11 +426,26 @@ def build(db,d,a,b,r,where,args,previous):
         return [full]
     src=sorted_rows(sources(["familia",group_expr()]));c,o,i=combine(src)
     h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
-    def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],cc[2],diff(cc[0],cc[3]),div(cc[0],c[0]),*stocks(ii)]
-    groups=table("CENTRO EJECUTIVO · GRUPO RLN",h,["t","t","$","$","%","n","n","$","%","n","d","d"],[(line(k,cc,oo,ii),"") for k,cc,oo,ii in src]+[(line(("TOTAL GENERAL",""),c,o,i),"grand")],sem=(4,),ddi=(11,))
+    def executive_stocks(ii):
+        ex,sug,bad=ii
+        return [ex,sug,ex/sug if ex is not None and sug is not None and sug>0 else None]
+    def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],cc[2],diff(cc[0],cc[3]),div(cc[0],c[0]),*executive_stocks(ii)]
+    group_rows=[]
+    families=sorted({k[0] for k,_,_,_ in src},key=lambda f:({"ROPA":0,"OTROS":1}.get(f,2),f))
+    for fam in families:
+        block=[item for item in src if item[0][0]==fam]
+        bc,bo,bi=combine(block)
+        group_rows.append((line((fam,"SUBTOTAL"),bc,bo,bi),"total"))
+        group_rows.extend((line(k,cc,oo,ii),"") for k,cc,oo,ii in block)
+    group_rows.append((line(("TOTAL GENERAL",""),c,o,i),"grand"))
+    groups=table("CENTRO EJECUTIVO · GRUPO RLN",h,["t","t","$","$","%","n","n","$","%","n","d","d"],group_rows,sem=(4,),ddi=(11,))
     from reportes_disney_grupos import expr as store_group_expr
     src=sorted_rows(sources(["COALESCE("+store_group_expr()+",tienda)"]));c,o,i=combine(src)
     ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
+    for t,part in ((groups,8),(ranking,7)):
+        t["executive_compact"]=True
+        t["executive_part"]=part
+        t["note"]="REVISIÓN NO OFICIAL · DDI = EX / SUG 7 cuando el sugerido es positivo; inventario según corte provisional. — = sin dato."
     return [groups,ranking]
 
 def sc_number(v):
@@ -487,6 +502,9 @@ def scorecard_color(t,j,v,kind):
     return "#ffffff"
 
 def cell_text_color(t,j,v,kind=""):
+    if t.get("executive_compact"):
+        if isinstance(v,(int,float)) and j in t["sem"]:return "#b91c1c" if v<0 else "#176b39" if v>0 else "#111111"
+        return "#111111"
     if t.get("scorecard_excel"):
         bg=scorecard_color(t,j,v,kind)
         if bg in ("#002060","#5b9bd5"):return "#ffffff"
@@ -497,6 +515,13 @@ def cell_text_color(t,j,v,kind=""):
     return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
 
 def cell_color(t,j,v,kind):
+    if t.get("executive_compact"):
+        if isinstance(v,(int,float)) and j in t["ddi"]:return "#a9d18e" if v<=90 else "#ffd966" if v<=120 else "#f4a3a3"
+        if kind in ("total","grand"):return "#9dc3e6" if kind=="total" else "#b4c6e7"
+        if isinstance(v,(int,float)) and j==t["executive_part"] and v>0:
+            f=min(1,v)
+            return "#"+"".join(f"{round(255-(255-x)*f):02x}" for x in (124,181,225))
+        return "#ffffff"
     if t.get("scorecard_excel"):return scorecard_color(t,j,v,kind)
     if t.get("lenceria_original"):
         if j==4 or (kind=="total" and j<12):return "#bce4ef"
@@ -539,6 +564,7 @@ def layout(t):
     for j,(h,k) in enumerate(zip(t["h"],t["k"])):
         vals=[fmt(row[j],k) for row,_ in t["rows"]]
         w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
+        if t.get("executive_compact"):w=max(30,w-4)
         if t.get("scorecard_excel"):
             w=47 if j==0 else 210 if j==1 else max(74,min(110,w))
         widths.append(w)
@@ -615,6 +641,7 @@ def html(t,tag,links,tabs):
     out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
     if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td.sc-block{padding:2px;position:relative;overflow:hidden}#rc-view .rc-matrix .sc-block-label{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:10px;font-weight:bold;line-height:1.15}#rc-view .rc-matrix td.sc-label{text-align:left;padding-left:5px;font-weight:normal;overflow-wrap:normal;word-break:normal}#rc-view .rc-matrix tr.sc-gap td,#rc-view .rc-matrix tr.sc-innergap td{height:8px;padding:0;border-color:#ddd}#rc-view .rc-matrix tr.sc-nombre td{height:34px;overflow-wrap:normal;word-break:normal;font-weight:normal}#rc-view .rc-matrix tr.sc-score td{height:28px}#rc-view .rc-matrix tr.sc-cluster td,#rc-view .rc-matrix tr.sc-nomina td,#rc-view .rc-matrix tr.sc-puesto td{font-size:11px}#rc-view .rc-matrix tr.sc-weight td.sc-label,#rc-view .rc-matrix tr.sc-budget td.sc-label,#rc-view .rc-matrix tr.sc-ddi_score td.sc-label{font-weight:bold}</style>"
     if t.get("projection_summary"):out[0]+="<style>#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:2px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}</style>"
+    if t.get("executive_compact"):out[0]+="<style>#rc-view .rc-matrix{font-size:10px;line-height:1.12}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:2px 3px;border:1px solid #a5a5a5;white-space:nowrap;overflow-wrap:normal}#rc-view .rc-matrix th{background:#b4c6e7;color:#111}#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:1px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}@media(max-width:700px){#rc-view .rc-matrix{font-size:10px}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:1px 3px}}</style>"
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
@@ -641,6 +668,7 @@ def html(t,tag,links,tabs):
     return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
 
 def row_heights(t,rh):
+    if t.get("executive_compact"):return [13 if kind in ("total","grand") else 11 for _,kind in t["rows"]]
     if not t.get("scorecard_excel"):return [rh]*len(t["rows"])
     return [7 if kind in ("gap","innergap") else 28 if kind=="nombre" else 25 if kind=="score" else 22 if kind in ("rotation","coverage","supervisor") or kind=="weight" or (row[0] and kind not in ("growth","budget","ddi_score")) else 16 for row,kind in t["rows"]]
 
@@ -721,14 +749,14 @@ def pdf(t,tag):
                 txt(fmt(v,k),x,y0,ww,hh,align,"Helvetica-Bold" if kind else "Helvetica",size=12 if kind=="score" and t.get("scorecard_excel") else 8,color=color)
             x+=ww
         offset+=heights[i]
-    if t.get("projection_summary"):
+    if t.get("projection_summary") or t.get("executive_compact"):
         c.saveState();c.setStrokeColor(HexColor("#19365c"))
         offset=0
         boundaries={}
         for i,(_,kind) in enumerate(t["rows"]):
             if kind=="total":
                 boundaries.setdefault(offset,"single")
-                boundaries.setdefault(offset+heights[i],"single")
+                if not t.get("executive_compact"):boundaries.setdefault(offset+heights[i],"single")
             elif kind=="grand":boundaries[offset]="double"
             offset+=heights[i]
         for off,style in boundaries.items():
@@ -813,13 +841,13 @@ def _png(t,tag):
                 txt(fmt(v,k),x,yy,ww,hh,align,bool(kind),size=12 if kind=="score" and t.get("scorecard_excel") else 8,color=color)
             x+=ww
         offset+=heights[i]
-    if t.get("projection_summary"):
+    if t.get("projection_summary") or t.get("executive_compact"):
         offset=0
         boundaries={}
         for i,(_,kind) in enumerate(t["rows"]):
             if kind=="total":
                 boundaries.setdefault(offset,"single")
-                boundaries.setdefault(offset+heights[i],"single")
+                if not t.get("executive_compact"):boundaries.setdefault(offset+heights[i],"single")
             elif kind=="grand":boundaries[offset]="double"
             offset+=heights[i]
         for off,style in boundaries.items():
