@@ -425,27 +425,30 @@ def build(db,d,a,b,r,where,args,previous):
         rank["note"]=note_text;rank["center"]=True
         return [full]
     src=sorted_rows(sources(["familia",group_expr()]));c,o,i=combine(src)
-    h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","DEV.","UTILIDAD $","% PART.","EX","SUG7","DDI"]
+    h=["FAMILIA RLN","GRUPO RLN",f"VENTA $ {py}",f"VENTA $ {y}","% CREC $","PIEZAS","UTILIDAD $","% PART.","EX","SUG7","DDI"]
     def executive_stocks(ii):
         ex,sug,bad=ii
         return [ex,sug,ex/sug if ex is not None and sug is not None and sug>0 else None]
-    def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],cc[2],diff(cc[0],cc[3]),div(cc[0],c[0]),*executive_stocks(ii)]
+    def line(k,cc,oo,ii):return [*k,oo[0],cc[0],growth(cc[0],oo[0]) if current_ok else None,cc[1],diff(cc[0],cc[3]),div(cc[0],c[0]),*executive_stocks(ii)]
     group_rows=[]
     families=sorted({k[0] for k,_,_,_ in src},key=lambda f:({"ROPA":0,"OTROS":1}.get(f,2),f))
     for fam in families:
         block=[item for item in src if item[0][0]==fam]
         bc,bo,bi=combine(block)
         group_rows.append((line((fam,),bc,bo,bi),"total"))
-        group_rows.extend((line(("\u00a0\u00a0"+k[1],),cc,oo,ii),"") for k,cc,oo,ii in block)
+        group_rows.extend((line(("\u00a0\u00a0"+k[1],),cc,oo,ii),"") for k,cc,oo,ii in block if not (k[0]=="ROPA" and k[1].strip().upper()=="TOONS ROPA"))
     group_rows.append((line(("TOTAL GENERAL",),c,o,i),"grand"))
-    groups=table("CENTRO EJECUTIVO · GRUPO RLN",["GRUPO RLN"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],group_rows,sem=(3,),ddi=(10,))
+    groups=table("CENTRO EJECUTIVO · GRUPO RLN",["GRUPO RLN"]+h[2:],["t","$","$","%","n","$","%","n","d","d"],group_rows,sem=(3,),ddi=(9,))
+    oferta_missing=any(k[0]=="ROPA" and k[1].strip().upper()=="OFERTA" and ii[0] is None and ii[1] is None for k,cc,oo,ii in src)
     from reportes_disney_grupos import expr as store_group_expr
     src=sorted_rows(sources(["COALESCE("+store_group_expr()+",tienda)"]));c,o,i=combine(src)
-    ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
-    for t,part in ((groups,7),(ranking,7)):
+    ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(9,))
+    for t,part in ((groups,6),(ranking,6)):
         t["executive_compact"]=True
         t["executive_part"]=part
         t["note"]="REVISIÓN NO OFICIAL · DDI = EX / SUG 7 cuando el sugerido es positivo; inventario según corte provisional. — = sin dato."
+    groups["note"]+=" TOONS ROPA oculto; sus cifras permanecen en los totales."
+    if oferta_missing:groups["note"]+=" OFERTA: sin registros de EX/SUG 7 asociados al corte consultado."
     return [groups,ranking]
 
 def sc_number(v):
