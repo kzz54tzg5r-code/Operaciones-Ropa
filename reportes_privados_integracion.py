@@ -186,7 +186,7 @@ def options(items,value):
     return "".join(f'<option value="{e(v)}" {"selected" if v==value else ""}>{e(n)}</option>' for v,n in items)
 def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
     proyeccion_pct=None if proyeccion_pct is None or str(proyeccion_pct).strip()=="" else float(proyeccion_pct)
-    if proyeccion_pct is not None and (not math.isfinite(proyeccion_pct) or not -100<=proyeccion_pct<=1000):raise ValueError("Porcentaje fuera de rango")
+    if proyeccion_pct is not None and (not math.isfinite(proyeccion_pct) or not 0<=proyeccion_pct<=1000):raise ValueError("Porcentaje fuera de rango")
     validate_date(a);validate_date(b)
     if r=="proyecciones":a=date.fromisoformat(b).replace(day=1).isoformat()
     f=report_family(r,f)
@@ -327,7 +327,7 @@ function sync(apply){
 m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync(true));n.addEventListener("change",()=>sync(true));f.addEventListener("submit",()=>sync(true));sync(false);
 })();</script>"""
         if reporte=="proyecciones":
-            form=form.replace("<button>Consultar</button>",f'<label>Proyección % vs 2025<input type="number" name="proyeccion_pct" min="-100" max="1000" step="0.1" placeholder="Tendencia real" value="{e(str(proyeccion_pct)) if proyeccion_pct is not None else ""}"></label><button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
+            form=form.replace("<button>Consultar</button>",f'<label>Ajuste % de tendencia<input type="number" name="proyeccion_pct" min="0" max="1000" step="0.1" title="100% conserva tendencia real; 50% aplica la mitad a los días pendientes" value="{e(str(proyeccion_pct)) if proyeccion_pct is not None else "100"}"></label><button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
         out=nav+'<h1>'+e(REPORTS[reporte])+'</h1><p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>'+form
         if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
         v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None

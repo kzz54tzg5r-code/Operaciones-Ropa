@@ -303,6 +303,9 @@ def build(db,d,a,b,r,where,args,previous):
             def aggregate(data):return {("OTRAS LINEAS",):total(list(data.values()),len(next(iter(data.values()))))} if data else {}
             f24,f25,a24,a25,a26,ii=map(aggregate,(f24,f25,a24,a25,a26,ii))
         def val(data,g):return data.get((g,),(None,))[0]
+        def adjusted_trend(rate):
+            adjustment=d.get("proyeccion_pct")
+            return rate if adjustment is None or rate is None else max(-1.0,rate*adjustment/100)
         def calc(g):
             v24,v25,old24,old25,real=[val(data,g) for data in (f24,f25,a24,a25,a26)]
             hist=historic.get(g,{})
@@ -310,8 +313,7 @@ def build(db,d,a,b,r,where,args,previous):
                 v24=hist["total24"];v25=hist["total25"]
                 old24=sum(hist["daily24"][:day]) if day else None
                 old25=sum(hist["daily25"][:day]) if day else None
-            rate=growth(real,old25);factor=d.get("proyeccion_pct")
-            factor=rate if factor is None else factor/100
+            rate=growth(real,old25);factor=adjusted_trend(rate)
             proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==monthrange(y,mm)[1] else None
             goal=historic.get(g,{}).get("meta") if historic else None
             if day==monthrange(y,mm)[1] and real is not None:proj=real
@@ -328,7 +330,9 @@ def build(db,d,a,b,r,where,args,previous):
         if family=="ROPA" and any(r[0]=="LENCERIA" for r,kind in rows if not kind):rows.append((sumrow("Subtotal Lencería",[r for r,kind in rows if not kind and r[0]=="LENCERIA"]),"total"))
         rows.append((sumrow("TOTAL CC",[r for r,kind in rows if not kind]),"grand"))
         summary=table("RESUMEN · PROYECCIONES",heads,["t","$","$","$","$","$","$","%","%","%","$","%","%","n","d","d"],rows,bands=(("",1),("VENTA ACUMULADA",2),("META",1),("VENTA AL DÍA QUE VAMOS",3),("",3),("PROYECCIÓN",3),("EXISTENCIA",3)),sem=(7,8,9,11,12),ddi=(15,),yellow=(10,))
-        summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; proyección basada en crecimiento vs mismo día 2025. — sin fuente histórica o meta homologada."
+        ajuste=d.get("proyeccion_pct")
+        ajuste=100 if ajuste is None else ajuste
+        summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; días restantes: tendencia de cada sección × "+f"{ajuste:g}%"+" (límite inferior -100%). — sin fuente histórica o meta homologada."
         summary["center"]=True;summary["projection_summary"]=True
         daily=[]
         for g in groups:
@@ -336,7 +340,7 @@ def build(db,d,a,b,r,where,args,previous):
             projected_days=[]
             hist=historic.get(g,{})
             actual=val(a26,g);base=sum(hist["daily25"][:day]) if hist and day else val(a25,g)
-            factor=d.get("proyeccion_pct");factor=growth(actual,base) if factor is None else factor/100
+            factor=adjusted_trend(growth(actual,base))
             for dd in range(1,monthrange(y,mm)[1]+1):
                 vals=[]
                 for yr in (y-2,y-1,y):
@@ -356,7 +360,7 @@ def build(db,d,a,b,r,where,args,previous):
                     vals.extend([dt,pieces,amount])
                 rr.append((vals,"projection" if dd-1 in projected_days else ""))
             dt=table("VER DETALLE · "+g,["DÍA","PZAS","VENTA $"]*3,["t","n","$"]*3,rr,[(str(y-2),3),(str(y-1),3),(str(y),3)])
-            dt["note"]="Morado: venta proyectada en pesos; piezas futuras no estimadas. Histórico diciembre según Excel original cuando está disponible."
+            dt["note"]="Morado: venta proyectada en pesos; tendencia ajustada "+(f"{factor:.1%}" if factor is not None else "sin datos")+". Piezas futuras no estimadas; venta real conservada."
             daily.append(dt)
         return [summary,*daily,detail]
     if r=="disney":
