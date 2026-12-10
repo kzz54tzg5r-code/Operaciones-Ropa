@@ -202,7 +202,14 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view="",family=
     def url(id,**extra):return "/vista/"+id+"?"+urlencode({**params,**extra})
     def opt(items,current):return "".join(f'<option value="{escape(x,quote=True)}" {"selected" if x==current else ""}>{escape(x)}</option>' for x in items)
     home="/?"+urlencode({**params,"familia":family})
-    nav=f'<a href="{escape(home,quote=True)}">Inicio</a><a href="/administracion">Administración</a>'+''.join(f'<a class="{"active" if k==rid else ""}" href="{escape(url(k),quote=True)}">{escape(n)}</a>' for k,n in REPORTS.items())
+    monthly=("ropa_mensual","lenceria_mensual")
+    nav=f'<a href="{escape(home,quote=True)}">Inicio</a><a href="/administracion">Administración</a>'
+    for k,n in REPORTS.items():
+        if k=="lenceria_mensual":continue
+        target=rid if k=="ropa_mensual" and rid in monthly else k
+        label="INFO VERO" if k=="ropa_mensual" else n
+        active=rid in monthly if k=="ropa_mensual" else k==rid
+        nav+=f'<a class="{"active" if active else ""}" href="{escape(url(target),quote=True)}">{escape(label)}</a>'
     head='<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Reportes Comerciales</title><style>'+CSS+'</style><header><div><strong>PRICE SHOES</strong><small>Operaciones Ropa · Reportes Comerciales</small></div><small>LABORATORIO</small></header><main><div class=notice><b>Demostración de estructura Excel:</b> cifras sintéticas, no oficiales. Sin datos privados ni acceso a producción.</div><nav>'+nav+'</nav>'
     if not rid:
         SCRIPT+=marker("ejecutivo","REPORTE")+DESIGN_SCRIPT
@@ -225,11 +232,13 @@ def page(rid="",start="2026-11-01",end="2026-11-30",shop="TODAS",view="",family=
         from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar imagen de porcentajes (PNG)</a></div>')
         return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(tables[0],start,end)+''.join(render_table(t) for t in tables)+SCRIPT+'</main></html>')
-    if rid in ("ropa_mensual","lenceria_mensual"):
+    if rid in monthly:
+        monthly_tabs='<div class=views aria-label="INFO VERO">'+''.join(f'<a class="{"active" if k==rid else ""}" href="{escape(url(k,vista=view),quote=True)}">{escape(REPORTS[k])}</a>' for k in monthly)+'</div>'
+        tabs=monthly_tabs+tabs
         from reportes_comerciales_mensual_demo import dataset,html
         from reportes_comerciales_posicionamiento_salida import periodo as etiqueta_periodo
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
-        return HTMLResponse(head+f'<h1>{escape(REPORTS[rid])}</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(dataset(rid,start,end,shop),start,end)+''.join(render_table(t) for t in tables)+SCRIPT+'</main></html>')
+        return HTMLResponse(head+'<h1>INFO VERO</h1>'+tabs+form+actions+f'<div class=meta>{escape(etiqueta_periodo(start,end))} · {escape(shop)} · Datos ficticios</div>'+html(dataset(rid,start,end,shop),start,end)+''.join(render_table(t) for t in tables)+SCRIPT+'</main></html>')
     if rid in ("disney","basicos"):
         from reportes_comerciales_especiales_demo import html,label
         actions=actions.replace("</div>",f'<a class="btn" href="/vista/{rid}/archivo?{qs}&formato=png">Descargar resumen (PNG)</a></div>')
