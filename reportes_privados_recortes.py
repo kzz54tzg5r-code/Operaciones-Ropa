@@ -374,18 +374,26 @@ def build(db,d,a,b,r,where,args,previous):
         # La cobertura se mide en la fuente general de la misma familia, no en IDs Disney.
         import json
         historic=json.loads(os.environ.get("RC_DISNEY_ROPA_2026_HISTORICO","{}")) if y==2026 and family=="ROPA" else {}
+        verified=d.get("disney_ol_cobertura",{})
+        verified_days=set(verified.get("v",[]))
         months=[];monthnames="ENE FEB MAR ABR MAY JUN JUL AGO SEP OCT NOV DIC".split()
         for month,mon in enumerate(monthnames,1):
             start=f"{y}-{month:02d}-01";last=f"{y}-{month:02d}-{monthrange(y,month)[1]}"
             days=db.execute("SELECT COUNT(DISTINCT fecha),MAX(fecha) FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,start,last)).fetchone()
             count,latest=days;ok=count==monthrange(y,month)[1]
             label=mon+(" *" if count and not ok else "")
-            data=sales(start,last,[group]) if count else {}
+            data=sales(start,last,[group]) if count and family!="OTROS" else {}
+            if family=="OTROS":
+                confirmed=sorted(dt for dt in verified_days if start<=dt<=last)
+                count=len(confirmed);latest=confirmed[-1] if confirmed else None;ok=count==monthrange(y,month)[1];label=mon+(" *" if count and not ok else "")
+                if confirmed:
+                    sql="SELECT "+group+",SUM(pesos),SUM(piezas) FROM v WHERE fecha IN ("+",".join("?" for _ in confirmed)+")"+where+" GROUP BY "+group
+                    data={(r[0],):tuple(r[1:]) for r in db.execute(sql,(*confirmed,*args))}
             if historic and month<=10:
                 data={(name,):tuple(historic[name][2*(month-1):2*month]) for name in names if name in historic}
                 count=monthrange(y,month)[1];ok=True;latest=last;label=mon
             months.append((label,data,count,ok,latest))
-        inv=inventory([group]);annual={}
+        inv=inventory([group]) if family!="OTROS" or cut in verified.get("i",[]) else {};annual={}
         def pair(data,name,count,ok):
             row=data.get((name,))
             return row[:2] if row is not None else (0,0) if ok else (None,None)
@@ -407,6 +415,7 @@ def build(db,d,a,b,r,where,args,previous):
         partial=", ".join(f"{mon.replace(' *','')} ({count} días hasta {latest})" for mon,_,count,ok,latest in months if count and not ok)
         missing=", ".join(mon for mon,_,count,_,_ in months if not count)
         note_text="REVISIÓN NO OFICIAL · 21 grupos; DAR agrupa Darkstore, OUT outlets, COM comercio y MER marketplaces (COM/MER provisionales). Excluye CEDIS, resguardo y sin tienda. Total = meses disponibles; — sin dato. "+("Sin histórico: "+missing+". " if missing else "")+("* Parcial: "+partial+". " if partial else "")+"Inventario según corte."
+        if family=="OTROS":note_text+=" Catálogo OL: Hoja1 columna E. — = periodo o corte sin reclasificar con este catálogo; reconvertir Excel original en Administración."
         full["note"]=note_text;full["center"]=True
         h=[];kinds=[];bands=[];rankings=[]
         for mon,data,count,ok,_ in months:

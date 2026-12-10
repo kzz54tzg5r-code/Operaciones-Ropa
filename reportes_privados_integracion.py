@@ -79,7 +79,7 @@ def import_package(source,dest,username,replace,fuente='agregado'):
             meta=json.loads(raw)
             if not isinstance(meta,dict) or meta.get("schema")!="PS_RC_AGREGADO_1" or meta.get("estado")!="REVISION_NO_OFICIAL":raise ValueError("Paquete no reconocido")
             if fuente in ("ventas","existencias") and "disney_catalogo_revision" in meta:
-                from reportes_catalogo_disney import current as catalog_current
+                from reportes_catalogo_disney import catalogs as catalog_current
                 if meta["disney_catalogo_revision"]!=catalog_current(dest.parent)["revision"]:raise ValueError("El catálogo Disney cambió después de convertir; genera el paquete de nuevo")
             from reportes_scorecard_automatico import validate_metadata
             validate_metadata(meta)
@@ -116,6 +116,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
             if not done:raise ValueError("Paquete incompleto")
             from reportes_oferta_inventario import validate as validate_oferta,merge as merge_oferta,KEY as oferta_key
             oferta_scope=validate_oferta(meta,db,fuente)
+            ol_scope={k:[r[0] for r in db.execute("SELECT DISTINCT fecha FROM "+k+" WHERE familia='OTROS'")] for k in ("v","i")}
+            ol_verified=bool(meta.get("disney_catalogo_revision")) and fuente in ("ventas","existencias")
             if fuente!="agregado":
                 from reportes_scorecard_automatico import canonical
                 original=meta;old={}
@@ -163,6 +165,10 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                 if fuente=="existencias":
                     meta["corte_provisional"]=bool(original.get("corte_provisional",True))
                     meta[oferta_key]=merge_oferta(old,original,oferta_scope)
+                if chosen:
+                    coverage=dict(old.get("disney_ol_cobertura",{}))
+                    coverage[chosen]=sorted((set(coverage.get(chosen,[]))-set(ol_scope[chosen]))|(set(ol_scope[chosen]) if ol_verified else set()))
+                    meta["disney_ol_cobertura"]=coverage
                 if changed:sc["modelos"]=[];sc["criterio_modelos"]="Pendiente recalcular controles por ID tras actualizar ventas o existencia"
                 meta["scorecard"]=sc
                 updates=dict(meta.get("actualizaciones_fuente",{}));updates[fuente]={"usuario":str(username),"fecha":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()};meta["actualizaciones_fuente"]=updates
@@ -222,7 +228,9 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
         filters.append("tienda IN ("+",".join("?" for _ in origins())+")");args.extend(origins())
         result["disney_tienda"]=t
         result["years"]=[z[0] for z in db.execute("SELECT DISTINCT substr(fecha,1,4) FROM v WHERE familia=? ORDER BY 1 DESC",(f,))]
-    if r=="disney" and f=="OTROS":result["blocked"]="Disney OL: falta homologar los IDs de licencias en la base central. No se utilizarán las cifras del Excel de ejemplo.";return result
+    if r=="disney" and f=="OTROS":
+        row=db.execute("SELECT json FROM meta").fetchone()
+        result["disney_ol_cobertura"]=json.loads(row[0]).get("disney_ol_cobertura",{}) if row else {}
     if r=="posicionamiento":
         filters.append("subcat IN ("+",".join("?" for _ in SUBS)+") AND tienda IN ("+",".join("?" for _ in STORES)+")")
         args.extend(SUBS);args.extend(STORES.values())
