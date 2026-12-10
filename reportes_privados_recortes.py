@@ -374,6 +374,8 @@ def build(db,d,a,b,r,where,args,previous):
         # La cobertura se mide en la fuente general de la misma familia, no en IDs Disney.
         import json
         historic=json.loads(os.environ.get("RC_DISNEY_ROPA_2026_HISTORICO","{}")) if y==2026 and family=="ROPA" else {}
+        ol_historic=json.loads(os.environ.get("RC_DISNEY_OL_2026_MAY_OCT","{}")) if y==2026 and family=="OTROS" else {}
+        historic_ol_labels=[]
         verified=d.get("disney_ol_cobertura",{})
         verified_days=set(verified.get("v",[]))
         recovered=d.get("disney_ol_recuperacion",{}) if family=="OTROS" else {}
@@ -396,10 +398,19 @@ def build(db,d,a,b,r,where,args,previous):
                 data={(name,):tuple(seed["stores"][name]) for name in names if name in seed["stores"]}
                 count=seed["days"];latest=seed["latest"];ok=count==monthrange(y,month)[1];label=mon+(" *" if not ok else "")
                 recovered_labels.append(mon)
+            if ol_historic and 5<=month<=10 and not ok:
+                offset=2*(month-5)
+                data={(name,):tuple(ol_historic[name][offset:offset+2]) for name in names if name in ol_historic}
+                count=monthrange(y,month)[1];ok=True;latest=last;label=mon
+                historic_ol_labels.append(mon)
             if historic and month<=10:
                 data={(name,):tuple(historic[name][2*(month-1):2*month]) for name in names if name in historic}
                 count=monthrange(y,month)[1];ok=True;latest=last;label=mon
             months.append((label,data,count,ok,latest))
+        # Sólo ocultar el tramo inicial sin cobertura, no los huecos entre meses.
+        first=next((idx for idx,(_,_,count,_,_) in enumerate(months) if count),0)
+        hidden_months=[mon for mon,*_ in months[:first]]
+        months=months[first:]
         inv=inventory([group]) if family!="OTROS" or cut in verified.get("i",[]) else {}
         seed_inv=recovered.get("inventory",{})
         if family=="OTROS" and cut and cut==seed_inv.get("cut") and cut not in verified.get("i",[]):
@@ -411,7 +422,8 @@ def build(db,d,a,b,r,where,args,previous):
         for name in names:
             annual[name]=total([pair(data,name,count,ok) for _,data,count,ok,_ in months],2)
         ordered=sorted(names,key=lambda n:(annual[n][0] is None,-(annual[n][0] or 0),n))
-        h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*13+["EX TOTAL","SUG 7","DDI"]
+        pairs=len(months)+1
+        h=["RANK","TIENDA"]+["VENTA EN $","VENTA PZ"]*pairs+["EX TOTAL","SUG 7","DDI"]
         rows=[]
         for n,name in enumerate(ordered,1):
             vals=[v for _,data,count,ok,_ in months for v in pair(data,name,count,ok)]
@@ -422,12 +434,14 @@ def build(db,d,a,b,r,where,args,previous):
         rows.append(([None,"TOTAL",*[v for p in monthly_tot for v in p],*allsales,*stocks(allinv)],"grand"))
         bands=[("",2)]+[(mon,2) for mon,*_ in months]+[("VENTA TOTAL",2),("INVENTARIO",3)]
         title="DISNEY · "+("OL" if family=="OTROS" else "ROPA")+f" · {y}"
-        full=table(title+" · VENTA MENSUAL",h,["n","t"]+["$","n"]*13+["n","d","d"],rows,bands,black=True,ddi=(30,))
+        full=table(title+" · VENTA MENSUAL",h,["n","t"]+["$","n"]*pairs+["n","d","d"],rows,bands,black=True,ddi=(len(h)-1,))
         partial=", ".join(f"{mon.replace(' *','')} ({count} días hasta {latest})" for mon,_,count,ok,latest in months if count and not ok)
         missing=", ".join(mon for mon,_,count,_,_ in months if not count)
         note_text="REVISIÓN NO OFICIAL · 21 grupos; DAR agrupa Darkstore, OUT outlets, COM comercio y MER marketplaces (COM/MER provisionales). Excluye CEDIS, resguardo y sin tienda. Total = meses disponibles; — sin dato. "+("Sin histórico: "+missing+". " if missing else "")+("* Parcial: "+partial+". " if partial else "")+"Inventario según corte."
+        if hidden_months:note_text+=" Meses iniciales sin datos ocultos: "+", ".join(hidden_months)+"."
         if family=="OTROS":
             note_text+=" Catálogo OL: Hoja1 columna E."
+            if historic_ol_labels:note_text+=" Histórico de hoja DISNEY del Excel original: "+", ".join(historic_ol_labels)+"."
             if recovered_labels:note_text+=" Ventas recuperadas del Excel original: "+", ".join(recovered_labels)+"."
             if cut==seed_inv.get("cut") and cut not in verified.get("i",[]):note_text+=" Existencias recuperadas del Excel original, corte provisional "+cut+"."
             elif cut not in verified.get("i",[]):note_text+=" Corte sin reclasificar; selecciona el corte recuperado "+str(seed_inv.get("cut","—"))+" o reconvierte el Excel correspondiente."
