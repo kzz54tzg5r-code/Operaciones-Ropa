@@ -74,7 +74,7 @@ async function book(file){
 }
 function plus(agg,key,vals){let k=JSON.stringify(key),old=agg.get(k);if(old){for(let j=0;j<vals.length;j++)old[j]+=vals[j]}else{agg.set(k,vals.slice());if(agg.size>MAX)fail("Más de 800,000 filas agregadas. Divide por meses completos.")}}
 async function convert(data,ids){
- let agg=new Map(),scope=new Set(),src=[],count=0,diff=[0,0,0,0],families=new Set(),inv=data.kind==="existencias";
+ let agg=new Map(),offers=new Map(),scope=new Set(),src=[],count=0,diff=[0,0,0,0],families=new Set(),inv=data.kind==="existencias";
  const labels=["VENTAS NETA PZS","DEV PZS","VENTA NETA EN $","VENTA COSTO"];
  if(inv&&!dateOk(data.cut))fail("Indica la fecha real de corte");
  for(const file of data.files){
@@ -86,8 +86,8 @@ async function convert(data,ids){
    if(!inv){const second=await it.next();if(second.done)continue;hdr=second.value[1]}
    if(!Object.values(hdr).some(v=>norm(v)===(inv?"EXISTENCIA TIENDA":"FAMILIA RLN"))){await it.return();continue}
    let dims=(inv?["Tienda","Familia","Grupo","SubCategoría","ID_Art"]:["Tienda","Familia RLN","Grupo RLN","Sub Categoria","Id Art"]).map(x=>col(hdr,x));
-   let days=[],tm=new Map(),ic=[],seen=new Set(),n=0;
-   if(inv){ic=["Existencia Tienda","Existencia Tránsito","Existencia Total","Inversión (Precio Neto Sin Iva)","Sugerido 7"].map(x=>col(hdr,x));scope.add(data.cut)}
+   let days=[],tm=new Map(),ic=[],seen=new Set(),n=0,statusCol=null;
+   if(inv){ic=["Existencia Tienda","Existencia Tránsito","Existencia Total","Inversión (Precio Neto Sin Iva)","Sugerido 7"].map(x=>col(hdr,x));statusCol=col(hdr,"Estatus");scope.add(data.cut)}
    else{
     let dates=new Map();for(const [c,v] of Object.entries(h1)){let d=dateSerial(v);if(d){if(!dates.has(d))dates.set(d,[]);dates.get(d).push(c)}}
     if(!dates.size)fail("No hay fechas diarias en "+name);
@@ -100,7 +100,7 @@ async function convert(data,ids){
     let [shop,fam,grp,sub,art]=dims.map(c=>dim(row[c]));
     if(!["ROPA","OTROS"].includes(fam)){if(inv?!ic.some(c=>num(row[c])):labels.every(k=>!num(row[tm.get(k)]))&&!days.some(([,cols])=>cols.some(c=>num(row[c]))))continue;fail("Familia no reconocida en "+name+" fila "+nr)}
     let disney=Number(ids.has(id(art)));seen.add(fam);
-    if(inv){let vals=ic.map(c=>num(row[c]));plus(agg,[data.cut,shop,fam,grp,sub,disney],[...vals,Number(shop==="-"||!id(art)||art==="-")])}
+    if(inv){let vals=ic.map(c=>num(row[c]));plus(agg,[data.cut,shop,fam,grp,sub,disney],[...vals,Number(shop==="-"||!id(art)||art==="-")]);if(["OFERTA","OUTLET"].includes(norm(row[statusCol])))plus(offers,[data.cut,fam,shop,grp],[vals[0],vals[4]])}
     else{
      if(shop==="-"||!id(art)||art==="-")fail("Tienda o ID vacío en "+name+" fila "+nr);
      let actual=[0,0,0,0];for(const [day,cols] of days){let vals=cols.map(c=>num(row[c]));if(vals.some(Boolean))plus(agg,[day,shop,fam,grp,sub,disney],vals);for(let j=0;j<4;j++)actual[j]+=vals[j]}
@@ -114,7 +114,8 @@ async function convert(data,ids){
   }if(!valid)fail("No se reconoce ninguna hoja seleccionada en "+file.name);
  }
  if(!agg.size)fail("Sin registros para convertir");
- return {agg,extra:{fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff}};
+ const offerRows=[...offers].map(([key,vals])=>[...JSON.parse(key),...vals]);const offerTotals=[0,0];for(const row of offerRows){offerTotals[0]+=row[4];offerTotals[1]+=row[5]}
+ return {agg,extra:{fuentes:src,corte_provisional:true,nota:inv?"Corte indicado por usuario; DDI informativo. Disney histórico.":"Ventas por fecha; Disney histórico; sin IDs individuales.",...(inv?{oferta_inventario:{version:1,cortes:[...families].map(f=>[data.cut,f]),filas:offerRows}}:{control_diferencias_diario_total:diff})},summary:{origen:count,periodos:[...scope].sort(),familias:[...families],diferencias:diff,oferta:offerTotals}};
 }
 async function pack(kind,result){
  const k=kind==="ventas"?"v":"i",counts={v:0,i:0},tot={v:[0,0,0,0],i:[0,0,0,0,0,0]},enc=new TextEncoder(),cs=new CompressionStream("gzip"),writer=cs.writable.getWriter(),out=new Response(cs.readable).blob();
@@ -177,7 +178,7 @@ PANEL = r"""<section class="panel" id="convertidor"><h2>Convertidor Comercial ·
  cancel.onclick=()=>{stop();clearPackage();status.textContent="Conversión cancelada. No se modificó la base."};
  $("cv-form").onsubmit=async e=>{e.preventDefault();clearPackage();busy(true);cancel.hidden=true;try{await loadCatalog()}catch(err){busy(false);status.textContent=err.message;return}busy(false);if(!ids.length){status.textContent="El catálogo central está vacío. Actualízalo desde Administración.";return}if(!window.Worker||!window.CompressionStream||!window.DecompressionStream){status.textContent="Usa Chrome o Edge actualizado.";return}if(!files.files.length)return;busy(true);status.textContent="Iniciando lectura local…";try{worker=new Worker("/reportes-comerciales/convertidor/worker.js");worker.onerror=()=>{stop();status.textContent="No se pudo iniciar el convertidor. Actualiza la página."};worker.onmessage=({data})=>{if(data.type==="progress"){status.textContent=data.message;return}stop();if(data.type==="error"){status.textContent=data.message;return}if(data.type!=="done")return;pkg=data.blob;pkgKind=kind.value;const s=data.summary,k=pkgKind==="ventas"?"v":"i",tot=data.tot[k],money=x=>x.toLocaleString("es-MX",{style:"currency",currency:"MXN"}),n=x=>x.toLocaleString("es-MX");let lines=["Fuente: "+pkgKind,"Fechas: "+s.periodos[0]+" a "+s.periodos.at(-1)+" ("+s.periodos.length+" fechas)","Familias: "+s.familias.join(", "),"Filas originales: "+n(s.origen),"Filas agregadas: "+n(data.counts[k]),"Tamaño comprimido: "+n(pkg.size)+" bytes"];
  if(k==="v"){lines.push("Piezas netas: "+n(tot[0]),"Devoluciones: "+n(tot[1]),"Venta neta: "+money(tot[2]),"Costo: "+money(tot[3]),"Diferencias diario vs Total Excel: "+s.diferencias.map(n).join(" / "));if(s.diferencias.some(x=>Math.abs(x)>.1))lines.push("Revisa las diferencias antes de incorporar.")}
- else lines.push("Existencia física: "+n(tot[0]),"Tránsito: "+n(tot[1]),"Total: "+n(tot[2]),"Inversión: "+money(tot[3]),"Sugerido 7: "+n(tot[4]),"Registros inválidos: "+n(tot[5]));
+ else lines.push("Existencia física: "+n(tot[0]),"Tránsito: "+n(tot[1]),"Total: "+n(tot[2]),"Inversión: "+money(tot[3]),"Sugerido 7: "+n(tot[4]),"Registros inválidos: "+n(tot[5]),"OFERTA + OUTLET · EX: "+n(s.oferta[0])+" · SUG 7: "+n(s.oferta[1]));
  summary.textContent=lines.join("\n");summary.hidden=false;actions.hidden=false;$("cv-replace").checked=false;upload.disabled=false;status.textContent="Paquete generado. Revisa los totales antes de incorporarlo."};worker.postMessage({kind:kind.value,files:Array.from(files.files),cut:cut.value,ids,revision:catRevision,sheets:$("cv-sheets").value.split(";").map(x=>x.trim()).filter(Boolean)})}catch(err){stop();status.textContent=err.message}};
  $("cv-download").onclick=()=>{if(!pkg)return;let url=URL.createObjectURL(pkg),a=document.createElement("a");a.href=url;a.download=(pkgKind==="ventas"?"Ventas":"Existencias")+"_"+new Date().toISOString().slice(0,10)+".jsonl.gz";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)};
  upload.onclick=async()=>{if(!pkg||!confirm("¿Incorporar "+pkgKind+" a la base central? Verifica que el archivo incluya todas las tiendas de cada fecha/familia."))return;upload.disabled=true;busy(true);cancel.hidden=true;status.textContent="Validando e incorporando en Render…";try{const q=new URLSearchParams({fuente:pkgKind,reemplazar:String($("cv-replace").checked)}),r=await fetch("/api/reportes-comerciales/cargar-agregado?"+q,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:pkg});let j;try{j=await r.json()}catch(e){throw Error("Respuesta HTTP "+r.status+" sin confirmación; verifica estado antes de repetir.")}if(!r.ok)throw Error(typeof j.detail==="string"?j.detail:"Carga rechazada");status.textContent="Carga confirmada: "+j.estado+" · Ventas: "+(j.filas?.v??"—")+" · Existencias: "+(j.filas?.i??"—");pkg=null;actions.hidden=true}catch(e){status.textContent=e.message;upload.disabled=false}finally{busy(false)}};

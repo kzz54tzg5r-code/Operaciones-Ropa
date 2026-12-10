@@ -113,6 +113,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                 db.execute("INSERT INTO "+k+" VALUES("+",".join("?" for _ in values)+")",values)
                 if sum(counts.values())%5000==0 and shutil.disk_usage(dest.parent).free<RESERVE:raise ValueError("Reserva de disco insuficiente")
             if not done:raise ValueError("Paquete incompleto")
+            from reportes_oferta_inventario import validate as validate_oferta,merge as merge_oferta,KEY as oferta_key
+            oferta_scope=validate_oferta(meta,db,fuente)
             if fuente!="agregado":
                 from reportes_scorecard_automatico import canonical
                 original=meta;old={}
@@ -157,7 +159,9 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                     meta_result={"metas_nuevas":nuevas,"metas_iguales":iguales,"metas_actualizadas":actualizadas,"metas_total":len(ms),"posicionamiento_periodos":sorted(pos),"posicionamiento_cambios":pc}
                     if dest.is_file() and not nuevas and not actualizadas and not pc:
                         return {"estado":"YA_INCORPORADO","filas":old.get("filas",{}),**meta_result}
-                if fuente=="existencias":meta["corte_provisional"]=bool(original.get("corte_provisional",True))
+                if fuente=="existencias":
+                    meta["corte_provisional"]=bool(original.get("corte_provisional",True))
+                    meta[oferta_key]=merge_oferta(old,original,oferta_scope)
                 if changed:sc["modelos"]=[];sc["criterio_modelos"]="Pendiente recalcular controles por ID tras actualizar ventas o existencia"
                 meta["scorecard"]=sc
                 updates=dict(meta.get("actualizaciones_fuente",{}));updates[fuente]={"usuario":str(username),"fecha":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()};meta["actualizaciones_fuente"]=updates
