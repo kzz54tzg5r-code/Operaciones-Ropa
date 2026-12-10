@@ -9,6 +9,7 @@ import base64,re,sqlite3,shutil,unicodedata,zipfile
 from fastapi import Request,HTTPException
 from starlette.concurrency import run_in_threadpool
 
+LOGO=base64.b64decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABcQERQRDhcUEhQaGBcbIjklIh8fIkYyNSk5UkhXVVFIUE5bZoNvW2F8Yk5QcptzfIeLkpSSWG2grJ+OqoOPko3/2wBDARgaGiIeIkMlJUONXlBejY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY3/wAARCAA3AE8DASIAAhEBAxEB/8QAGgAAAgMBAQAAAAAAAAAAAAAAAAUBBAYDAv/EADMQAAIBAwEGAggGAwAAAAAAAAECAwAEERIFEyExQVEUMwYyYWKBkaHBFSJxsdHhQlJy/8QAFwEBAQEBAAAAAAAAAAAAAAAAAQIAA//EABwRAAMBAAMBAQAAAAAAAAAAAAABEQISIVExQf/aAAwDAQACEQMRAD8A1leDLGCQZFBHtqZHWJC7sFVRkk1l9vQldNyEMe9Y4BPH9T2/Sqznk4TrUVNFLe28RCl9THkqcSajfXL+XbBR3lcD6DNZe7W1TZ8EkMpFyQNShqaQ7WlstmwPcQO4YY1Zq3jrolb77GuL09bcfBjXNZrkuUWS1dhzUZH81W/G0M8cKwOWccxyzS7ZpiTbrDTIshJyGPAULL/Rel+D3f3CeZakjvE4b6HFe4rqGVtCth/9GGlvkaozbbjTetFE0kcRw7g4AqZtpWUtgk0i61c4VSOOaOL8HkvRnRSaHajW90LedJNJGQGOWUfcfX9acKwdQykFSMgjrUtNCnSuR4i7wfLgwcd3P8D96S+k9zDIscSOC6MdS9qd2vBrgHnvTn5CkbTjaG0JIYFhiCkku44tV4+3wjXyel3ZEdhPaxBUjeZVBbhyrh6UMgs441KghvVHQVCi7s7uGECNd6cb1BwNcIbtptrmG93bImQzFe1Ul3Qb6g62fuWsYXAQ6F5jpWfidD6QzMHXB1YOeHKtLbeGaIrbaCnULVfRswS6MQh+2alOUpqwSbIuYLY3FrfjSJDx1danaoRkt5rWJlto2xw4fGtHLbW7nXLGh94ipUwSpu0MbKP8Rginn3Q4dQSQJs+WeB4ZJZZsjA1Z003iG4ujCPLkBdB2PUfXPzqFFpAX3ZiRwPlXCISeKtyxYglmBPbT/dS3RShYmPh7jfnynAWT3T0P2PwrMS7NluZpZrEFlDkEZ4g1sCAQQRkHpST8IubUtJazfmJJKqccPZnhTjUDeaKLZ7yxvYd8rDLAAPxrvb28dzt64SUZX8xxTKG18TIDcXZeZOKRuNJU98Goi2LcRXTXK3I3jZzw71b0iVliayuJLaO9EJIGnkOnGrMdpE3o69yRmbVnX1pha7Ca3mZmmDJJwdccxU/gJCGFblhbk5KVnpUyy4Kpr6eTZ9nE5OktxOcahmri2t5HeR3McSQpjBAfgaZ3OyLe4tEt8aRH6pHSqcdoIJAk129wyepEgyfj/dHJNdDxa+ijW1tJIt1FqWRjiXr8609kDJidgQoQJGD26n4/aqA2RcTWwhnlCRlslPWI+NOIoxFEsa8lGBU70mOctHqiiiuZ0PEsMUy4ljVx7wzXHwYXyppo/YHyPkc0UU0ITuLkcrsn/qMfajcXB53ZA92MD980UVqaEeCRvNlml9jPgfIYFd44o4l0xIqL2UYoorUYeqh3VF1McCiigUq4f//Z")
 MAX=5*1024*1024
 ROLES={"ropa":("Gerente","Supervisor"),"ol":("Supervisor",)}
 def norm(x):
@@ -58,7 +59,9 @@ def attach(t,root,tipo,periodo,roles):
         if len(headers)==len(stores())+2:
             for j,row in enumerate(stores(),1):
                 if norm(headers[j])=="IXT" and row[0] in ("IZTAPALAPA","IXTAPALUCA"):keys[j]=row[0]
-        t["fotos"].append((role,[data.get(k) for k in keys]))
+        images=[data.get(k) for k in keys]
+        if t.get("scorecard_excel"):images[1]=LOGO
+        t["fotos"].append((role,images))
     return t
 def panel(root,tipo,periodo,roles,editable):
     if not editable:return ""
@@ -81,11 +84,14 @@ def panel(root,tipo,periodo,roles,editable):
 def html_rows(t):
     out=[]
     for role,photos in t.get("fotos",[]):
-        cells=['<td style="text-align:left;vertical-align:middle;font-weight:bold">'+escape(role)+'</td>']
-        for j,blob in enumerate(photos[1:],1):
+        if t.get("scorecard_excel"):
+            cells=['<td colspan="2" style="text-align:center;vertical-align:middle"><img alt="Price Shoes" src="data:image/jpeg;base64,'+base64.b64encode(LOGO).decode("ascii")+'" style="height:80px;max-width:100%;object-fit:contain"></td>'];offset=2
+        else:
+            cells=['<td style="text-align:left;vertical-align:middle;font-weight:bold">'+escape(role)+'</td>'];offset=1
+        for j,blob in enumerate(photos[offset:],offset):
             if blob:
                 src=base64.b64encode(blob).decode("ascii")
-                cells.append('<td style="height:66px;text-align:center;vertical-align:middle"><img alt="'+escape(role+" de "+t["h"][j],quote=True)+'" src="data:image/jpeg;base64,'+src+'" style="width:58px;height:58px;max-width:100%;object-fit:contain;border-radius:4px;display:block;margin:auto"></td>')
+                cells.append('<td style="height:66px;text-align:center;vertical-align:middle"><img alt="'+escape(role+" de "+t["h"][j],quote=True)+'" src="data:image/jpeg;base64,'+src+'" style="width:100%;height:90px;max-width:100%;object-fit:contain;border-radius:0;display:block;margin:auto"></td>')
             else:
                 cells.append('<td style="height:66px;text-align:center;vertical-align:middle;color:#777">'+("—" if j==len(photos)-1 else "Sin foto")+'</td>')
         out.append("<tr>"+"".join(cells)+"</tr>")

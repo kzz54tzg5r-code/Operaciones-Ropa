@@ -425,10 +425,29 @@ def build(db,d,a,b,r,where,args,previous):
     ranking=table("CENTRO EJECUTIVO · TIENDAS",["TIENDA"]+h[2:],["t","$","$","%","n","n","$","%","n","d","d"],[(line(("",k[0]),cc,oo,ii)[1:],"") for k,cc,oo,ii in src]+[(line(("","TOTAL GENERAL"),c,o,i)[1:],"grand")],sem=(3,),ddi=(10,))
     return [groups,ranking]
 
-def cell_text_color(t,j,v):
+def cell_text_color(t,j,v,kind=""):
+    if t.get("scorecard_excel"):
+        bg=cell_color(t,j,v,kind)
+        return "#ffffff" if bg in ("#002060","#00b050","#c00000") else "#111111"
     return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
 
 def cell_color(t,j,v,kind):
+    if t.get("scorecard_excel"):
+        if j==0:return "#002060" if v else "#ffffff"
+        if j==1:return "#dceaf4"
+        if kind=="score":return "#e7e6e6"
+        if kind=="rank" or kind=="header":return "#dceaf4"
+        try:val=float(str(v).replace("%","").replace(",",""))
+        except (ValueError,TypeError):return "#ffffff"
+        green,yellow,red="#00b050","#ffc000","#c00000"
+        if kind in ("growth","budget"):return green if val>=0 else red
+        if kind=="ddi_score":return green if val<90 else yellow if val<120 else red
+        if kind=="rotation":return green if val<10 else yellow if val<15 else red
+        if kind=="coverage":return green if val>=100 else yellow if val>90 else red
+        if kind=="supervisor":return green if val>=60 else yellow if val>=40 else red
+        if kind=="promo":return green if val>39 else yellow if val>19 else red
+        if kind=="zero":return green if val<30 else yellow if val<40 else red
+        return "#ffffff"
     if t.get("lenceria_original"):
         if j==4 or (kind=="total" and j<12):return "#bce4ef"
         return "#ffffff"
@@ -446,6 +465,14 @@ def cell_color(t,j,v,kind):
     return "#ffffff"
 def row_spans(t):
     spans={};skip=set()
+    if t.get("scorecard_excel"):
+        rows=t["rows"];i=0
+        while i<len(rows):
+            if not rows[i][0][0]:i+=1;continue
+            end=i+1
+            while end<len(rows) and not rows[end][0][0]:end+=1
+            spans[i]=end-i;skip.update(range(i+1,end));i=end
+        return spans,skip
     if t["merge"]:
         rows=t["rows"];i=0
         while i<len(rows):
@@ -462,6 +489,7 @@ def layout(t):
     for j,(h,k) in enumerate(zip(t["h"],t["k"])):
         vals=[fmt(row[j],k) for row,_ in t["rows"]]
         w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
+        if t.get("scorecard_excel"):w=max(w,72 if j>=2 else 65 if j==0 else 175)
         widths.append(w)
     return widths
 def sales_period(d,a,b):
@@ -534,6 +562,7 @@ def advance_png(advance):
 def html(t,tag,links,tabs):
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
     out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
+    if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td[rowspan]{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:bold}</style>"
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
@@ -542,12 +571,12 @@ def html(t,tag,links,tabs):
         from reportes_scorecard_fotos import html_rows
         out.append(html_rows(t))
     for i,(r,k) in enumerate(t["rows"]):
-        out.append('<tr'+(' class=rc-total' if k else '')+'>')
+        out.append('<tr'+(' class="rc-total sc-'+k+'"' if k else '')+'>')
         for j,(v,f) in enumerate(zip(r,t["k"])):
             if j==0 and i in skip:continue
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
-            border_css="border-color:#111" if t.get("lenceria_original") else ""
-            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v)};{border_css}">{escape(fmt(v,f))}</td>')
+            border_css="border-color:#666" if t.get("scorecard_excel") else "border-color:#111" if t.get("lenceria_original") else ""
+            out.append(f'<td{span} class="{"rc-text" if f=="t" else ""}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v,k)};{border_css}">{escape(fmt(v,f))}</td>')
         out.append('</tr>')
     return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
 
@@ -613,7 +642,7 @@ def pdf(t,tag):
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
             if j==0 and i in skip:x+=ww;continue
             hh=rh*spans.get(i,1) if j==0 else rh;y0=top-i*rh-hh
-            rect(x,y0,ww,hh,cell_color(t,j,v,kind),"#111111" if t.get("lenceria_original") else "#aab9cb");txt(fmt(v,k),x,y0,ww,hh,"left" if k=="t" else "right","Helvetica-Bold" if kind else "Helvetica",color=cell_text_color(t,j,v));x+=ww
+            rect(x,y0,ww,hh,cell_color(t,j,v,kind),"#111111" if t.get("lenceria_original") else "#aab9cb");txt(fmt(v,k),x,y0,ww,hh,"left" if k=="t" else "right","Helvetica-Bold" if kind else "Helvetica",color=cell_text_color(t,j,v,kind));x+=ww
     txt(t.get("note",NOTE),12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
 
 def png(t,tag):
@@ -674,5 +703,5 @@ def _png(t,tag):
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
             if j==0 and i in skip:x+=ww;continue
             hh=rh*spans.get(i,1) if j==0 else rh;yy=top+i*rh
-            rect(x,yy,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,yy,ww,hh,"left" if k=="t" else "right",bool(kind),color=cell_text_color(t,j,v));x+=ww
+            rect(x,yy,ww,hh,cell_color(t,j,v,kind));txt(fmt(v,k),x,yy,ww,hh,"left" if k=="t" else "right",bool(kind),color=cell_text_color(t,j,v,kind));x+=ww
     txt(t.get("note",NOTE),12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()

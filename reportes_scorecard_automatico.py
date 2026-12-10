@@ -109,30 +109,64 @@ def manual_context(tipo,periodo):
     ctx=dict(metric=metric,index=0,stores=[r[0] for r in STORES],original=[None]*len(STORES),sha=d["sha256"])
     return d,v,ctx
 def matrix(tipo,data,record,puesto="",extra=None):
-    puesto=selected_view(tipo,puesto);extra=extra or {}
-    rs=data["records"];stores=[r["tienda"] for r in rs];metric="FINDE" if tipo=="ropa" else "3x2"
-    fields=[("Venta año anterior","anterior","$"),("Venta neta actual","venta","$"),("% crecimiento","crecimiento","%"),("Meta mensual","meta","$"),("% alcance de meta","cumplimiento","%"),("Existencia física","existencia","n"),("SUG 7","sug7","d"),("DDI S7","ddi","d"),("IDs con existencia","ids","n"),("IDs con venta neta positiva 30d","positivos","n"),("IDs con venta neta cero 30d","cero","n"),("IDs con venta neta negativa 30d","negativos","n"),("% IDs sin venta neta (cero)","pct_cero","%")]
-    vals={k:add([r[k] for r in rs]) for k in ("anterior","venta","meta","existencia","sug7","ids","positivos","cero","negativos")}
-    g=divide(vals["venta"],vals["anterior"]);vals["crecimiento"]=g-1 if g is not None and all(r["crecimiento"] is not None for r in rs) else None
-    vals["cumplimiento"]=divide(vals["venta"],vals["meta"]) if all(r["cumplimiento"] is not None for r in rs) else None
-    vals["ddi"]=divide(vals["existencia"],vals["sug7"]) if all(r["ddi"] is not None for r in rs) else None
-    vals["pct_cero"]=divide(vals["cero"],vals["ids"])
-    keys={"gerente":{"anterior","venta","crecimiento","meta","cumplimiento","existencia","sug7","ddi"},"supervisor":{"ids","positivos","cero","negativos","pct_cero"},"ol":{k for _,k,_ in fields}}[puesto]
-    labels={"cumplimiento":"% alcance de meta · 30% referencia","ddi":"DDI S7 · "+("20%" if puesto=="gerente" else "10%")+" referencia","pct_cero":"% IDs sin venta neta (cero) · "+("20%" if puesto=="supervisor" else "10%")+" referencia"}
-    rows=[([labels.get(k,label),*[fmt(r[k],kind) for r in rs],fmt(vals[k],kind)],"total" if k in ("cumplimiento","ddi","pct_cero") else "") for label,k,kind in fields if k in keys]
-    if puesto!="gerente":
-        captured=[record["valores"].get(s) for s in stores]
-        rows.append(([metric+" · RESULTADO MANUAL",*[f"{x:g}%" if x is not None else "Pendiente" for x in captured],None],"total"))
-        rows.append(([metric+" · PUNTOS INFORMATIVOS",*[str(manual.points(metric,x)) if x is not None else None for x in captured],None],""))
-    for label,key,kind in role_fields(puesto):
+    puesto=selected_view(tipo,puesto);extra=extra or {};rs=data["records"];stores=[r["tienda"] for r in rs]
+    total={k:add([r[k] for r in rs]) for k in ("anterior","venta","meta","existencia","sug7","ids","positivos","cero","negativos")}
+    g=divide(total["venta"],total["anterior"]);total["crecimiento"]=g-1 if g is not None and all(r["crecimiento"] is not None for r in rs) else None
+    total["cumplimiento"]=divide(total["venta"],total["meta"]) if all(r["cumplimiento"] is not None for r in rs) else None
+    total["ddi"]=divide(total["existencia"],total["sug7"]) if all(r["ddi"] is not None for r in rs) else None
+    total["pct_cero"]=divide(total["cero"],total["ids"])
+    rows=[];n=len(stores);pending=[None]*n
+    def row(group,label,values,kind="",f="t",subtotal=None):
+        rows.append(([group,label,*[fmt(x,f) for x in values],fmt(subtotal,f)],kind))
+    def source(group,label,key,f,kind="",transform=lambda x:x,eligible=True):
+        row(group,label,[transform(r[key]) if eligible and r[key] is not None else None for r in rs],kind,f,transform(total[key]) if eligible and total[key] is not None else None)
+    def weight(label):row("",label,pending,"weight")
+    def captured(group,label,key,f,kind):
         values=extra.get(key,{}).get("valores",{})
-        def display(x):
-            if x is None:return "Pendiente"
-            return f"{x:g}%" if kind=="%" else fmt(x,"n")
-        rows.append(([label,*[display(values.get(s)) for s in stores],None],""))
-    rows.append((["SCORE INTEGRAL · PENDIENTE",*["Pendiente"]*len(stores),None],"total"))
-    t=table("SCORECARD · "+VIEWS[puesto][2].upper(),["INDICADOR",*stores,"TOTAL 17 TIENDAS"],["t"]*(len(stores)+2),rows)
-    t["note"]="REVISIÓN · Indicadores por puesto según fuentes disponibles. Ponderaciones de referencia del Excel; score oficial pendiente."
+        row(group,label,[values[s]/100 if f=="%" and s in values else values.get(s) for s in stores],kind,f)
+    def promo(group,metric,percent):
+        row(group,"RESULTADO "+metric,[record["valores"][s]/100 if s in record["valores"] else None for s in stores],"promo","%")
+        weight("PONDERACIÓN ("+percent+"%)")
+    y=int(data["periodo"][:4]);month=int(data["periodo"][5:]);day=monthrange(y,month)[1]
+    row("","PUESTO",[VIEWS[puesto][1]]*n,"header")
+    row("","RANKING",pending,"rank")
+    row("","PORCENTAJE CUMPLIMIENTO:",pending,"score")
+    if puesto in ("gerente","ol"):
+        source("PRESUPUESTO VS META","VENTA "+str(y-1),"anterior","$")
+        source("","VENTA "+str(y),"venta","$")
+        source("","% VARIACIÓN","crecimiento","%","growth")
+        source("","PRESUPUESTO AL "+str(day),"meta","$",eligible=data["complete"])
+        source("","PRESUPUESTO TOTAL MES","meta","$")
+        row("","DIFERENCIA",[r["venta"]-r["meta"] if data["complete"] and r["venta"] is not None and r["meta"] is not None else None for r in rs],"","$",total["venta"]-total["meta"] if data["complete"] and total["venta"] is not None and total["meta"] is not None else None)
+        source("","CUMPLIMIENTO (Meta 100%)","cumplimiento","%","budget",lambda x:x-1,eligible=data["complete"])
+        weight("PONDERACIÓN (30%)")
+        source("DDI","EXISTENCIA","existencia","n")
+        source("","SUG 7","sug7","d")
+        source("","DDI (MENOR 90 DDI)","ddi","d","ddi_score")
+        weight("PONDERACIÓN ("+("20" if puesto=="gerente" else "10")+"%)")
+    if puesto=="gerente":
+        for group,label,key,pct,kind in (("ROTACIÓN","ROTACIÓN DEL PERSONAL A 30 DÍAS","rotacion",10,"rotation"),("COBERTURA","COBERTURA DEL PERSONAL","cobertura",10,"coverage"),("SUPERVISOR","RESULTADO DE SUPERVISOR","supervisor",15,"supervisor"),("NEGADOS","RESULTADO DE NEGADOS","negados",15,"")):
+            captured(group,label,key,"%",kind)
+            weight("PONDERACIÓN ("+str(pct)+"%)")
+    else:
+        if puesto=="supervisor":promo("FINDE","FINDE","30")
+        source("% MOD SIN VTA","# DE IDs","ids","n")
+        source("","# IDs CON VENTA NETA POSITIVA EN 30 DÍAS","positivos","n")
+        source("","# IDs CON VENTA NETA 0 EN 30 DÍAS","cero","n")
+        source("","# IDs CON VENTA NETA NEGATIVA EN 30 DÍAS","negativos","n")
+        source("","% SIN VENTA NETA 0 EN 30 DÍAS","pct_cero","%","zero")
+        weight("PONDERACIÓN ("+("20" if puesto=="supervisor" else "10")+"%)")
+        if puesto=="supervisor":
+            captured("ENTREGABLES","ENTREGAS SEMANALES","entregas","n","deliveries")
+            weight("PONDERACIÓN (10%)")
+        else:
+            captured("ES","CUMPLIMIENTO","es","%","")
+            weight("PONDERACIÓN (10%)")
+            promo("3X2","3X2","10")
+    months="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
+    t=table("SCORECARD TIENDAS "+VIEWS[puesto][2].upper()+" · "+months[month-1],["BLOQUE",months[month-1]+" "+str(y),*stores,"TOTAL 17 TIENDAS"],["t"]*(n+3),rows)
+    t["scorecard_excel"]=True
+    t["note"]="— = pendiente. Ponderaciones y ranking sin calcular hasta validar las reglas y fuentes. Presupuesto al cierre solo para meses completos."
     return t
 def extra_context(tipo,periodo,puesto,key):
     d=dict(tipo=tipo,periodo=periodo)
@@ -181,7 +215,7 @@ def install(m,auth,layout,e):
         params=dict(tipo=tipo,periodo=p,corte=d["cut"],puesto=puesto);links=''.join(f'<a class=btn href="/reportes-comerciales/scorecard/automatico/archivo?{urlencode(dict(params,formato=k))}">Descargar {n}</a>' for k,n in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
         tag="Mes "+p+" | Ventas "+d["desde"]+" al "+(d["hasta"] or "sin datos")+" | Corte "+(d["cut"] or "sin datos")
         photo_panel=fotos.panel(score,tipo,p,[role],editable)
-        return layout("Scorecard automático",nav+'<h1>Scorecard · '+e(title)+'</h1>'+form+photo_panel+matrix_html(fotos.attach(matrix(tipo,d,rec,puesto,extra),score,tipo,p,[role]),tag,links,"")+panel+warnings)
+        return layout("Scorecard automático",nav+'<h1>Scorecard · '+e(title)+'</h1>'+form+matrix_html(fotos.attach(matrix(tipo,d,rec,puesto,extra),score,tipo,p,[role]),tag,links,"")+photo_panel+panel+warnings)
     @m.app.get("/reportes-comerciales/scorecard/automatico/archivo")
     def archivo(request:Request,tipo:str="ropa",periodo:str="",corte:str="",formato:str="pdf",puesto:str=""):
         auth(m,request);puesto=selected_view(tipo,puesto);d=data(tipo,periodo,corte)
