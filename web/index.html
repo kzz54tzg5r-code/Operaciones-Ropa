@@ -2775,6 +2775,9 @@ async function renderOperativoView(name,force=false){
     try{cur=await api('/api/upload/operations/current',{timeoutMs:30000})}
     catch(e){curError=e.message||String(e);console.error('[OPS-UPLOAD] current:',e)}
     if(isStale())return;
+    const inc=cur.incremental||{};
+    const safeInc=s=>String(s||'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+    const coverageHtml=(inc.coverage||[]).map(d=>'<tr><td>'+safeInc(d.date)+'</td><td>'+d.stores.length+'</td><td style="color:'+(d.missing.length?'#b91c1c':'#176b39')+'">'+(d.missing.length?safeInc(d.missing.join(', ')):'Todas con registros')+'</td></tr>').join('');
     const currentHtml=cur.available?`<div class="preview-grid">
       <div class="preview-item">Archivo actual<b>${cur.file}</b></div>
       <div class="preview-item">Fecha de carga<b>${formatMexicoUploadTimestamp(cur.uploaded_at)}</b></div>
@@ -2788,10 +2791,21 @@ async function renderOperativoView(name,force=false){
     $('#operativoDynamicContent').innerHTML=`<div class="panel" style="border-left:5px solid var(--pink)">
       <div class="panel-head"><b>Carga de datos · Cambios y Muertos</b><span class="status ${cur.available?'ok':''}">${cur.available?'Archivo publicado':'Sin archivo'}</span></div>
       ${currentHtml}
+      <div class="preview-grid">
+        <div class="preview-item">Último día de productividad<b>${safeInc(inc.latest_productivity_date)||'Sin registros'}</b></div>
+        <div class="preview-item">Siguiente fecha sugerida<b>${safeInc(inc.next_productivity_date)||'—'}</b></div>
+      </div>
+      <div class="preview-grid" style="margin:10px 0">
+        <label>Tipo de actualización<select id="opsLoadMode"><option value="periodo">Por periodo</option><option value="dia">Por día</option><option value="correccion">Corregir periodo anterior</option><option value="auto">Excel integral (incluye recuperación)</option></select></label>
+        <label>Desde<input id="opsLoadFrom" type="date" value="${safeInc(inc.suggested_from)}"></label>
+        <label>Hasta<input id="opsLoadTo" type="date" value="${safeInc(inc.suggested_to)}"></label>
+      </div>
+      <p class="note">Excel Resultados productividad de Binnacle. Exporta todos los registros de cada tienda y día. Los días idénticos no se duplican; las diferencias requieren corrección expresa.</p>
+      <details style="margin:8px 0"><summary>Control de carga por tienda · últimos 31 días</summary><p class="note">Sin registros no significa cero productividad. Tiendas esperadas: ${(inc.expected_stores||[]).length}.</p><div class="tablewrap"><table class="table"><thead><tr><th>Fecha</th><th>Tiendas con registros</th><th>Tiendas sin registros</th></tr></thead><tbody>${coverageHtml}</tbody></table></div></details>
       <div id="opsDropzone" class="dropzone"><b>Arrastra aquí el Excel .xlsx</b><br><small>o haz clic para seleccionarlo</small><input id="opsModuleFile" type="file" accept=".xlsx" class="hidden"></div>
       <div class="progress-shell"><div class="progress-bar" id="opsProgress"></div></div>
-      <div class="upload-actions"><button class="primary" id="opsModuleUploadBtn">Cargar archivo</button><button class="primary hidden" id="publishOpsFile" disabled>Procesar y publicar</button><button class="primary" id="replaceOpsFile" ${cur.available?'':'disabled'}>Reemplazar archivo actual</button></div>
-      <div class="log" id="opsModuleUploadMsg">${curError?'No fue posible consultar el archivo actual: '+curError+' · Puedes intentar cargar un Excel nuevo.':'Carga en segundo plano. El archivo actual sólo se reemplaza cuando el procesamiento termina correctamente.'}</div>
+      <div class="upload-actions"><button class="primary" id="opsModuleUploadBtn">Cargar archivo</button><button class="primary hidden" id="publishOpsFile" disabled>Procesar y publicar</button><button class="primary hidden" id="replaceOpsFile" disabled>Reemplazar archivo actual</button></div>
+      <div class="log" id="opsModuleUploadMsg">${curError?'No fue posible consultar el archivo actual: '+curError+' · Puedes intentar cargar un Excel nuevo.':'Carga incremental. El histórico permanece disponible mientras se procesa el Excel.'}</div>
       <div id="opsPreview" class="hidden" style="margin-top:12px"></div>
       <div class="title">Versiones resguardadas</div><div class="panel" id="opsHistoryList">Cargando historial…</div>
     </div>`;
@@ -3284,7 +3298,7 @@ async function waitForUploadJob(jobId,onProgress=()=>{}){
     await pause(document.hidden?12000:5500);
   }
 }
-async function backgroundFileUpload(module,file,onProgress=()=>{}){
+async function backgroundFileUpload(module,file,onProgress=()=>{},options={}){
   const storageKey='operacionesRopaUploadJob.'+module;
   const previousId=localStorage.getItem(storageKey);
   if(previousId){
@@ -3302,7 +3316,7 @@ async function backgroundFileUpload(module,file,onProgress=()=>{}){
   onProgress({status:'uploading',progress:5,message:`Subiendo ${file.name} al almacenamiento seguro…`});
   let job;
   try{
-    job=await api('/api/upload/jobs/'+module,{method:'POST',body:fd,timeoutMs:0});
+    job=await api('/api/upload/jobs/'+module+(Object.keys(options).length?'?'+new URLSearchParams(options):''),{method:'POST',body:fd,timeoutMs:0});
   }catch(error){
     if(module!=='operations'||(!transientUploadError(error)&&Number(error.status)!==409))throw error;
     // La pasarela puede devolver 520 DESPUÉS de que Render guardó el Excel.
@@ -3512,6 +3526,9 @@ function bindOperationalUpload(hasCurrent=false){
     if(text&&msg)msg.textContent=text;
   };
 
+  const mode=$('#opsLoadMode'),from=$('#opsLoadFrom'),to=$('#opsLoadTo');
+  const changeMode=()=>{if(!mode||!from||!to)return;from.disabled=mode.value==='auto';to.disabled=mode.value==='auto'||mode.value==='dia';if(mode.value==='dia')to.value=from.value};
+  if(mode)mode.onchange=changeMode;if(from)from.onchange=changeMode;changeMode();
   let droppedFile=null;
   let uploadAfterPicker=false;
   const selectFile=(f,fromDrop=false)=>{
@@ -3566,6 +3583,10 @@ function bindOperationalUpload(hasCurrent=false){
     }
     if(!f.name.toLowerCase().endsWith('.xlsx')){setProgress(0,'Sólo se acepta Excel .xlsx.');return}
 
+    const selected=mode?.value||'auto',start=from?.value||'',end=selected==='dia'?start:(to?.value||'');
+    if(selected!=='auto'&&(!start||!end||start>end)){setProgress(0,'Selecciona fechas válidas.');return}
+    if(selected==='correccion'&&!confirm('Se sustituirán los registros de los días y tiendas incluidos que tengan cambios. Confirma que el Excel contiene el día completo de cada tienda.'))return;
+    const options=selected==='auto'?{}:{modo:selected,desde:start,hasta:end};
     validateBtn.disabled=true;
     if(publishBtn)publishBtn.classList.add('hidden');
     if(replaceBtn)replaceBtn.disabled=true;
@@ -3576,7 +3597,7 @@ function bindOperationalUpload(hasCurrent=false){
       fd.append('file',f,f.name);
 
       setProgress(20,'Archivo recibido; preparando procesamiento en segundo plano…');
-      const r=await backgroundFileUpload('operations',f,job=>setProgress(job.progress||10,job.message||'Procesando…'));
+      const r=await backgroundFileUpload('operations',f,job=>setProgress(job.progress||10,job.message||'Procesando…'),options);
 
       setProgress(100,`${r.message} · ${fmt(r.rows||0)} registros`);
       if(msg)msg.textContent=`${r.message} · ${fmt(r.rows||0)} registros`;
@@ -3624,7 +3645,7 @@ function bindOperationalUpload(hasCurrent=false){
     }
   }
 
-  validateBtn.textContent='Cargar archivo';
+  validateBtn.textContent='Actualizar productividad';
   validateBtn.onclick=upload;
   if(publishBtn)publishBtn.classList.add('hidden');
   if(replaceBtn){

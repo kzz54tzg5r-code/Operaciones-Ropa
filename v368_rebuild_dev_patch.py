@@ -91,6 +91,7 @@ def install(m):
             before_raw = (raw_excel.stat().st_size, raw_excel.stat().st_mtime_ns)
             before_ops_stamp = m._ops_source_stamp()
             source = m.load_ops()
+            if source.get("incremental_productivity"):raise RuntimeError("La base contiene productividad incremental; no se puede reconstruir desde un único Excel anterior.")
             before_op_rows = len(source.get("rows") or ())
             # Reutiliza el listado cacheado: duplicarlo agotaría la RAM de Render.
             previous_fifo = m._get_recovery_fifo_rows(source) or ()

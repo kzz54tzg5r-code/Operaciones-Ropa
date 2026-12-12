@@ -5685,7 +5685,7 @@ _OPERATIONS_REPARSE_LOCK=threading.Lock()
 def _ensure_operations_parser_current():
     """Reprocesa el Excel persistente si la base JSON fue creada con un parser anterior."""
     current=load_ops()
-    if int(current.get("parser_version") or 0) >= OPERATIONS_PARSER_VERSION:
+    if current.get("incremental_productivity") or int(current.get("parser_version") or 0) >= OPERATIONS_PARSER_VERSION:
         return
 
     raw_file=DATA_ROOT/"cambios_muertos_actual.xlsx"
@@ -5694,7 +5694,7 @@ def _ensure_operations_parser_current():
 
     with _OPERATIONS_REPARSE_LOCK:
         current=load_ops()
-        if int(current.get("parser_version") or 0) >= OPERATIONS_PARSER_VERSION:
+        if current.get("incremental_productivity") or int(current.get("parser_version") or 0) >= OPERATIONS_PARSER_VERSION:
             return
 
         payload=parse_operations_excel(raw_file,persist=False)
@@ -6857,14 +6857,16 @@ async def upload_sales_legacy(request: Request):
 def upload_operations_current(request: Request):
     require_user(request,("superadmin","admin"))
     data=load_ops()
+    from operations_incremental import coverage
+    incremental=coverage(data,_normalize_store_value,project_store_names(True))
     if not data.get("source_file"):
-        return {"available":False}
-    published_dates=list((load_operations_meta().get("available_dates") or []))
+        return {"available":False,"incremental":incremental}
     return {
         "available":True,
         "file":data.get("source_file",""),
         "uploaded_at":data.get("uploaded_at",""),
-        "latest_data_date":max(published_dates) if published_dates else "",
+        "latest_data_date":incremental["latest_productivity_date"],
+        "incremental":incremental,
         "uploaded_by":data.get("uploaded_by",""),
         "period":", ".join(data.get("months") or data.get("weeks") or []) or "Información no disponible",
         "operational_sheet":data.get("operational_sheet",""),
@@ -6947,6 +6949,7 @@ async def upload_operations_preview(request: Request,file:UploadFile=File(...)):
 @app.post("/api/upload/operations/publish")
 async def upload_operations_publish(request: Request):
     u=require_user(request,("superadmin","admin"))
+    raise HTTPException(409,"Utiliza Carga de productividad incremental; la publicación antigua podría borrar el histórico.")
     body=await request.json()
     token=str(body.get("token") or "")
     meta_file=STAGING_DIR/f"{token}.json"
@@ -7011,11 +7014,14 @@ def upload_operations_history(request: Request):
 def _publish_operations_payload(stage_path: Path, filename: str, username: str, job_id: str="") -> dict:
     token=job_id or secrets.token_hex(8)
     payload=_parse_operations_external(stage_path,token)
-    # Una publicación exclusivamente de productividad no elimina los lotes de conversión anteriores.
-    if not payload.get("monthly_sheets") and not payload.get("recovery_fifo") and not payload.get("commercial_daily"):
-        previous=load_ops()
-        for field in ("recovery_fifo","commercial_daily","monthly_sheets","recovery_header_audit"):
-            if previous.get(field):payload[field]=previous[field]
+    from operations_incremental import merge,stage_options
+    mode,start,end=stage_options(stage_path)
+    preserve_raw=not bool(payload.get("monthly_sheets"))
+    previous=load_ops()
+    if OPS_FILE.is_file() and not previous.get("source_file") and not previous.get("rows"):
+        raise ValueError("No se pudo verificar la base anterior; no se publicará una carga parcial")
+    payload=merge(previous,payload,_normalize_store_value,normalize_col,mode,start,end)
+    del previous
     payload["source_file"]=filename
     payload["uploaded_by"]=username
     payload["uploaded_at"]=datetime.now(ZoneInfo("America/Mexico_City")).isoformat(timespec="seconds")
@@ -7033,11 +7039,11 @@ def _publish_operations_payload(stage_path: Path, filename: str, username: str, 
         # dentro del mismo filesystem: publica el nuevo Excel sin crear una
         # segunda copia completa y sustituye el archivo anterior de una vez.
         free_before=shutil.disk_usage(DATA_ROOT).free
-        os.replace(stage_path,final_raw)
+        if not preserve_raw:os.replace(stage_path,final_raw)
         print(
             f"[V301-DISK] publicación atómica operaciones · "
             f"archivo={filename} · libres_antes={free_before//(1024*1024)}MB · "
-            f"tamaño={final_raw.stat().st_size//(1024*1024)}MB",
+            f"tamaño={(final_raw.stat().st_size if final_raw.exists() else 0)//(1024*1024)}MB",
             flush=True,
         )
 
@@ -7070,7 +7076,8 @@ def _publish_operations_payload(stage_path: Path, filename: str, username: str, 
             except Exception as exc:
                 print(f"[COLLAB-ROSTER] error de sincronización: {type(exc).__name__}: {exc}",flush=True)
         return {
-            "ok":True,"message":"Excel procesado y publicado; sólo se conserva la base vigente",
+            "ok":True,"message":"Productividad integrada sin borrar histórico",
+            "incremental":payload.get("incremental_last",{}),
             "file":filename,"rows":len(payload.get("rows") or []),"sheets":payload.get("sheets_used",[]),
             "weeks":payload.get("weeks",[]),"months":payload.get("months",[]),
             "operational_sheet":payload.get("operational_sheet",""),"operational_sheets":payload.get("operational_sheets",[]),
@@ -7184,8 +7191,11 @@ def resume_uploads_after_restart():
                      daemon=True,name="compress-capacity-caches").start()
 
 @app.post("/api/upload/jobs/operations",status_code=202)
-async def start_operations_job(request: Request,file:UploadFile=File(...)):
+async def start_operations_job(request: Request,file:UploadFile=File(...),modo:str="auto",desde:str="",hasta:str=""):
     u=require_user(request,("superadmin","admin"))
+    from operations_incremental import validate_mode
+    try:modo,desde,hasta=validate_mode(modo,desde,hasta)
+    except ValueError as exc:raise HTTPException(422,str(exc))
     filename=file.filename or "archivo.xlsx"
     if Path(filename).suffix.lower()!=".xlsx":
         raise HTTPException(400,"Carga un archivo Excel .xlsx")
@@ -7215,7 +7225,7 @@ async def start_operations_job(request: Request,file:UploadFile=File(...)):
         await asyncio.to_thread(_cleanup_operations_history_snapshots)
         expected_bytes=getattr(file,"size",None)
         required_bytes=(expected_bytes if isinstance(expected_bytes,int) and expected_bytes >= 0 else 0)
-        await asyncio.to_thread(_release_previous_operations_excel_for_upload,required_bytes)
+        # Conservar el Excel comercial original para auditoría y recuperación.
         free_bytes=shutil.disk_usage(STAGING_DIR).free
         if free_bytes <= _OPERATIONS_UPLOAD_DISK_RESERVE or (
             required_bytes and required_bytes > free_bytes - _OPERATIONS_UPLOAD_DISK_RESERVE
@@ -7228,7 +7238,8 @@ async def start_operations_job(request: Request,file:UploadFile=File(...)):
                 f"faltan al menos {needed_mb} MB para este Excel y la reserva de seguridad. "
                 "No se modificaron los datos publicados ni los respaldos.",
             )
-        stage_path=STAGING_DIR/f"operations_job_{secrets.token_hex(10)}.xlsx"
+        suffix="" if modo=="auto" else f"__{modo}__{desde}__{hasta}"
+        stage_path=STAGING_DIR/f"operations_job_{secrets.token_hex(10)}{suffix}.xlsx"
         size=await _save_upload_stream(file,stage_path)
         if not size:
             raise HTTPException(400,"El archivo está vacío")
@@ -7307,6 +7318,7 @@ def download_operations_history(history_id: int,request: Request):
 async def upload_operations_legacy(request: Request,file:UploadFile=File(...)):
     """Carga operativa restaurada al flujo que funcionaba antes de V21."""
     u=require_user(request,("superadmin","admin"))
+    raise HTTPException(409,"Utiliza Carga de productividad incremental; la publicación antigua podría borrar el histórico.")
     filename=file.filename or "archivo.xlsx"
     suffix=Path(filename).suffix.lower()
     if suffix != ".xlsx":
