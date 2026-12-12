@@ -74,13 +74,21 @@ def build_missing(m, allowed_stores, period_type, period_value):
              "coverage": "Padrón activo con historial; no equivale a asistencia",
              "roster_count": 0, "roster_store_count": 0,
              "stores_without_roster": sorted(allowed),
-             "manual_historical_count": 0, "store_summary": []}
+             "manual_historical_count": 0, "support_excluded_count": 0, "store_summary": []}
     if not allowed:
         return empty
     roster = {}
     aliases = {}
     manual_audit_keys = set()
     manual_historical_keys = set()
+    support_keys = set()
+    support_excluded = 0
+    support_loader = getattr(m, "_get_support_collaborator_keys", None)
+    if callable(support_loader):
+        try:
+            support_keys = set(support_loader() or ())
+        except Exception as exc:
+            print(f"[V408] No se pudo leer la clasificación Apoyo: {type(exc).__name__}: {exc}", flush=True)
     # Las altas manuales del padrón NO son una fecha de contratación.
     # Si se capturaron después de la semana consultada, no deben desaparecer
     # del cruce. Se identifican explícitamente y se señalan como provisionales.
@@ -119,6 +127,9 @@ def build_missing(m, allowed_stores, period_type, period_value):
             key = (r["store"], norm(r["name_key"] or r["name"]))
             if not key[1]:
                 continue
+            if key in support_keys or ("", key[1]) in support_keys:
+                support_excluded += 1
+                continue
             first_observed = str(r["first_seen"] or "")[:10]
             if first_observed and first_observed > last.isoformat():
                 if key not in manual_audit_keys:
@@ -133,6 +144,7 @@ def build_missing(m, allowed_stores, period_type, period_value):
         "roster_store_count": len(roster_stores),
         "stores_without_roster": sorted(allowed - roster_stores),
         "manual_historical_count": len(manual_historical_keys),
+        "support_excluded_count": support_excluded,
     }
     if not roster or through < first:
         return {**empty, **base_coverage}

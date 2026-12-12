@@ -498,6 +498,10 @@ _install_v402_roster(web_app)
 from v405_user_access_history import install as _install_v405_access
 _install_v405_access(web_app)
 
+# V408: identifica Apoyo en el Excel operativo y lo excluye sólo del listado sin productividad.
+from v408_support_filter_center import install as _install_v408_support_filter
+_install_v408_support_filter(web_app)
+
 # Diagnósticos V386-V388 y reparación automática V387 desactivados tras
 # publicar octubre: conservar sólo el lector V389 y reparación manual V368.
 
