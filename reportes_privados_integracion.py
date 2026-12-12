@@ -170,7 +170,11 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                     meta["corte_provisional"]=bool(original.get("corte_provisional",True))
                     meta[oferta_key]=merge_oferta(old,original,oferta_scope)
                 if chosen:
-                    if chosen=="v":meta[vero_key]=merge_vero(old,vero_obj,vero_scope)
+                    if chosen=="v":
+                        meta[vero_key]=merge_vero(old,vero_obj,vero_scope)
+                        incoming_missing=original.get("ventas_costo_no_disponible",[])
+                        if not isinstance(incoming_missing,list) or any(not isinstance(d,str) or d not in vero_scope for d in incoming_missing):raise ValueError("Cobertura de Venta Costo no disponible inválida")
+                        meta["ventas_costo_no_disponible"]=sorted((set(old.get("ventas_costo_no_disponible",[]))-vero_scope)|set(incoming_missing))
                     meta[basic_key]=merge_basic(old,original,basic_scope,chosen)
                     coverage=dict(old.get("disney_ol_cobertura",{}))
                     coverage[chosen]=sorted((set(coverage.get(chosen,[]))-set(ol_scope[chosen]))|(set(ol_scope[chosen]) if ol_verified else set()))
