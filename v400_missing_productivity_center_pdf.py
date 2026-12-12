@@ -127,7 +127,11 @@ def build_missing(m, allowed_stores, period_type, period_value):
             key = (r["store"], norm(r["name_key"] or r["name"]))
             if not key[1]:
                 continue
-            if key in support_keys or ("", key[1]) in support_keys:
+            # En el Excel operativo, el literal "Apoyo" puede venir en la
+            # columna Nombre como etiqueta genérica (no como persona ni como
+            # clasificación separada). Excluirlo directamente evita que un
+            # cambio de formato o de nombre de tienda lo deje pasar al reporte.
+            if key[1] == "apoyo" or key in support_keys or ("", key[1]) in support_keys:
                 support_excluded += 1
                 continue
             first_observed = str(r["first_seen"] or "")[:10]
