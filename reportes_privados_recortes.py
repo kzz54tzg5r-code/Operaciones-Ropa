@@ -456,11 +456,16 @@ def build(db,d,a,b,r,where,args,previous):
                     prev=tuple(db.execute(sql,(*previous_dates,*args)).fetchone())
                 elif ok and f"{idx:02d}" in old_seed:prev=tuple(old_seed[f"{idx:02d}"])
             old_pairs.append(prev or (None,None))
-        all_comparable=bool(months) and all(all(v is not None for v in p) for p in old_pairs) and all(all(v is not None for v in p) for p in monthly_tot)
-        prior_total=total(old_pairs,2) if all_comparable else (None,None)
+        # La falta de un mes no debe ocultar todos los comparativos acumulados.
+        matched=[i for i,(now,old) in enumerate(zip(monthly_tot,old_pairs)) if all(v is not None for v in (*now,*old))]
+        all_comparable=bool(months) and len(matched)==len(months)
+        prior_total=total([old_pairs[i] for i in matched],2)
+        current_comparable=total([monthly_tot[i] for i in matched],2)
         def var_pair(now,old):return [f"{growth(v,p):.0%}" if growth(v,p) is not None else None for v,p in zip(now,old)]
-        rows.append(([None,str(y-1),*[v for p in old_pairs for v in p],*prior_total,None,None,None],"total"))
-        rows.append(([None,"% VAR",*[v for now,old in zip(monthly_tot,old_pairs) for v in var_pair(now,old)],*var_pair(allsales,prior_total),None,None,None],"variation"))
+        if matched and not all_comparable:
+            rows.append(([None,f"{y} COMP.",*([None]*(2*len(months))),*current_comparable,None,None,None],"total"))
+        rows.append(([None,str(y-1) if all_comparable or not matched else f"{y-1} COMP.",*[v for p in old_pairs for v in p],*prior_total,None,None,None],"total"))
+        rows.append(([None,"% VAR",*[v for now,old in zip(monthly_tot,old_pairs) for v in var_pair(now,old)],*var_pair(current_comparable,prior_total),None,None,None],"variation"))
         bands=[("",2)]+[(mon,2) for mon,*_ in months]+[("VENTA TOTAL",2),("INVENTARIO",3)]
         title="DISNEY · "+("OL" if family=="OTROS" else "ROPA")+f" · {y}"
         full=table(title+" · VENTA MENSUAL",h,["n","t"]+["$","n"]*pairs+["n","d","d"],rows,bands,black=True,ddi=(len(h)-1,))
@@ -475,7 +480,12 @@ def build(db,d,a,b,r,where,args,previous):
             if cut==seed_inv.get("cut") and cut not in verified.get("i",[]):note_text+=" Existencias recuperadas del Excel original, corte provisional "+cut+"."
             elif cut not in verified.get("i",[]):note_text+=" Corte sin reclasificar; selecciona el corte recuperado "+str(seed_inv.get("cut","—"))+" o reconvierte el Excel correspondiente."
             note_text+=" — = periodo o corte no disponible; reconvertir Excel original en Administración."
-        note_text+=" Comparativo 2025: cierre original cuando no existe detalle diario verificable; periodos parciales sólo contra las mismas fechas. El total comparativo se muestra únicamente con todos los meses equivalentes. Histórico anterior del Excel disponible sólo para TODAS las tiendas."
+        note_text+=f" Comparativo {y-1}: cierre original o mismas fechas si el mes es parcial. Histórico del Excel sólo para TODAS las tiendas."
+        if not all_comparable:
+            comparable=", ".join(months[i][0] for i in matched)
+            missing_comparison=", ".join(months[i][0] for i in range(len(months)) if i not in matched)
+            note_text+=(" Acumulado COMP. y % VAR total: sólo meses equivalentes "+comparable+"; el total "+str(y)+" conserva todos los meses." if matched else " Sin meses equivalentes para el acumulado.")
+            if missing_comparison:note_text+=" Sin comparativo verificable: "+missing_comparison+"."
         full["note"]=note_text;full["center"]=True;full["disney_comparison"]=True
         h=[];kinds=[];bands=[];rankings=[]
         for mon,data,count,ok,_ in months:
