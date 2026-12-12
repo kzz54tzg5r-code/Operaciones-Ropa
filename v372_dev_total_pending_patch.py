@@ -81,7 +81,7 @@ def _pending_opening_for_period(row, kind, period, start="", end=""):
     return opening
 
 
-def _prev_sunday_week_balance(old, args, kwargs, kind, period):
+def _prev_sunday_week_balance(old, args, kwargs, kind, period, bridge=None):
     """Devuelve pendientes de cierre de la semana ISO anterior, por tienda.
 
     El cierre se obtiene de las mismas fuentes y alcance que Centro Operativo;
@@ -110,7 +110,7 @@ def _prev_sunday_week_balance(old, args, kwargs, kind, period):
         earlier=deepcopy(old(*args,**query))
         if not isinstance(earlier,dict):
             return {}
-        prior=reconcile_result(earlier,kind="week",period=previous_week)
+        prior=reconcile_result(earlier,kind="week",period=previous_week,commercial_dev=bridge("week",previous_week,"","",earlier) if bridge else None)
         return {
             _key(row.get("store")):{
                 "acondicionar":max(_number(row.get("pendiente_acondicionar")),0),
@@ -171,7 +171,7 @@ def _allocate_sunday_work(result, source, balance, kind, period, canon=None):
     return result
 
 
-def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", canon=None):
+def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", canon=None, commercial_dev=None):
     """Usa exclusivamente recovery_by_store para determinar las tiendas visibles.
 
     Respeta el recorte de la API a tiendas Proyecto y las restricciones de rol
@@ -226,6 +226,10 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
         matching = by_store.get(_key(row.get("store")))
         # No incluir devoluciones que no pertenecen al alcance del usuario.
         dev = max(_number((matching or {}).get("dev_pzs", row.get("dev_pzs"))), 0.0)
+        if commercial_dev:
+            from reportes_dev_enlace import key as commercial_key
+            st=commercial_key(canon(row.get("store")) if callable(canon) else row.get("store"))
+            dev=max(dev+commercial_dev["delta"].get(st,0),0.0)
         # Total pzs (Detalle Operativo) = DEV del periodo + Muertos + Probador
         # + Cajas + Pendiente anterior, por tienda y periodo ya filtrados.
         # No sumar "recolectadas" otra vez: es el subtotal de los motivos.
@@ -300,11 +304,21 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
     meta = result.setdefault("recovery_source", {})
     if isinstance(meta, dict):
         meta["period_dev_pzs"] = rec_dev
+        if commercial_dev:
+            meta["dev_operativo_fuente"]="Base comercial · Familia RLN ROPA"
+            meta["dev_operativo_pzs"]=metrics["dev_pzs"]
+            meta["dev_comercial_pzs"]=commercial_dev["dev"]
+            meta["dev_comercial_desde"]=commercial_dev["days"][0]
+            meta["dev_comercial_hasta"]=commercial_dev["days"][-1]
+            meta["dev_comercial_cobertura"]=commercial_dev["covered"]
+            if commercial_dev["mismatch"]:
+                meta["source_warning"]="DEV operativas enlazadas a ventas ROPA. Conversión y recuperación conservan el FIFO histórico; falta detalle por ID/color para los días nuevos o diferentes."
+                meta["conversion_pendiente_conciliacion"]=True
         meta["fifo_restored_from_published_data"] = restored
         if restored:
             meta["source_ready"] = True
-            meta["source_warning"] = ""
-        elif rec_dev == 0 and unseen > 0:
+            if not meta.get("conversion_pendiente_conciliacion"):meta["source_warning"] = ""
+        elif rec_dev == 0 and unseen > 0 and not meta.get("conversion_pendiente_conciliacion"):
             meta["source_warning"] = (
                 "Existen DEV en el Excel publicado para el periodo, pero no se "
                 "identificaron tiendas coincidentes dentro del alcance autorizado."
@@ -375,10 +389,17 @@ def install(m):
         canon=getattr(m, "_normalize_store_value", None)
         # Sólo cuando existe un cierre dominical calculable se descuenta
         # la parte del trabajo del lunes que pertenecía a esa cola.
-        balance=_prev_sunday_week_balance(old,args,kwargs,kind,period)
+        from reportes_dev_enlace import read as read_commercial
+        legacy_fifo=None
+        def bridge(k,p,a,z,out):
+            nonlocal legacy_fifo
+            if legacy_fifo is None:legacy_fifo=fifo or m._get_recovery_fifo_rows(m.load_ops()) or ()
+            return read_commercial(m,k,p,a,z,out,legacy_fifo)
+        commercial=bridge(kind,period,start,end,result) if supported and selected else {}
+        balance=_prev_sunday_week_balance(old,args,kwargs,kind,period,bridge)
         if balance:
             result=_allocate_sunday_work(result,m.load_ops(),balance,kind,period,canon)
-        return reconcile_result(result, fifo, kind, period, start, end, canon)
+        return reconcile_result(result, fifo, kind, period, start, end, canon,commercial)
     m.operations = operations_fixed
     # V153 calls m.operations at request time for both main and project-scope.
     m._V372_DEV_CALCULATIONS = True

@@ -431,7 +431,36 @@ def build(db,d,a,b,r,where,args,previous):
         monthly_tot=[total([pair(data,name,count,ok) for name in names],2) for _,data,count,ok,_ in months]
         allsales=total(list(annual.values()),2)
         allinv=total([inv.get((name,),(None,)*3) for name in names],3)
-        rows.append(([None,"TOTAL",*[v for p in monthly_tot for v in p],*allsales,*stocks(allinv)],"grand"))
+        rows.append(([None,str(y),*[v for p in monthly_tot for v in p],*allsales,*stocks(allinv)],"grand"))
+        # El Excel histórico contiene únicamente totales compañía del año anterior.
+        old_seed=json.loads(os.environ.get("RC_DISNEY_2025_COMPARATIVOS","{}")).get(family,{}) if y==2026 and d.get("disney_tienda","TODAS")=="TODAS" else {}
+        old_pairs=[]
+        for idx,(mon,_,count,ok,latest) in enumerate(months,first+1):
+            prev=None
+            if count and latest:
+                # Comparar las mismas fechas; los meses históricos completos se
+                # contrastan con el cierre del Excel original si no hay detalle.
+                start=f"{y-1}-{idx:02d}-01"
+                last=f"{y-1}-{idx:02d}-{monthrange(y-1,idx)[1] if ok else min(int(latest[-2:]),monthrange(y-1,idx)[1]):02d}"
+                current_dates=[r[0] for r in db.execute("SELECT DISTINCT fecha FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,f"{y}-{idx:02d}-01",latest))]
+                if family=="OTROS":current_dates=[day for day in current_dates if day in verified_days]
+                previous_dates=[day[0:0]+str(y-1)+day[4:] for day in current_dates if int(day[-2:])<=monthrange(y-1,idx)[1]]
+                actual={r[0] for r in db.execute("SELECT DISTINCT fecha FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,start,last))}
+                if family=="OTROS":actual&=verified_days
+                # Only compare fully verified equivalent days, never a partial Excel total to a full month.
+                if ok and len(actual)==monthrange(y-1,idx)[1]:
+                    prev=total(list(sales(start,last,[group]).values()),2)
+                    if prev==(None,None):prev=(0,0)
+                elif not ok and len(current_dates)==count and len(previous_dates)==count and set(previous_dates)<=actual:
+                    sql="SELECT COALESCE(SUM(pesos),0),COALESCE(SUM(piezas),0) FROM v WHERE fecha IN ("+",".join("?" for _ in previous_dates)+")"+where
+                    prev=tuple(db.execute(sql,(*previous_dates,*args)).fetchone())
+                elif ok and f"{idx:02d}" in old_seed:prev=tuple(old_seed[f"{idx:02d}"])
+            old_pairs.append(prev or (None,None))
+        all_comparable=bool(months) and all(all(v is not None for v in p) for p in old_pairs) and all(all(v is not None for v in p) for p in monthly_tot)
+        prior_total=total(old_pairs,2) if all_comparable else (None,None)
+        def var_pair(now,old):return [f"{growth(v,p):.0%}" if growth(v,p) is not None else None for v,p in zip(now,old)]
+        rows.append(([None,str(y-1),*[v for p in old_pairs for v in p],*prior_total,None,None,None],"total"))
+        rows.append(([None,"% VAR",*[v for now,old in zip(monthly_tot,old_pairs) for v in var_pair(now,old)],*var_pair(allsales,prior_total),None,None,None],"variation"))
         bands=[("",2)]+[(mon,2) for mon,*_ in months]+[("VENTA TOTAL",2),("INVENTARIO",3)]
         title="DISNEY · "+("OL" if family=="OTROS" else "ROPA")+f" · {y}"
         full=table(title+" · VENTA MENSUAL",h,["n","t"]+["$","n"]*pairs+["n","d","d"],rows,bands,black=True,ddi=(len(h)-1,))
@@ -446,7 +475,8 @@ def build(db,d,a,b,r,where,args,previous):
             if cut==seed_inv.get("cut") and cut not in verified.get("i",[]):note_text+=" Existencias recuperadas del Excel original, corte provisional "+cut+"."
             elif cut not in verified.get("i",[]):note_text+=" Corte sin reclasificar; selecciona el corte recuperado "+str(seed_inv.get("cut","—"))+" o reconvierte el Excel correspondiente."
             note_text+=" — = periodo o corte no disponible; reconvertir Excel original en Administración."
-        full["note"]=note_text;full["center"]=True
+        note_text+=" Comparativo 2025: cierre original cuando no existe detalle diario verificable; periodos parciales sólo contra las mismas fechas. El total comparativo se muestra únicamente con todos los meses equivalentes. Histórico anterior del Excel disponible sólo para TODAS las tiendas."
+        full["note"]=note_text;full["center"]=True;full["disney_comparison"]=True
         h=[];kinds=[];bands=[];rankings=[]
         for mon,data,count,ok,_ in months:
             ranks=sorted([(name,pair(data,name,count,ok)) for name in names if pair(data,name,count,ok)[0] is not None],key=lambda p:(-p[1][0],p[0]))
@@ -553,6 +583,8 @@ def scorecard_color(t,j,v,kind):
     return "#ffffff"
 
 def cell_text_color(t,j,v,kind=""):
+    if t.get("disney_comparison") and kind in ("grand","total","variation"):
+        return "#ff7777" if kind=="variation" and isinstance(v,str) and v.startswith("-") else "#ffffff"
     if t.get("executive_compact"):
         if isinstance(v,(int,float)) and j in t["sem"]:return "#b91c1c" if v<0 else "#176b39" if v>0 else "#111111"
         return "#111111"
@@ -567,6 +599,7 @@ def cell_text_color(t,j,v,kind=""):
     return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
 
 def cell_color(t,j,v,kind):
+    if t.get("disney_comparison") and kind in ("grand","total","variation"):return "#19365c"
     if t.get("executive_compact"):
         if isinstance(v,(int,float)) and j in t["ddi"]:return "#a9d18e" if v<=90 else "#ffd966" if v<=120 else "#f4a3a3"
         if kind in ("total","grand"):return "#9dc3e6" if kind=="total" else "#b4c6e7"
@@ -641,6 +674,7 @@ def with_store_suffix(t):
     def short(value,kind):
         name=norm(value)
         if not name:return ""
+        if t.get("disney_comparison") and kind in ("grand","total","variation"):return ""
         if t.get("weekly_header") and kind=="total":return ""
         if kind=="grand" or name.startswith("TOTAL"):return "TOTAL"
         return aliases.get(name,str(value))

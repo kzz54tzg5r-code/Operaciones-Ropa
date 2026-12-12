@@ -7011,6 +7011,11 @@ def upload_operations_history(request: Request):
 def _publish_operations_payload(stage_path: Path, filename: str, username: str, job_id: str="") -> dict:
     token=job_id or secrets.token_hex(8)
     payload=_parse_operations_external(stage_path,token)
+    # Una publicación exclusivamente de productividad no elimina los lotes de conversión anteriores.
+    if not payload.get("monthly_sheets") and not payload.get("recovery_fifo") and not payload.get("commercial_daily"):
+        previous=load_ops()
+        for field in ("recovery_fifo","commercial_daily","monthly_sheets","recovery_header_audit"):
+            if previous.get(field):payload[field]=previous[field]
     payload["source_file"]=filename
     payload["uploaded_by"]=username
     payload["uploaded_at"]=datetime.now(ZoneInfo("America/Mexico_City")).isoformat(timespec="seconds")
