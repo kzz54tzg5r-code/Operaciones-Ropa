@@ -73,6 +73,8 @@ def validate(meta,db,fuente):
     obj=unpack(meta.get(KEY))
     if obj is None:return None,scope
     if not isinstance(obj,dict) or set(obj)!= {"dates","rows","ids"} or set(obj["dates"])!=scope:raise ValueError("Cobertura INFO VERO incorrecta")
+    missing_cost=meta.get("ventas_costo_no_disponible",[])
+    if not isinstance(missing_cost,list) or any(not isinstance(d,str) or d not in scope for d in missing_cost):raise ValueError("Cobertura de Venta Costo no disponible incorrecta")
     if len(obj["rows"])>100000 or len(obj["ids"])>150000:raise ValueError("Detalle INFO VERO fuera de límite")
     seen=set()
     for r in obj["rows"]:
@@ -121,7 +123,11 @@ def automatic(db,tipo,p):
     same=matched<=prior_days
     old_days=matched if same else set()
     row=db.execute("SELECT json FROM meta").fetchone()
-    detail=json.loads(row[0]).get(KEY,{}) if row else {}
+    meta_doc=json.loads(row[0]) if row else {}
+    detail=meta_doc.get(KEY,{})
+    missing_cost=set(meta_doc.get("ventas_costo_no_disponible",[]))
+    missing_old=bool(old_days & missing_cost)
+    missing_current=bool(cur_days & missing_cost)
     covered=set(detail.get("dates",[]))
     exact=cur_days<=covered and (not old_days or old_days<=covered)
     def fetch(days,by_store):
@@ -145,15 +151,34 @@ def automatic(db,tipo,p):
     def vrow(rank,label,sub,a,b,share=None):
         ai,ap,av,au,ac=a;bi,bp,bv,bu,bc=b
         if sub is None:
-            if tipo=="vero":return [rank,label,av,ap,ac,au,bv,bp,bc,bu,growth(bv,av),growth(bp,ap),growth(bc,ac),growth(bu,au)]
-            return [rank,label,ap,bp,growth(bp,ap),av,bv,growth(bv,av),ac,bc,None,growth(bc,ac),au,bu,share]
-        if tipo=="vero":return [rank,label,sub,ai,ap,av,au,bi,bp,bv,bu,growth(bi,ai),growth(bp,ap),growth(bv,av),growth(bu,au)]
-        return [rank,label,sub,ai,bi,None,growth(bi,ai),ap,bp,None,growth(bp,ap),av,bv,None,growth(bv,av),au,bu,share]
+            if tipo=="vero":
+                out=[rank,label,av,ap,ac,au,bv,bp,bc,bu,growth(bv,av),growth(bp,ap),growth(bc,ac),growth(bu,au)]
+                if missing_old:out[4]=out[5]=None
+                if missing_current:out[8]=out[9]=None
+                if missing_old or missing_current:out[12]=out[13]=None
+                return out
+            out=[rank,label,ap,bp,growth(bp,ap),av,bv,growth(bv,av),ac,bc,None,growth(bc,ac),au,bu,share]
+            if missing_old:out[8]=out[12]=None
+            if missing_current:out[9]=out[13]=None
+            if missing_old or missing_current:out[10]=out[11]=None
+            return out
+        if tipo=="vero":
+            out=[rank,label,sub,ai,ap,av,au,bi,bp,bv,bu,growth(bi,ai),growth(bp,ap),growth(bv,av),growth(bu,au)]
+            if missing_old:out[6]=None
+            if missing_current:out[10]=None
+            if missing_old or missing_current:out[14]=None
+            return out
+        out=[rank,label,sub,ai,bi,None,growth(bi,ai),ap,bp,None,growth(bp,ap),av,bv,None,growth(bv,av),au,bu,share]
+        if missing_old:out[15]=None
+        if missing_current:out[16]=None
+        return out
     tabs=[]
     note=f"Base comercial · {len(cur_days)} días disponibles hasta {max(cur_days)}. Comparativo de las mismas fechas del año anterior." if same else f"Base comercial · {len(cur_days)} días disponibles hasta {max(cur_days)}. Comparativo anterior no disponible para todos esos días."
     if not exact:note+=" Sección mostrada como Grupo RLN hasta reconvertir ventas con Sección e ID/Modelo; conteo sin dato."
     else:note+=" ID (Ropa) / Modelo (Lencería): distintos con movimiento de venta neta, devolución o importe; no suma conteos diarios."
     if tipo=="lenceria":note+=" Comparativos 2024 no disponibles en la base."
+    missing_period=sorted((old_days|cur_days)&missing_cost)
+    if missing_period:note+=" Costo y utilidad en blanco para "+str(len(missing_period))+" días: el Excel fuente no incluye Venta Costo y no se estimó."
     for i in range(2):
         a=fetch(old_days,i==1);b=fetch(cur_days,i==1);keys=set(a)|set(b)
         blank=[None]*5;zero=[0,0,0,0,0] if exact and i==0 else [None,0,0,0,0]
