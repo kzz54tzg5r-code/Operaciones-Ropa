@@ -186,7 +186,12 @@ def matrix(tipo,data,record,puesto="",extra=None):
         weight("PONDERACIÓN ("+("20" if puesto=="gerente" else "10")+"%)")
     if puesto=="gerente":
         for group,label,key,pct,kind in (("ROTACIÓN","ROTACIÓN DEL PERSONAL A 30 DÍAS","rotacion",10,"rotation"),("COBERTURA","COBERTURA DEL PERSONAL","cobertura",10,"coverage"),("SUPERVISOR","RESULTADO DE SUPERVISOR","supervisor",15,"supervisor"),("NEGADOS","RESULTADO DE NEGADOS","negados",15,"negados")):
-            captured(group,label,key,"%",kind)
+            if key=="supervisor":
+                # Toma el resultado final del Scorecard de Supervisor de la misma tienda,
+                # periodo y corte: corresponde a su porcentaje final de cumplimiento.
+                row(group,label,[r["cumplimiento"] for r in rs],kind,"%")
+            else:
+                captured(group,label,key,"%",kind)
             weight("PONDERACIÓN ("+str(pct)+"%)")
     else:
         if puesto=="supervisor":promo("FINDE","FINDE","30")
