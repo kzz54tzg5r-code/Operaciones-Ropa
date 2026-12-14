@@ -100,6 +100,15 @@ def collect(db,tipo,periodo,corte=""):
     cut=corte or (cuts[0] if cuts else "")
     stock={canonical(t):(ex,sug,bad) for t,ex,sug,bad in db.execute("SELECT tienda,SUM(existencia),SUM(sug7),SUM(invalidas) FROM i WHERE familia=? AND fecha=? GROUP BY tienda",(family,cut))}
     targets={canonical(s):v for p,f,s,v,source in sc.get("metas",[]) if p==periodo and f==family}
+    # La meta mensual de Ropa 2026 ya está integrada en el archivo maestro versionado.
+    # Se usa como respaldo sin sobrescribir metas específicas cargadas en la base privada.
+    if family=="ROPA" and y==2026:
+        target_file=Path(__file__).resolve().parent/"data"/"metas_ropa_2026.json"
+        if target_file.is_file():
+            with target_file.open(encoding="utf-8") as fh:target_book=json.load(fh)
+            month_key=f"{m:02d}"
+            for store_name,months in target_book.get("stores",{}).items():
+                if month_key in months:targets.setdefault(canonical(store_name),months[month_key])
     models={canonical(r[4]):r[5:] for r in sc.get("modelos",[]) if r[0]==cut and r[3]==family}
     records=[]
     for s,*_ in STORES:
