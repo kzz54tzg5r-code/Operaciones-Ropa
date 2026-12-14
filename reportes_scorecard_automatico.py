@@ -203,9 +203,9 @@ def matrix(tipo,data,record,puesto="",extra=None):
         gap()
     def captured(group,label,key,f,kind):
         values=extra.get(key,{}).get("valores",{})
-        row(group,label,[values[s]/100 if f=="%" and s in values else values.get(s) for s in stores],kind,f)
+        row(group,label,[values[s]/100 if f=="%" and values.get(s) is not None else values.get(s) for s in stores],kind,f)
     def promo(group,metric,percent,key):
-        row(group,"RESULTADO "+metric,[record["valores"][s]/100 if s in record["valores"] else None for s in stores],"promo","%")
+        row(group,"RESULTADO "+metric,[record["valores"][s]/100 if record["valores"].get(s) is not None else None for s in stores],"promo","%")
         weight("PONDERACIÓN ("+percent+"%)",key)
     y=int(data["periodo"][:4]);month=int(data["periodo"][5:]);day=monthrange(y,month)[1]
     row("","CLUSTER",pending,"cluster")
@@ -234,7 +234,7 @@ def matrix(tipo,data,record,puesto="",extra=None):
             if key=="supervisor":
                 # Toma el resultado final del Scorecard de Supervisor de la misma tienda,
                 # periodo y corte: corresponde a su porcentaje final de cumplimiento.
-                row(group,label,[r["cumplimiento"] for r in rs],kind,"%")
+                values=extra.get("supervisor",{}).get("valores",{})\n                row(group,label,[values[s]/100 if values.get(s) is not None else None for s in stores],kind,"%")
             else:
                 captured(group,label,key,"%",kind)
             weight("PONDERACIÓN ("+str(pct)+"%)",key)
@@ -249,7 +249,7 @@ def matrix(tipo,data,record,puesto="",extra=None):
         if puesto=="supervisor":
             captured("ENTREGABLES","ENTREGAS SEMANALES","entregas","n","deliveries")
             weight("PONDERACIÓN (10%)","entregas")
-            captured("PRODUCTIVIDAD","RESULTADO DE PRODUCTIVIDAD","productividad","%","productivity")
+            captured("PRODUCTIVIDAD","PERSONAL DEBAJO DEL 20% DE PRODUCTIVIDAD ESTÁNDAR","productividad","n","productivity")
             weight("PONDERACIÓN (25%)","productividad")
             captured("NEGADOS","RESULTADO DE NEGADOS","negados","%","negados")
             weight("PONDERACIÓN (15%)","negados")
