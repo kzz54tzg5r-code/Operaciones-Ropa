@@ -205,7 +205,7 @@ def prev(v):
     except ValueError:return d.replace(year=d.year-1,day=28).isoformat()
 def options(items,value):
     return "".join(f'<option value="{e(v)}" {"selected" if v==value else ""}>{e(n)}</option>' for v,n in items)
-def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
+def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None,disney_scope="gral"):
     proyeccion_pct=None if proyeccion_pct is None or str(proyeccion_pct).strip()=="" else float(proyeccion_pct)
     if proyeccion_pct is not None and (not math.isfinite(proyeccion_pct) or not 0<=proyeccion_pct<=1000):raise ValueError("Porcentaje fuera de rango")
     if proyeccion_pct is not None:proyeccion_pct=math.floor(proyeccion_pct+0.5)
@@ -236,7 +236,7 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None):
         if cut not in cuts:cut=cuts[0] if cuts else ""
     if cut and cut not in cuts:raise ValueError("Corte no disponible")
     if not cut:cut=cuts[0] if cuts else ""
-    result=dict(stores=stores,cuts=cuts,cut=cut)
+    result=dict(stores=stores,cuts=cuts,cut=cut,disney_scope=disney_scope)
     if r=="basicos":
         from reportes_basicos_historico import build,STORES
         result["stores"]=list(STORES)
@@ -323,7 +323,7 @@ def install(m,legacy_imports=False):
     @m.app.get("/menu",include_in_schema=False)
     def menu_route(request:Request):return menu(m,request)
     @m.app.get("/reportes-comerciales",include_in_schema=False)
-    def page(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:str="",modo_periodo:str=""):
+    def page(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:str="",modo_periodo:str="",mundo:str="gral"):
         u=actor(m,request)
         if reporte in REMOVED:return RedirectResponse("/reportes-comerciales/comprador-mensual?"+urlencode(dict(tipo="vero" if reporte=="ropa_mensual" else "lenceria")),status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
@@ -351,7 +351,7 @@ def install(m,legacy_imports=False):
         if not dest.is_file():
             return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. No se muestran datos ficticios.</p><section class=panel><h2>Primera carga de información real</h2><p>Abre el centro de carga y selecciona el paquete comercial .jsonl.gz.</p><a class="btn primary" href="/reportes-comerciales/administracion">Ir al centro de carga</a></section>')
         try:
-            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct)
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo)
         except ValueError as ex:raise HTTPException(422,str(ex))
         proyeccion_pct=d.get("proyeccion_pct")
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
@@ -360,7 +360,7 @@ def install(m,legacy_imports=False):
         if reporte=="disney":
             years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
             opts=options([(y,y) for y in years],inicio[:4])
-            form=f'<form class="filters panel"><input type=hidden name=reporte value="disney"><input type=hidden name=vista value="{vista}"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="{e(familia)}"><label>Año<select name=anio onchange="this.form.inicio.value=this.value+\'-01-01\';this.form.fin.value=this.value+\'-12-31\'">{opts}</select></label><label>Tienda / grupo<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+            form=f'<form class="filters panel"><input type=hidden name=reporte value="disney"><input type=hidden name=vista value="{vista}"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="{e(familia)}"><label>Año<select name=anio onchange="this.form.inicio.value=this.value+\'-01-01\';this.form.fin.value=this.value+\'-12-31\'">{opts}</select></label><label>Vista<select name=mundo>{options([("gral","Gral"),("con_mundo","C/Mundo"),("sin_mundo","S/Mundo")],mundo)}</select></label><label>Tienda / grupo<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         if reporte in ("posicionamiento","lenceria_semanal","calcetas"):
             from calendar import monthrange
             aa=date.fromisoformat(inicio);bb=date.fromisoformat(fin);iso=bb.isocalendar()
@@ -393,7 +393,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         tables=d["recortes"]
         if reporte=="disney":vista=0
         if not 0<=vista<len(tables):raise HTTPException(422,"Vista inválida")
-        params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"])
+        params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"],mundo=mundo)
         if modo_periodo:params["modo_periodo"]=modo_periodo
         if reporte=="proyecciones" and proyeccion_pct is not None:params["proyeccion_pct"]=proyeccion_pct
         tabs="".join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables)) if len(tables)>1 else ""
@@ -407,7 +407,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
         return html("Reportes",out)
     @m.app.get("/reportes-comerciales/archivo")
-    def archivo(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str=""):
+    def archivo(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str="",mundo:str="gral"):
         actor(m,request)
         familia=report_family(reporte,familia)
         if not inicio and not fin:
