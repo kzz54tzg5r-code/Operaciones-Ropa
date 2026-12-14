@@ -72,6 +72,21 @@ def collect(db,tipo,periodo,corte=""):
     coverage=bool(end and len(ds)==(end-a).days+1)
     complete=coverage and end==b
     prior_a=date(y-1,m,1);prior_b=date(y-1,m,min(end.day,monthrange(y-1,m)[1])) if end else None
+    prior_full_b=date(y-1,m,monthrange(y-1,m)[1])
+    prior_full_days=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,prior_a.isoformat(),prior_full_b.isoformat())).fetchone()[0]
+    prior_full_complete=prior_full_days==monthrange(y-1,m)[1]
+    daily_participation={}
+    if prior_full_complete:
+        daily={}
+        for day,store,value in db.execute("SELECT fecha,tienda,SUM(pesos) FROM v WHERE familia=? AND fecha BETWEEN ? AND ? GROUP BY fecha,tienda",(family,prior_a.isoformat(),prior_full_b.isoformat())):
+            store=canonical(store)
+            if store in {r[0] for r in STORES}:
+                daily.setdefault(store,{})[date.fromisoformat(day).day]=value
+        for store,values in daily.items():
+            month_total=sum(values.values())
+            if month_total>0:
+                through_day=min(end.day,prior_full_b.day) if end else 0
+                daily_participation[store]=sum(v for day,v in values.items() if day<=through_day)/month_total
     oldcomplete=False
     if prior_b:
         n=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,prior_a.isoformat(),prior_b.isoformat())).fetchone()[0]
@@ -90,19 +105,23 @@ def collect(db,tipo,periodo,corte=""):
     for s,*_ in STORES:
         v=current.get(s);o=old.get(s);goal=targets.get(s);ex,sug,bad=stock.get(s,(None,None,None));ddi=divide(ex,sug) if not bad else None
         n,pos,zero,neg=models.get(s,(None,None,None,None));var=divide(v,o) if coverage and oldcomplete else None
-        records.append(dict(tienda=s,venta=v,anterior=o,meta=goal,crecimiento=var-1 if var is not None else None,cumplimiento=divide(v,goal) if coverage else None,existencia=ex,sug7=sug,ddi=ddi,ids=n,positivos=pos,cero=zero,negativos=neg,pct_cero=divide(zero,n)))
+        share=daily_participation.get(s)
+        goal_to_date=goal*share if goal is not None and share is not None else None
+        records.append(dict(tienda=s,venta=v,anterior=o,meta=goal,meta_hasta=goal_to_date,participacion_anterior=share,crecimiento=var-1 if var is not None else None,cumplimiento=divide(v,goal_to_date) if coverage else None,existencia=ex,sug7=sug,ddi=ddi,ids=n,positivos=pos,cero=zero,negativos=neg,pct_cero=divide(zero,n)))
     warnings=[]
     if not end:warnings.append("Sin venta cargada en el mes: no se reutilizan ventas de otro cierre.")
     elif not complete:warnings.append("Periodo parcial o con faltantes: "+str(len(ds))+" días cargados. Comparativo sólo si coincide el rango; no es cierre.")
     if not cut:warnings.append("Sin inventario del mes: no se usa otro corte.")
     elif meta.get("corte_provisional"):warnings.append("Corte de inventario provisional; DDI informativo.")
+    if not prior_full_complete:warnings.append("No se calcula presupuesto al día: faltan días de venta del mismo mes del año pasado para obtener la participación diaria.")
+    elif any(r["meta"] is not None and r["meta_hasta"] is None for r in records):warnings.append("Hay tiendas sin participación diaria comparable del año pasado; su presupuesto al día queda pendiente.")
     if targets.get("CIA") is not None:warnings.append("Meta compañía: "+fmt(targets["CIA"],"$")+". Incluye un ámbito distinto al de las 17 tiendas; no se reparte ni se compara con su subtotal.")
     if not all(r["meta"] is not None for r in records):warnings.append("Faltan metas por tienda para este mes. No se infieren a partir de compañía.")
     if not models:warnings.append("Sin conteo detallado de IDs para este corte.")
     else:warnings.append("IDs con existencia física positiva, venta neta de los 30 días previos al corte. Cero y negativo separados; no excluye nuevas llegadas. Criterio de evaluación pendiente.")
     warnings.append("Sin score integral automático: asistencia, rotación, cobertura, ES, entregables, productividad y negados requieren fuentes correspondientes; las ponderaciones originales tienen inconsistencias.")
     warnings.append("Venta y meta según las fuentes; pendiente validar base de IVA y alcance antes de puntuar.")
-    return dict(periodo=periodo,periodos=periods,cuts=cuts,cut=cut,desde=a.isoformat(),hasta=end.isoformat() if end else "",records=records,warnings=warnings,complete=complete,meta_cia=targets.get("CIA"))
+    return dict(periodo=periodo,periodos=periods,cuts=cuts,cut=cut,desde=a.isoformat(),hasta=end.isoformat() if end else "",records=records,warnings=warnings,complete=complete,coverage=coverage,participation_ready=prior_full_complete,meta_cia=targets.get("CIA"))
 def manual_context(tipo,periodo):
     metric="FINDE" if tipo=="ropa" else "3x2"
     v=dict(rol="Supervisor")
@@ -111,7 +130,7 @@ def manual_context(tipo,periodo):
     return d,v,ctx
 def matrix(tipo,data,record,puesto="",extra=None):
     puesto=selected_view(tipo,puesto);extra=extra or {};rs=data["records"];stores=[r["tienda"] for r in rs]
-    total={k:add([r[k] for r in rs]) for k in ("anterior","venta","meta","existencia","sug7","ids","positivos","cero","negativos")}
+    total={k:add([r[k] for r in rs]) for k in ("anterior","venta","meta","meta_hasta","existencia","sug7","ids","positivos","cero","negativos")}
     g=divide(total["venta"],total["anterior"]);total["crecimiento"]=g-1 if g is not None and all(r["crecimiento"] is not None for r in rs) else None
     total["cumplimiento"]=divide(total["venta"],total["meta"]) if all(r["cumplimiento"] is not None for r in rs) else None
     total["ddi"]=divide(total["existencia"],total["sug7"]) if all(r["ddi"] is not None for r in rs) else None
@@ -144,10 +163,10 @@ def matrix(tipo,data,record,puesto="",extra=None):
         source("","VENTA "+str(y),"venta","$")
         source("","% VARIACIÓN","crecimiento","%","growth")
         gap("innergap")
-        source("","PRESUPUESTO AL "+str(day),"meta","$",eligible=data["complete"])
+        source("","PRESUPUESTO AL "+str(data["hasta"][-2:]) if data["hasta"] else "PRESUPUESTO AL —","meta_hasta","$",eligible=data["coverage"])
         source("","PRESUPUESTO TOTAL MES","meta","$")
-        row("","DIFERENCIA",[r["venta"]-r["meta"] if data["complete"] and r["venta"] is not None and r["meta"] is not None else None for r in rs],"difference","$",total["venta"]-total["meta"] if data["complete"] and total["venta"] is not None and total["meta"] is not None else None)
-        source("","CUMPLIMIENTO (Meta 100%)","cumplimiento","%","budget",lambda x:x-1,eligible=data["complete"])
+        row("","DIFERENCIA",[r["venta"]-r["meta_hasta"] if data["coverage"] and r["venta"] is not None and r["meta_hasta"] is not None else None for r in rs],"difference","$",total["venta"]-total["meta_hasta"] if data["coverage"] and total["venta"] is not None and total["meta_hasta"] is not None else None)
+        source("","CUMPLIMIENTO (Meta 100%)","cumplimiento","%","budget",lambda x:x-1,eligible=data["coverage"])
         weight("PONDERACIÓN (30%)")
         source("DDI","EXISTENCIA","existencia","n")
         source("","SUG 7","sug7","d")
