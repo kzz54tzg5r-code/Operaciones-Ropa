@@ -370,6 +370,10 @@ def build(db,d,a,b,r,where,args,previous):
     if r=="disney":
         from reportes_disney_grupos import GROUPS,expr
         names=[k for k in GROUPS if d.get("disney_tienda","TODAS") in ("TODAS",k)]
+        mundo_codes={"ARC","VAL","PUE SUR","CEN"}
+        scope=d.get("disney_scope","gral")
+        if scope=="con_mundo": names=[k for k in names if k in mundo_codes]
+        elif scope=="sin_mundo": names=[k for k in names if k not in mundo_codes]
         group=expr();family=d["familia"]
         # La cobertura se mide en la fuente general de la misma familia, no en IDs Disney.
         import json
@@ -427,7 +431,7 @@ def build(db,d,a,b,r,where,args,previous):
         rows=[]
         for n,name in enumerate(ordered,1):
             vals=[v for _,data,count,ok,_ in months for v in pair(data,name,count,ok)]
-            rows.append(([n if annual[name][0] is not None else None,name,*vals,*annual[name],*stocks(inv.get((name,),(None,)*3))],""))
+            rows.append(([n if annual[name][0] is not None else None,name,*vals,*annual[name],*stocks(inv.get((name,),(None,)*3))],"mundo" if scope=="gral" and name in mundo_codes else ""))
         monthly_tot=[total([pair(data,name,count,ok) for name in names],2) for _,data,count,ok,_ in months]
         allsales=total(list(annual.values()),2)
         allinv=total([inv.get((name,),(None,)*3) for name in names],3)
@@ -593,6 +597,7 @@ def scorecard_color(t,j,v,kind):
     return "#ffffff"
 
 def cell_text_color(t,j,v,kind=""):
+    if kind=="mundo":return "#ffffff" if j==1 else "#17324d"
     if t.get("disney_comparison") and kind in ("grand","total","variation"):
         return "#ff7777" if kind=="variation" and isinstance(v,str) and v.startswith("-") else "#ffffff"
     if t.get("executive_compact"):
@@ -609,6 +614,7 @@ def cell_text_color(t,j,v,kind=""):
     return "#c00000" if t.get("lenceria_original") and j in (5,6,7,8,11) and isinstance(v,(int,float)) and v<0 else "#19365c"
 
 def cell_color(t,j,v,kind):
+    if kind=="mundo":return "#5b9bd5" if j==1 else "#d9eaf7"
     if t.get("disney_comparison") and kind in ("grand","total","variation"):return "#19365c"
     if t.get("executive_compact"):
         if isinstance(v,(int,float)) and j in t["ddi"]:return "#a9d18e" if v<=90 else "#ffd966" if v<=120 else "#f4a3a3"
