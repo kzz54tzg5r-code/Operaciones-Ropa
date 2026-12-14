@@ -23,7 +23,7 @@ def selected_view(tipo,puesto=""):
     return key
 
 def role_fields(key):
-    return {"gerente":[("ROTACIÓN DEL PERSONAL A 30 DÍAS (10%)","rotacion","%"),("COBERTURA DEL PERSONAL (10%)","cobertura","%"),("RESULTADO DE SUPERVISOR (15%)","supervisor","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"supervisor":[("ENTREGAS SEMANALES (10%)","entregas","n")],"ol":[("ES · CUMPLIMIENTO (10%)","es","%")]}[key]
+    return {"gerente":[("ROTACIÓN DEL PERSONAL A 30 DÍAS (10%)","rotacion","%"),("COBERTURA DEL PERSONAL (10%)","cobertura","%"),("RESULTADO DE SUPERVISOR (15%)","supervisor","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"supervisor":[("ENTREGAS SEMANALES (10%)","entregas","n"),("PRODUCTIVIDAD (25%)","productividad","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"ol":[("FINDE (30%)","finde","%"),("ES · CUMPLIMIENTO (10%)","es","%")]}[key]
 def canonical(s):
     raw=str(s).strip().upper()
     normalized="".join(ch for ch in unicodedata.normalize("NFD",raw) if unicodedata.category(ch)!="Mn")
@@ -131,7 +131,7 @@ def collect(db,tipo,periodo,corte=""):
     if not all(r["meta"] is not None for r in records):warnings.append("Faltan metas por tienda para este mes. No se infieren a partir de compañía.")
     if not models:warnings.append("Sin conteo detallado de IDs para este corte.")
     else:warnings.append("IDs con existencia física positiva, venta neta de los 30 días previos al corte. Cero y negativo separados; no excluye nuevas llegadas. Criterio de evaluación pendiente.")
-    warnings.append("Sin score integral automático: asistencia, rotación, cobertura, ES, entregables, productividad y negados requieren fuentes correspondientes; las ponderaciones originales tienen inconsistencias.")
+    warnings.append("El score integral aún no se calcula automáticamente: los indicadores manuales requieren captura y las reglas de puntuación deben validarse contra el Excel original.")
     warnings.append("Venta y meta según las fuentes; pendiente validar base de IVA y alcance antes de puntuar.")
     return dict(periodo=periodo,periodos=periods,cuts=cuts,cut=cut,desde=a.isoformat(),hasta=end.isoformat() if end else "",records=records,warnings=warnings,complete=complete,coverage=coverage,participation_ready=prior_full_complete,meta_cia=targets.get("CIA"))
 def manual_context(tipo,periodo):
@@ -194,7 +194,7 @@ def matrix(tipo,data,record,puesto="",extra=None):
                 captured(group,label,key,"%",kind)
             weight("PONDERACIÓN ("+str(pct)+"%)")
     else:
-        if puesto=="supervisor":promo("FINDE","FINDE","30")
+        if puesto in ("supervisor","ol"):promo("FINDE","FINDE","30")
         source("% MOD SIN VTA","# DE IDs","ids","n")
         source("","# IDs CON VENTA NETA POSITIVA EN 30 DÍAS","positivos","n")
         source("","# IDs CON VENTA NETA 0 EN 30 DÍAS","cero","n")
@@ -204,6 +204,10 @@ def matrix(tipo,data,record,puesto="",extra=None):
         if puesto=="supervisor":
             captured("ENTREGABLES","ENTREGAS SEMANALES","entregas","n","deliveries")
             weight("PONDERACIÓN (10%)")
+            captured("PRODUCTIVIDAD","RESULTADO DE PRODUCTIVIDAD","productividad","%","productivity")
+            weight("PONDERACIÓN (25%)")
+            captured("NEGADOS","RESULTADO DE NEGADOS","negados","%","negados")
+            weight("PONDERACIÓN (15%)")
         else:
             captured("ES","CUMPLIMIENTO","es","%","es")
             weight("PONDERACIÓN (10%)")
