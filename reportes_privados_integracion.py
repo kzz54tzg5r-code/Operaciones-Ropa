@@ -431,7 +431,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
         from reportes_privados_recortes import pdf,png,note
         try:
-            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct)
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo)
             if "blocked" in d:raise HTTPException(409,d["blocked"])
             tables=d["recortes"]
             if not 0<=vista<len(tables):raise ValueError("Vista inválida")
