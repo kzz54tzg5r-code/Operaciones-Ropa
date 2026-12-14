@@ -4,7 +4,7 @@ from datetime import date,timedelta
 from pathlib import Path
 from contextlib import closing
 from urllib.parse import urlencode
-import sqlite3,json,re,math
+import sqlite3,json,re,math,unicodedata
 from fastapi import Request,HTTPException
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
@@ -24,7 +24,10 @@ def selected_view(tipo,puesto=""):
 
 def role_fields(key):
     return {"gerente":[("ROTACIÓN DEL PERSONAL A 30 DÍAS (10%)","rotacion","%"),("COBERTURA DEL PERSONAL (10%)","cobertura","%"),("RESULTADO DE SUPERVISOR (15%)","supervisor","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"supervisor":[("ENTREGAS SEMANALES (10%)","entregas","n")],"ol":[("ES · CUMPLIMIENTO (10%)","es","%")]}[key]
-def canonical(s):return ALIASES.get(str(s).strip().upper(),str(s).strip().upper())
+def canonical(s):
+    raw=str(s).strip().upper()
+    normalized="".join(ch for ch in unicodedata.normalize("NFD",raw) if unicodedata.category(ch)!="Mn")
+    return ALIASES.get(normalized,normalized)
 def period_ok(p):
     return isinstance(p,str) and re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])",p)
 def date_ok(s):
@@ -112,7 +115,7 @@ def collect(db,tipo,periodo,corte=""):
     models={canonical(r[4]):r[5:] for r in sc.get("modelos",[]) if r[0]==cut and r[3]==family}
     records=[]
     for s,*_ in STORES:
-        v=current.get(s);o=old.get(s);goal=targets.get(s);ex,sug,bad=stock.get(s,(None,None,None));ddi=divide(ex,sug) if not bad else None
+        v=current.get(s);o=old.get(s);goal=targets.get(s);ex,sug,bad=stock.get(s,(None,None,None));ddi=divide(ex,sug)
         n,pos,zero,neg=models.get(s,(None,None,None,None));var=divide(v,o) if coverage and oldcomplete else None
         share=daily_participation.get(s)
         goal_to_date=goal*share if goal is not None and share is not None else None
@@ -165,7 +168,7 @@ def matrix(tipo,data,record,puesto="",extra=None):
     row("","NOMBRE:",pending,"nombre")
     row("","PUESTO",[VIEWS[puesto][1]]*n,"puesto")
     row("","RANKING",pending,"rank")
-    row("","PORCENTAJE CUMPLIMIENTO:",pending,"score")
+    row("","PORCENTAJE CUMPLIMIENTO:",[r["cumplimiento"] for r in rs],"score","%",total["cumplimiento"])
     gap()
     if puesto in ("gerente","ol"):
         source("PRESUPUESTO VS META","VENTA "+str(y-1),"anterior","$")
