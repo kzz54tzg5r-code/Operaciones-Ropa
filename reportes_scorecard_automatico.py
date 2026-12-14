@@ -141,7 +141,7 @@ def matrix(tipo,data,record,puesto="",extra=None):
     puesto=selected_view(tipo,puesto);extra=extra or {};rs=data["records"];stores=[r["tienda"] for r in rs]
     total={k:add([r[k] for r in rs]) for k in ("anterior","venta","meta","meta_hasta","existencia","sug7","ids","positivos","cero","negativos")}
     g=divide(total["venta"],total["anterior"]);total["crecimiento"]=g-1 if g is not None and all(r["crecimiento"] is not None for r in rs) else None
-    total["cumplimiento"]=divide(total["venta"],total["meta"]) if all(r["cumplimiento"] is not None for r in rs) else None
+    total["cumplimiento"]=divide(total["venta"],total["meta_hasta"]) if all(r["cumplimiento"] is not None for r in rs) else None
     total["ddi"]=divide(total["existencia"],total["sug7"]) if all(r["ddi"] is not None for r in rs) else None
     total["pct_cero"]=divide(total["cero"],total["ids"])
     rows=[];n=len(stores);pending=[None]*n
