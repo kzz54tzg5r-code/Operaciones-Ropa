@@ -437,7 +437,7 @@ def build(db,d,a,b,r,where,args,previous):
         allinv=total([inv.get((name,),(None,)*3) for name in names],3)
         rows.append(([None,str(y),*[v for p in monthly_tot for v in p],*allsales,*stocks(allinv)],"grand"))
         # El Excel histórico contiene únicamente totales compañía del año anterior.
-        old_seed=json.loads(os.environ.get("RC_DISNEY_2025_COMPARATIVOS","{}")).get(family,{}) if y==2026 and d.get("disney_tienda","TODAS")=="TODAS" else {}
+        old_seed=json.loads(os.environ.get("RC_DISNEY_2025_COMPARATIVOS","{}")).get(family,{}) if y==2026 and d.get("disney_tienda","TODAS")=="TODAS" and scope=="gral" else {}
         old_pairs=[]
         for idx,(mon,_,count,ok,latest) in enumerate(months,first+1):
             prev=None
