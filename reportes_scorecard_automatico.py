@@ -23,7 +23,7 @@ def selected_view(tipo,puesto=""):
     return key
 
 def role_fields(key):
-    return {"gerente":[("ROTACIÓN DEL PERSONAL A 30 DÍAS (10%)","rotacion","%"),("COBERTURA DEL PERSONAL (10%)","cobertura","%"),("RESULTADO DE SUPERVISOR (15%)","supervisor","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"supervisor":[("ENTREGAS SEMANALES (10%)","entregas","n"),("PRODUCTIVIDAD (25%)","productividad","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"ol":[("FINDE (30%)","finde","%"),("ES · CUMPLIMIENTO (10%)","es","%")]}[key]
+    return {"gerente":[("ROTACIÓN DEL PERSONAL A 30 DÍAS (10%)","rotacion","%"),("COBERTURA DEL PERSONAL (10%)","cobertura","%"),("RESULTADO DE SUPERVISOR (15%)","supervisor","%"),("RESULTADO DE NEGADOS (15%)","negados","%")],"supervisor":[("ENTREGAS SEMANALES (10%)","entregas","n"),("PRODUCTIVIDAD (25%)","productividad","n"),("RESULTADO DE NEGADOS (15%)","negados","%")],"ol":[("ES · CUMPLIMIENTO (10%)","es","%")]}[key]
 def canonical(s):
     raw=str(s).strip().upper()
     normalized="".join(ch for ch in unicodedata.normalize("NFD",raw) if unicodedata.category(ch)!="Mn")
@@ -133,6 +133,7 @@ def collect(db,tipo,periodo,corte=""):
     else:warnings.append("IDs con existencia física positiva, venta neta de los 30 días previos al corte. Cero y negativo separados; no excluye nuevas llegadas. Criterio de evaluación pendiente.")
     warnings.append("El score integral aún no se calcula automáticamente: los indicadores manuales requieren captura y las reglas de puntuación deben validarse contra el Excel original.")
     warnings.append("Venta y meta según las fuentes; pendiente validar base de IVA y alcance antes de puntuar.")
+    if family=="OTROS":warnings.append("El Excel original de OL sólo contiene ponderaciones identificadas por 70% (Venta 30%, DDI 10%, modelos sin venta 10%, ES 10% y 3x2 10%). No se inventa el 30% restante.")
     return dict(periodo=periodo,periodos=periods,cuts=cuts,cut=cut,desde=a.isoformat(),hasta=end.isoformat() if end else "",records=records,warnings=warnings,complete=complete,coverage=coverage,participation_ready=prior_full_complete,meta_cia=targets.get("CIA"))
 def manual_context(tipo,periodo):
     metric="FINDE" if tipo=="ropa" else "3x2"
@@ -140,35 +141,79 @@ def manual_context(tipo,periodo):
     d=dict(tipo=tipo,periodo=periodo,sha256="automatico:"+tipo+":"+periodo,vistas=[v])
     ctx=dict(metric=metric,index=0,stores=[r[0] for r in STORES],original=[None]*len(STORES),sha=d["sha256"])
     return d,v,ctx
+def score_components(puesto,record,extra,rs):
+    """Aportaciones al score: cada indicador aporta puntos sobre 100 según su regla y peso oficial."""
+    def captured(key,store):
+        v=extra.get(key,{}).get("valores",{}).get(store)
+        return None if v is None else v/(100 if key not in ("entregas","productividad") else 1)
+    def promo(store):
+        v=record.get("valores",{}).get(store)
+        return None if v is None else v/100
+    out={}
+    for r in rs:
+        store=r["tienda"];c={}
+        ratio=r.get("cumplimiento")
+        delta=ratio-1 if ratio is not None else None
+        c["venta"]=None if delta is None else (30 if delta>=0 else 15 if delta>-.15 else 0)
+        ddi=r.get("ddi")
+        if puesto=="gerente":
+            c["ddi"]=None if ddi is None else (0 if ddi>=120 else 5 if ddi>=90 else 20)
+            rot=captured("rotacion",store);cov=captured("cobertura",store)
+            sup=captured("supervisor",store);neg=captured("negados",store)
+            c["rotacion"]=None if rot is None else (10 if rot<.10 else 0)
+            c["cobertura"]=None if cov is None else (10 if cov>=1 else 5 if cov>.90 else 0)
+            c["supervisor"]=None if sup is None else (15 if sup>=.60 else 10 if sup>=.40 else 0)
+            c["negados"]=None if neg is None else (15 if neg<=.009 else 10 if neg>=.40 else 0)
+        elif puesto=="supervisor":
+            c["finde"]=None if promo(store) is None else (30 if promo(store)>.39 else 10 if promo(store)>.19 else 0)
+            pz=r.get("pct_cero")
+            c["modelos"]=None if pz is None else (0 if pz>=.40 else 20 if pz<.30 else 5)
+            ent=captured("entregas",store);prod=captured("productividad",store);neg=captured("negados",store)
+            c["entregas"]=None if ent is None else (10 if ent>=8 else 0)
+            c["productividad"]=None if prod is None else (25 if prod>=8 else 0)
+            c["negados"]=None if neg is None else (15 if neg<=.009 else 10 if neg>=.40 else 0)
+        else:
+            c["ddi"]=None if ddi is None else (0 if ddi>=120 else 5 if ddi>=90 else 10)
+            pz=r.get("pct_cero")
+            c["modelos"]=None if pz is None else (0 if pz>=.40 else 5 if pz>.30 else 10)
+            es=captured("es",store)
+            c["es"]=None if es is None else (0 if es<.80 else 2 if es<.90 else 5 if es<1 else 10)
+            p=promo(store)
+            c["tresx2"]=None if p is None else (10 if p>.39 else 5 if p>.19 else 0)
+        out[store]=c
+    return out
+def average(values):
+    return sum(values)/len(values) if values and all(x is not None for x in values) else None
 def matrix(tipo,data,record,puesto="",extra=None):
-    puesto=selected_view(tipo,puesto);extra=extra or {};rs=data["records"];stores=[r["tienda"] for r in rs]
+    puesto=selected_view(tipo,puesto);extra=extra or {};rs=data["records"];stores=[r["tienda"] for r in rs];scores=score_components(puesto,record,extra,rs)
     total={k:add([r[k] for r in rs]) for k in ("anterior","venta","meta","meta_hasta","existencia","sug7","ids","positivos","cero","negativos")}
     g=divide(total["venta"],total["anterior"]);total["crecimiento"]=g-1 if g is not None and all(r["crecimiento"] is not None for r in rs) else None
     total["cumplimiento"]=divide(total["venta"],total["meta_hasta"]) if all(r["cumplimiento"] is not None for r in rs) else None
     total["ddi"]=divide(total["existencia"],total["sug7"]) if all(r["ddi"] is not None for r in rs) else None
-    total["pct_cero"]=divide(total["cero"],total["ids"])
+    total["pct_cero"]=divide(total["cero"],total["ids"]);total["score"]=average([sum(scores[r["tienda"]].values())/100 if all(v is not None for v in scores[r["tienda"]].values()) else None for r in rs])
     rows=[];n=len(stores);pending=[None]*n
     def row(group,label,values,kind="",f="t",subtotal=None):
         rows.append(([group,label,*[fmt(x,f) for x in values],fmt(subtotal,f)],kind))
     def source(group,label,key,f,kind="",transform=lambda x:x,eligible=True):
         row(group,label,[transform(r[key]) if eligible and r[key] is not None else None for r in rs],kind,f,transform(total[key]) if eligible and total[key] is not None else None)
     def gap(kind="gap"):rows.append(([""]*(n+3),kind))
-    def weight(label):
-        row("",label,pending,"weight")
+    def weight(label,key):
+        vals=[scores[s].get(key)/100 if scores[s].get(key) is not None else None for s in stores]
+        row("",label,vals,"weight","%",average(vals))
         gap()
     def captured(group,label,key,f,kind):
         values=extra.get(key,{}).get("valores",{})
         row(group,label,[values[s]/100 if f=="%" and s in values else values.get(s) for s in stores],kind,f)
-    def promo(group,metric,percent):
+    def promo(group,metric,percent,key):
         row(group,"RESULTADO "+metric,[record["valores"][s]/100 if s in record["valores"] else None for s in stores],"promo","%")
-        weight("PONDERACIÓN ("+percent+"%)")
+        weight("PONDERACIÓN ("+percent+"%)",key)
     y=int(data["periodo"][:4]);month=int(data["periodo"][5:]);day=monthrange(y,month)[1]
     row("","CLUSTER",pending,"cluster")
     row("","NÓMINA",pending,"nomina")
     row("","NOMBRE:",pending,"nombre")
     row("","PUESTO",[VIEWS[puesto][1]]*n,"puesto")
     row("","RANKING",pending,"rank")
-    row("","PORCENTAJE CUMPLIMIENTO:",[r["cumplimiento"] for r in rs],"score","%",total["cumplimiento"])
+    row("","PORCENTAJE CUMPLIMIENTO:",[sum(scores[r["tienda"]].values())/100 if all(v is not None for v in scores[r["tienda"]].values()) else None for r in rs],"score","%",total["score"])
     gap()
     if puesto in ("gerente","ol"):
         source("PRESUPUESTO VS META","VENTA "+str(y-1),"anterior","$")
@@ -179,11 +224,11 @@ def matrix(tipo,data,record,puesto="",extra=None):
         source("","PRESUPUESTO TOTAL MES","meta","$")
         row("","DIFERENCIA",[r["venta"]-r["meta_hasta"] if data["coverage"] and r["venta"] is not None and r["meta_hasta"] is not None else None for r in rs],"difference","$",total["venta"]-total["meta_hasta"] if data["coverage"] and total["venta"] is not None and total["meta_hasta"] is not None else None)
         source("","CUMPLIMIENTO (Meta 100%)","cumplimiento","%","budget",lambda x:x-1,eligible=data["coverage"])
-        weight("PONDERACIÓN (30%)")
+        weight("PONDERACIÓN (30%)","venta")
         source("DDI","EXISTENCIA","existencia","n")
         source("","SUG 7","sug7","d")
         source("","DDI (MENOR 90 DDI)","ddi","d","ddi_score")
-        weight("PONDERACIÓN ("+("20" if puesto=="gerente" else "10")+"%)")
+        weight("PONDERACIÓN ("+("20" if puesto=="gerente" else "10")+"%)","ddi")
     if puesto=="gerente":
         for group,label,key,pct,kind in (("ROTACIÓN","ROTACIÓN DEL PERSONAL A 30 DÍAS","rotacion",10,"rotation"),("COBERTURA","COBERTURA DEL PERSONAL","cobertura",10,"coverage"),("SUPERVISOR","RESULTADO DE SUPERVISOR","supervisor",15,"supervisor"),("NEGADOS","RESULTADO DE NEGADOS","negados",15,"negados")):
             if key=="supervisor":
@@ -192,32 +237,32 @@ def matrix(tipo,data,record,puesto="",extra=None):
                 row(group,label,[r["cumplimiento"] for r in rs],kind,"%")
             else:
                 captured(group,label,key,"%",kind)
-            weight("PONDERACIÓN ("+str(pct)+"%)")
+            weight("PONDERACIÓN ("+str(pct)+"%)",key)
     else:
-        if puesto in ("supervisor","ol"):promo("FINDE","FINDE","30")
+        if puesto=="supervisor":promo("FINDE","FINDE","30","finde")
         source("% MOD SIN VTA","# DE IDs","ids","n")
         source("","# IDs CON VENTA NETA POSITIVA EN 30 DÍAS","positivos","n")
         source("","# IDs CON VENTA NETA 0 EN 30 DÍAS","cero","n")
         source("","# IDs CON VENTA NETA NEGATIVA EN 30 DÍAS","negativos","n")
         source("","% SIN VENTA NETA 0 EN 30 DÍAS","pct_cero","%","zero")
-        weight("PONDERACIÓN ("+("20" if puesto=="supervisor" else "10")+"%)")
+        weight("PONDERACIÓN ("+("20" if puesto=="supervisor" else "10")+"%)","modelos")
         if puesto=="supervisor":
             captured("ENTREGABLES","ENTREGAS SEMANALES","entregas","n","deliveries")
-            weight("PONDERACIÓN (10%)")
+            weight("PONDERACIÓN (10%)","entregas")
             captured("PRODUCTIVIDAD","RESULTADO DE PRODUCTIVIDAD","productividad","%","productivity")
-            weight("PONDERACIÓN (25%)")
+            weight("PONDERACIÓN (25%)","productividad")
             captured("NEGADOS","RESULTADO DE NEGADOS","negados","%","negados")
-            weight("PONDERACIÓN (15%)")
+            weight("PONDERACIÓN (15%)","negados")
         else:
             captured("ES","CUMPLIMIENTO","es","%","es")
-            weight("PONDERACIÓN (10%)")
-            promo("3X2","3X2","10")
+            weight("PONDERACIÓN (10%)","es")
+            promo("3X2","3X2","10","tresx2")
     months="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
     if rows and rows[-1][1]=="gap":rows.pop()
     t=table("SCORECARD TIENDAS "+VIEWS[puesto][2].upper()+" · "+months[month-1],["",months[month-1]+" "+str(y),*stores,"TOTAL 17 TIENDAS"],["t"]*(n+3),rows)
     t["scorecard_excel"]=True
     t["scorecard_role"]=puesto
-    t["note"]="— = pendiente. Semáforos por puesto; huecos de reglas Excel unificados. Negados: límites provisionales. Ponderaciones y ranking pendientes de validar."
+    t["note"]="Las filas PONDERACIÓN muestran la aportación real de cada indicador al total. El cumplimiento es la suma de esas aportaciones. En OL, el Excel de referencia documenta sólo 70% de ponderaciones; el 30% restante queda sin asignar hasta contar con el criterio oficial."
     return t
 def extra_context(tipo,periodo,puesto,key):
     d=dict(tipo=tipo,periodo=periodo)
