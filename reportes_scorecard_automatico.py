@@ -131,7 +131,7 @@ def collect(db,tipo,periodo,corte=""):
     if not all(r["meta"] is not None for r in records):warnings.append("Faltan metas por tienda para este mes. No se infieren a partir de compañía.")
     if not models:warnings.append("Sin conteo detallado de IDs para este corte.")
     else:warnings.append("IDs con existencia física positiva, venta neta de los 30 días previos al corte. Cero y negativo separados; no excluye nuevas llegadas. Criterio de evaluación pendiente.")
-    warnings.append("El score integral aún no se calcula automáticamente: los indicadores manuales requieren captura y las reglas de puntuación deben validarse contra el Excel original.")
+    warnings.append("Los indicadores manuales requieren captura para calcular el score completo. Si falta un resultado necesario, el cumplimiento total queda pendiente y no se sustituye por cero.")
     warnings.append("Venta y meta según las fuentes; pendiente validar base de IVA y alcance antes de puntuar.")
     if family=="OTROS":warnings.append("El Excel original de OL sólo contiene ponderaciones identificadas por 70% (Venta 30%, DDI 10%, modelos sin venta 10%, ES 10% y 3x2 10%). No se inventa el 30% restante.")
     return dict(periodo=periodo,periodos=periods,cuts=cuts,cut=cut,desde=a.isoformat(),hasta=end.isoformat() if end else "",records=records,warnings=warnings,complete=complete,coverage=coverage,participation_ready=prior_full_complete,meta_cia=targets.get("CIA"))
@@ -274,7 +274,7 @@ def extras(root,tipo,periodo,puesto):
 def extra_panel(tipo,periodo,puesto,records,editable):
     from html import escape
     if not editable:return ""
-    out=['<section class=panel><details><summary><b>Captura manual · indicadores sin fuente automática</b></summary><p>Porcentajes: escribe 95 para 95%. Vacío = pendiente. No calcula el score integral.</p>']
+    out=['<section class=panel><details><summary><b>Captura manual · indicadores sin fuente automática</b></summary><p>Porcentajes: escribe 95 para 95%. Productividad: captura el número de colaboradores debajo del estándar. Al guardar, se recalcula la aportación ponderada y el cumplimiento total.</p>']
     for label,key,kind in role_fields(puesto):
         rec=records[key];config=json.dumps(dict(url="/api/reportes-comerciales/scorecard/manual-indicador?"+urlencode(dict(tipo=tipo,periodo=periodo,puesto=puesto,indicador=key)),revision=rec["revision"],fuente="automatico:"+tipo+":"+periodo)).replace("<","\\u003c")
         out.append('<details><summary>'+escape(label)+'</summary><form class=score-extra data-config="'+escape(config,quote=True)+'"><div class=scroll><table><thead><tr><th>Tienda</th><th>Resultado'+(" (%)" if kind=="%" else " (cantidad)")+'</th></tr></thead><tbody>')
