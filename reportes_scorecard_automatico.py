@@ -234,7 +234,8 @@ def matrix(tipo,data,record,puesto="",extra=None):
             if key=="supervisor":
                 # Toma el resultado final del Scorecard de Supervisor de la misma tienda,
                 # periodo y corte: corresponde a su porcentaje final de cumplimiento.
-                values=extra.get("supervisor",{}).get("valores",{})\n                row(group,label,[values[s]/100 if values.get(s) is not None else None for s in stores],kind,"%")
+                values=extra.get("supervisor",{}).get("valores",{})
+                row(group,label,[values[s]/100 if values.get(s) is not None else None for s in stores],kind,"%")
             else:
                 captured(group,label,key,"%",kind)
             weight("PONDERACIÓN ("+str(pct)+"%)",key)
