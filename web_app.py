@@ -6288,6 +6288,113 @@ def operations_monthly_period(request: Request, start_month: str, end_month: str
     return _operations_month_range_payload(request,start_month,end_month,store)
 
 
+@app.post("/api/operations/monthly-period.pdf")
+async def download_operations_monthly_period_pdf(request: Request):
+    require_user(request)
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.platypus import PageBreak, KeepTogether
+    from xml.sax.saxutils import escape
+
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(400, "No se recibieron los datos del reporte.")
+    month_items = payload.get("months") if isinstance(payload, dict) else None
+    if not isinstance(month_items, list) or not month_items:
+        raise HTTPException(422, "Primero consulta un periodo mensual.")
+    if len(month_items) > 36:
+        raise HTTPException(422, "El reporte admite hasta 36 meses.")
+    output = BytesIO()
+    page_size = landscape(A4)
+    doc = SimpleDocTemplate(output, pagesize=page_size, rightMargin=14, leftMargin=14,
+                            topMargin=18, bottomMargin=18, title="Resumen mensual por tiendas")
+    styles = getSampleStyleSheet()
+    title_style = styles["Heading2"]
+    title_style.fontName = "Helvetica-Bold"
+    title_style.fontSize = 12
+    title_style.leading = 14
+    title_style.textColor = colors.HexColor("#173B73")
+    small = styles["BodyText"]
+    small.fontName = "Helvetica"
+    small.fontSize = 6.2
+    small.leading = 7.2
+    head_style = styles["BodyText"]
+    head_style.fontName = "Helvetica-Bold"
+    head_style.fontSize = 6.3
+    head_style.leading = 7
+    head_style.textColor = colors.white
+
+    def number(value, decimals=0):
+        try:
+            return f"{float(value or 0):,.{decimals}f}"
+        except (TypeError, ValueError):
+            return "—"
+
+    def pct_cell(pieces, percentage):
+        try:
+            v = float(percentage)
+            tone = "#007348" if v >= 80 else ("#925700" if v >= 60 else "#B9192D")
+            p = f'<font color="{tone}"><b>{v:.1f}%</b></font>'
+        except (TypeError, ValueError):
+            p = '<font color="#617082">—</font>'
+        return Paragraph(f'{number(pieces)} &nbsp; {p}', small)
+
+    headers = ["#", "Tienda", "Score %", "Colabs. con<br/>productividad",
+               "Colabs. req.<br/>adicional", "Pendiente<br/>ubicar", "Pzas. prom.<br/>colaborador",
+               "% Productividad<br/>vs meta", "Acondicionado<br/>(pzas. · %)",
+               "Ubicado<br/>(pzas. · %)", "Recorridos<br/>(pzas. · %)"]
+    widths_ratio = [3.5, 12, 7, 8, 8, 8, 9, 9, 11.5, 11.5, 12.5]
+    usable = page_size[0] - doc.leftMargin - doc.rightMargin
+    widths = [usable * x / sum(widths_ratio) for x in widths_ratio]
+    story = []
+    for index, item in enumerate(month_items):
+        month = escape(str(item.get("month") or "Mes sin nombre"))
+        rows = item.get("rows") if isinstance(item, dict) else []
+        table_data = [[Paragraph(hd, head_style) for hd in headers]]
+        for rank, row in enumerate(rows or [], 1):
+            store_name = escape(str(row.get("store") or ""))
+            score = row.get("score")
+            try:
+                score_num = float(score)
+                score_tone = "#007348" if score_num >= 80 else ("#925700" if score_num >= 60 else "#B9192D")
+                score_text = f'<font color="{score_tone}"><b>{score_num:.1f}%</b></font>'
+            except (TypeError, ValueError):
+                score_text = "—"
+            table_data.append([
+                Paragraph(str(rank), small),
+                Paragraph(store_name, small),
+                Paragraph(score_text, small),
+                Paragraph(number(row.get("collaborators")), small),
+                Paragraph(number(row.get("requiredCollaborators")), small),
+                Paragraph(number(row.get("pendingUbicar")), small),
+                Paragraph(number(row.get("average"), 1), small),
+                Paragraph(number(row.get("productivityPct"), 1) + ("%" if row.get("productivityPct") is not None else ""), small),
+                pct_cell(row.get("acondPieces"), row.get("acond")),
+                pct_cell(row.get("ubicadoPieces"), row.get("ubicado")),
+                pct_cell(row.get("recorridosPieces"), row.get("recorridos")),
+            ])
+        table = Table(table_data, colWidths=widths, repeatRows=1, splitByRow=0, hAlign="LEFT")
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#154A7F")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#EEF4FB")]),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#D7E0EA")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        heading = Paragraph(f"Resumen por tiendas · {month}", title_style)
+        story.append(KeepTogether([heading, Spacer(1, 5), table]))
+        if index < len(month_items) - 1:
+            story.append(PageBreak())
+    doc.build(story)
+    filename = f"Resumen_tiendas_{month_items[0].get('month','inicio')}_a_{month_items[-1].get('month','fin')}.pdf"
+    return Response(content=output.getvalue(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 @app.get("/api/operations/monthly-period.csv")
 def download_operations_monthly_period(request: Request, start_month: str, end_month: str, store: str="Compañía"):
     require_user(request)
