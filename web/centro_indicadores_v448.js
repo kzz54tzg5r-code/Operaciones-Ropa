@@ -196,6 +196,123 @@ function readout(rows){
  }
  return panel;
 }
+function monthLabel(value){
+ const [y,m]=String(value||'').split('-').map(Number);
+ if(!y||!m)return String(value||'');
+ return new Date(y,m-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});
+}
+function addPeriodStyles(){
+ if(query('#or448-period-styles'))return;
+ const style=node('style');style.id='or448-period-styles';
+ style.textContent=`
+ #page-operativo .or448-period-tools{margin-top:12px;padding:11px;background:#fff;border:1px solid #d5e4f6;border-radius:10px}
+ #page-operativo .or448-period-controls{display:flex;gap:9px;align-items:end;flex-wrap:wrap}
+ #page-operativo .or448-period-controls label{display:flex;flex-direction:column;gap:4px;font-size:10px;font-weight:800;color:#23466f}
+ #page-operativo .or448-period-controls input{padding:7px 8px;border:1px solid #bdcde0;border-radius:7px;color:#173b70;background:#fff}
+ #page-operativo .or448-period-controls button{padding:8px 11px;border:1px solid #b7cdeb;border-radius:7px;background:#eaf2ff;color:#104b83;font-weight:800;cursor:pointer}
+ #page-operativo .or448-period-controls button.primary{background:#1769e8;color:white;border-color:#1769e8}
+ #page-operativo .or448-period-status{font-size:11px;color:#5b6f88;margin:8px 0}
+ #page-operativo .or448-month-block{margin-top:12px}
+ #page-operativo .or448-month-block h4{margin:0 0 6px;color:#123b73;font-size:14px;text-transform:capitalize}
+ #page-operativo .or448-month-block .or448-table{min-width:1120px}
+ #page-operativo .or448-annual-wrap{overflow:auto;border:1px solid #d5e4f6;border-radius:9px;background:#fff}
+ #page-operativo .or448-annual-table{border-collapse:separate;border-spacing:0;min-width:max-content;width:100%;font-variant-numeric:tabular-nums}
+ #page-operativo .or448-annual-table th{background:#154a7f;color:white;padding:8px 7px;font-size:10px;text-align:center;white-space:nowrap}
+ #page-operativo .or448-annual-table td{padding:6px 7px;border-bottom:1px solid #e3ebf5;text-align:center;font-size:10px;white-space:nowrap}
+ #page-operativo .or448-annual-table tbody tr:nth-child(even){background:#eaf2fc}
+ #page-operativo .or448-annual-table td:nth-child(2){text-align:left;font-weight:800}
+ #page-operativo .or448-annual-table .or448-meter{min-width:64px}
+ `;
+ document.head.append(style);
+}
+function annualPeriodTable(payload){
+ const months=payload.months||[],stores=payload.stores||[];
+ const wrap=node('div','or448-annual-wrap'),table=node('table','or448-annual-table'),thead=node('thead');
+ const top=node('tr'),sub=node('tr');
+ const addHead=(tr,label,span=1)=>{const th=node('th','',label);if(span>1)th.colSpan=span;tr.append(th);return th;};
+ addHead(top,'#');addHead(top,'Tienda');
+ for(const m of months)addHead(top,monthLabel(m),3);
+ addHead(top,'Totales',3);addHead(top,'Score %');
+ for(let i=0;i<months.length+1;i++)for(const label of ['Acond.','Ubicado','Recorrido'])addHead(sub,label);
+ top.children[0].rowSpan=2;top.children[1].rowSpan=2;top.lastChild.rowSpan=2;
+ thead.append(top,sub);table.append(thead);
+ const body=node('tbody');
+ const cellPct=(tr,v)=>{const td=node('td');td.append(metric(v));tr.append(td);};
+ stores.forEach((r,i)=>{
+  const tr=node('tr');tr.append(node('td','',String(r.rank||i+1)),node('td','',r.store));
+  for(const m of months){const v=r.months?.[m];cellPct(tr,v?v.acondicionado:null);cellPct(tr,v?v.ubicado:null);cellPct(tr,v?v.recorrido:null);}
+  cellPct(tr,r.total_acondicionado);cellPct(tr,r.total_ubicado);cellPct(tr,r.total_recorrido);cellPct(tr,r.score);
+  body.append(tr);
+ });
+ if(!stores.length){const tr=node('tr'),td=node('td','','Sin tiendas en el periodo seleccionado');td.colSpan=2+months.length*3+4;tr.append(td);body.append(tr);}
+ table.append(body);wrap.append(table);return wrap;
+}
+async function renderPeriodTools(el,request){
+ addPeriodStyles();
+ const section=node('section','or448-period-tools');
+ const heading=node('h3','','Consulta por periodo mensual');
+ heading.style.cssText='margin:0 0 8px;font-size:15px;color:#123b73';
+ const controls=node('div','or448-period-controls');
+ const current=/^\\d{4}-\\d{2}$/.test(String(request.period_value||''))?request.period_value:new Date().toISOString().slice(0,7);
+ const startLabel=node('label','','Mes inicial'),endLabel=node('label','','Mes final');
+ const start=node('input'),end=node('input');start.type=end.type='month';start.value=current;end.value=current;
+ startLabel.append(start);endLabel.append(end);
+ const consult=node('button','primary','Consultar meses'),download=node('button','','Descargar anual CSV');
+ const status=node('div','or448-period-status','Selecciona el rango de meses para ver una tabla por cada mes y el consolidado anual.');
+ const results=node('div','or448-period-results');
+ controls.append(startLabel,endLabel,consult,download);
+ section.append(heading,controls,status,results);el.append(section);
+ let running=false,lastPayload=null;
+ const getUrl=(path,a,b,store)=>path+'?start_month='+encodeURIComponent(a)+'&end_month='+encodeURIComponent(b)+'&store='+encodeURIComponent(store||'Compañía');
+ async function load(){
+  if(running)return;
+  if(!/^\\d{4}-\\d{2}$/.test(start.value)||!/^\\d{4}-\\d{2}$/.test(end.value)||start.value>end.value){status.textContent='Selecciona un rango válido: el mes inicial no puede ser posterior al final.';return;}
+  running=true;consult.disabled=true;download.disabled=true;consult.textContent='Consultando...';status.textContent='Consultando los meses seleccionados. Esto puede tardar unos momentos.';results.replaceChildren();
+  try{
+   const store=request.store||'Compañía';
+   const response=await fetch(getUrl('/api/operations/monthly-period',start.value,end.value,store),{credentials:'same-origin'});
+   if(!response.ok){let msg='No fue posible consultar el periodo (HTTP '+response.status+').';try{const x=await response.json();msg=x.detail||msg}catch(_){}throw new Error(msg);}
+   const payload=await response.json();lastPayload=payload;
+   for(const item of payload.month_data||[]){
+    const block=node('section','or448-month-block');
+    block.append(node('h4','',monthLabel(item.month)));
+    let digital=null;
+    try{
+     const q=new URLSearchParams({period_type:'month',period_value:item.month,store});
+     const dr=await fetch('/api/cm-productivity/report?'+q.toString(),{credentials:'same-origin'});
+     if(dr.ok)digital=await dr.json();
+    }catch(e){console.warn('[V448] Captura digital mensual:',e);}
+    const req={period_type:'month',period_value:item.month,store};
+    const rows=dataRows(item.report||{stores:item.rows||[]},digital,req);
+    const result=renderTable(rows);block.append(result.card);
+    if(rows.length>10){
+     const more=node('button','or448-more','Ver las '+rows.length+' tiendas');more.type='button';let open=false;
+     more.addEventListener('click',()=>{open=!open;result.rendered.forEach((tr,i)=>tr.hidden=!open&&i>=10);more.textContent=open?'Ver primeras 10 tiendas':'Ver las '+rows.length+' tiendas';});
+     block.append(more);
+    }
+    results.append(block);
+   }
+   const annual=node('section','or448-month-block');
+   annual.append(node('h4','','Consolidado anual del periodo'),annualPeriodTable(payload));
+   results.append(annual);
+   status.textContent='Periodo consultado: '+monthLabel(start.value)+' a '+monthLabel(end.value)+'. Cada mes conserva su propia información; el consolidado calcula los totales sobre los meses seleccionados.';
+   download.disabled=false;
+  }catch(e){status.textContent=e.message||'Error al consultar el periodo.';}
+  finally{running=false;consult.disabled=false;consult.textContent='Consultar meses';}
+ }
+ consult.addEventListener('click',load);
+ download.addEventListener('click',async()=>{
+  if(!lastPayload)return;
+  const store=request.store||'Compañía',url=getUrl('/api/operations/monthly-period.csv',start.value,end.value,store);
+  download.disabled=true;download.textContent='Generando...';
+  try{
+   const res=await fetch(url,{credentials:'same-origin'});if(!res.ok)throw new Error('No se pudo generar el CSV (HTTP '+res.status+').');
+   const blob=await res.blob(),objectUrl=URL.createObjectURL(blob),a=node('a');
+   a.href=objectUrl;a.download='Resumen_tiendas_'+start.value+'_a_'+end.value+'.csv';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(objectUrl);
+  }catch(e){status.textContent=e.message||'No se pudo descargar el reporte.';}
+  finally{download.disabled=false;download.textContent='Descargar anual CSV';}
+ });
+}
 function paint(el,data,digital,message){
  if(!el.isConnected)return;
  const rows=dataRows(data,digital);el.replaceChildren();
@@ -218,6 +335,7 @@ function paint(el,data,digital,message){
   });foot.append(more);
  }
  el.append(foot);
+ renderPeriodTools(el,window.OR448_CENTER_DATA?.request||{});
 }
 function queue(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;setup()});}
 function init(){
