@@ -46,7 +46,7 @@ const ratio=(n,d)=>d>0?100*n/d:0;
 const staffingThreshold=90;
 function staffing(workload,periodGoal,collaborators,productivityPct){
  const requiredCollaborators=periodGoal>0?Math.ceil(workload/periodGoal):null;
- const gap=requiredCollaborators==null?null:Math.max(0,requiredCollaborators-collaborators);
+ const gap=requiredCollaborators==null?null:requiredCollaborators-collaborators;
  if(requiredCollaborators==null||productivityPct==null||!collaborators){
   return {requiredCollaborators,additionalCollaborators:gap,staffingDiagnosis:'Validar plantilla',staffingDetail:'Sin productividad medible o días laborables: validar plantilla asignada y capturas.'};
  }
@@ -68,7 +68,7 @@ function totalRow(rows){
   store:'Total ('+rows.length+(rows.length===1?' tienda)':' tiendas)'),
   score:scoreOf(acond,ubicado,recorridos),collaborators,
   requiredCollaborators:rows.some(r=>r.requiredCollaborators==null)?null:sum('requiredCollaborators'),
-  additionalCollaborators:rows.some(r=>r.additionalCollaborators==null)?null:sum('additionalCollaborators'),
+  additionalCollaborators:rows.some(r=>r.additionalCollaborators==null)?null:rows.reduce((n,r)=>n+Math.max(0,r.additionalCollaborators),0),
   staffingDiagnosis:rows.filter(r=>r.staffingDiagnosis==='Validar plantilla').length+' por validar',
   pendingUbicar:sum('pendingUbicar'),average:collaborators?pieces/collaborators:null,
   productivityPct:target>0?ratio(pieces,target):null,
@@ -168,7 +168,7 @@ function buildSummary(data,digital,requestOverride){
     productivityPct};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
  const note=periodGoal>0
-  ? 'Plantilla requerida = carga de ambas etapas ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: diferencia positiva entre requeridos y registrados, sin condición de productividad. Sin registros: validar plantilla.'
+  ? 'Plantilla requerida = carga de ambas etapas ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: requeridos menos registrados (+ faltantes, - excedentes). Total: solo faltantes, sin descontar excedentes.'
   : 'Sin días laborables registrados: validar plantilla. Adicional total: suma de brechas positivas por tienda.';
  return {rows,total:totalRow(rows),note,staffingThreshold,staffingColumns:2};
 }
@@ -206,7 +206,7 @@ function renderTable({rows,total}){
  function storeLine(r,rank){
   const tr=node('tr');
   tr.append(textCell(rank),textCell(r.store),metricCell(r.score),
-    metricCell(r.collaborators,true),metricCell(r.requiredCollaborators,true),textCell(r.additionalCollaborators==null?'—':r.additionalCollaborators>0?'+'+fmt(r.additionalCollaborators):'0'),metricCell(r.pendingUbicar,true),metricCell(r.average,true),
+    metricCell(r.collaborators,true),metricCell(r.requiredCollaborators,true),textCell(r.additionalCollaborators==null?'—':r.additionalCollaborators>0?'+'+fmt(r.additionalCollaborators):fmt(r.additionalCollaborators)),metricCell(r.pendingUbicar,true),metricCell(r.average,true),
     (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.acondPieces,r.acond));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.ubicadoPieces,r.ubicado));return td;})(),
