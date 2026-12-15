@@ -97,7 +97,7 @@ async function renderMonthly(p,data){
   const heading=document.createElement('h4');heading.textContent=shortMonth(item.month);section.append(heading);
   const wrap=document.createElement('div');wrap.className='cm-range-table-wrap';
   const t=document.createElement('table');t.className='cm-range-full-table';
-  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nadicionales','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla'];
+  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nadicionales','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Ingresos\n(pzas.)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla'];
   const thead=document.createElement('thead'),hr=document.createElement('tr');
   headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th);});thead.append(hr);t.append(thead);
   const body=document.createElement('tbody');
@@ -111,7 +111,7 @@ async function renderMonthly(p,data){
    add(tr,percent(r.score),r.score==null?'':r.score>=80?'good':r.score>=60?'medium':'low');
    add(tr,count(r.collaborators));add(tr,r.additionalCollaborators>0?'+'+count(r.additionalCollaborators):count(r.additionalCollaborators),r.additionalCollaborators>0?'good':'');add(tr,count(r.pendingUbicar));add(tr,count(r.average));
    add(tr,percent(r.productivityPct),r.productivityPct==null?'':r.productivityPct>=100?'good':r.productivityPct>=80?'medium':'low');
-   pair(tr,r.acondPieces,r.acond);
+   add(tr,count(r.ingresosPieces));pair(tr,r.acondPieces,r.acond);
    pair(tr,r.ubicadoPieces,r.ubicado);
    pair(tr,r.recorridosPieces,r.recorridos);add(tr,r.staffingDiagnosis||'—');
    if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
@@ -136,10 +136,10 @@ function renderAnnual(p,data){
  const th=(row,label,span=1,rowspan=1,cls='')=>{const x=document.createElement('th');x.textContent=label;if(span>1)x.colSpan=span;if(rowspan>1)x.rowSpan=rowspan;x.className=cls;row.append(x);};
  const tone=i=>i%2===0?'cm-month-a':'cm-month-b';
  th(top,'#',1,2,'cm-annual-id');th(top,'Tienda',1,2,'cm-annual-id cm-store-end');
- data.months.forEach((m,i)=>th(top,shortMonth(m),3,1,tone(i)+' cm-month-end'));
- th(top,'Totales',3,1,'cm-month-total cm-month-end');th(top,'Score %',1,2,'cm-annual-id');
- data.months.forEach((m,i)=>['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((x,j)=>th(sub,x,1,1,tone(i)+(j===2?' cm-month-end':''))));
- ['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((x,j)=>th(sub,x,1,1,'cm-month-total'+(j===2?' cm-month-end':'')));
+ data.months.forEach((m,i)=>th(top,shortMonth(m),4,1,tone(i)+' cm-month-end'));
+ th(top,'Totales',4,1,'cm-month-total cm-month-end');th(top,'Score %',1,2,'cm-annual-id');
+ data.months.forEach((m,i)=>['Ingresos (pzas.)','Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((x,j)=>th(sub,x,1,1,tone(i)+(j===3?' cm-month-end':''))));
+ ['Ingresos (pzas.)','Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((x,j)=>th(sub,x,1,1,'cm-month-total'+(j===3?' cm-month-end':'')));
  thead.append(top,sub);t.append(thead);
  const body=document.createElement('tbody');
  const rows=data.stores.map((r,i)=>{
@@ -147,11 +147,11 @@ function renderAnnual(p,data){
   const cell=(v,cls='')=>{const td=document.createElement('td');td.textContent=String(v??'—');td.className=cls;line.append(td);};
   cell(i+1,'cm-rank');cell(r.store,'cm-store cm-store-end');
   const count=v=>v==null||v===''?'—':Number.isFinite(Number(v))?Number(v).toLocaleString('es-MX',{maximumFractionDigits:0}):'—';
-  data.months.forEach(m=>{const x=r.months[m]||{};cell(count(x.acond_pieces));cell(count(x.ubicado_pieces));cell(count(x.recorridos_pieces),'cm-month-end');});
-  cell(count(r.acond_pieces),'cm-total-value');cell(count(r.ubicado_pieces),'cm-total-value');cell(count(r.recorridos_pieces),'cm-total-value cm-month-end');cell(pct(r.score),'cm-total-value');
+  data.months.forEach(m=>{const x=r.months[m]||{};cell(count(x.ingresos_pieces));cell(count(x.acond_pieces));cell(count(x.ubicado_pieces));cell(count(x.recorridos_pieces),'cm-month-end');});
+  cell(count(r.ingresos_pieces),'cm-total-value');cell(count(r.acond_pieces),'cm-total-value');cell(count(r.ubicado_pieces),'cm-total-value');cell(count(r.recorridos_pieces),'cm-total-value cm-month-end');cell(pct(r.score),'cm-total-value');
   body.append(line);
  });
- if(!rows.length){const line=document.createElement('tr'),td=document.createElement('td');td.colSpan=2+data.months.length*3+4;td.textContent='Sin tiendas disponibles para el periodo.';line.append(td);body.append(line);}
+ if(!rows.length){const line=document.createElement('tr'),td=document.createElement('td');td.colSpan=2+data.months.length*4+5;td.textContent='Sin tiendas disponibles para el periodo.';line.append(td);body.append(line);}
  t.append(body);wrap.append(t);p.append(wrap);
  const actions=document.createElement('div');actions.className='cm-range-downloads';
  const download=document.createElement('button');download.type='button';download.textContent='Descargar solo este reporte';
