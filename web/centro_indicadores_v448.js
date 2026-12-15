@@ -83,7 +83,7 @@ function dataRows(data,digital){
   return {store:String(r.store),acond,ubicado,recorridos,score,
     collaborators:prod?prod.collaborators:0,
     average:prod?.collaborators?prod.pieces/prod.collaborators:null,
-     requiredCollaborators:Math.ceil(Math.max(0,(numeric(r.pendiente_acondicionar)||0)+(numeric(r.pendiente_ubicar)||0))/dailyGoal),
+     requiredCollaborators:Math.ceil(Math.max(0,numeric(r.pendiente_ubicar)||0)/dailyGoal),
     productivityPct:prod?.target>0?100*prod.pieces/prod.target:null};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
 }
