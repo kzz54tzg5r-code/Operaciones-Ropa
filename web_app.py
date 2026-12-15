@@ -927,8 +927,6 @@ def project_store_launches():
     El historial de cambios prevalece cuando registra una incorporación previa.
     """
     cutoff = "2026-11-15"
-    launches = {str(name): ("2026-08-01" if str(name).strip().casefold() == "puebla sur" else "2000-01-01")
-                for name in PROJECT_STORES}
     try:
         with db() as con:
             rows = con.execute(
@@ -936,6 +934,13 @@ def project_store_launches():
                 "FROM store_history ORDER BY id ASC"
             ).fetchall()
             store_rows = con.execute("SELECT id,name FROM stores").fetchall()
+        # Toda tienda actualmente registrada entra a partir del 15/11/2026,
+        # salvo la cohorte original que conserva su fecha previa.
+        launches = {str(r["name"]): cutoff for r in store_rows}
+        for name in PROJECT_STORES:
+            launches.setdefault(str(name), "2000-01-01")
+        if "Puebla Sur" in launches:
+            launches["Puebla Sur"] = "2026-08-01"
         names_by_id = {int(r["id"]): str(r["name"]) for r in store_rows}
         for row in rows:
             if row["new_project"] is None or int(row["new_project"] or 0) != 1:
