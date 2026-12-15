@@ -35,10 +35,11 @@ function setup(){
 function selectedPeriodDays(){
  const req=window.OR448_CENTER_DATA?.request||{};
  const type=norm(req.period_type),value=String(req.period_value||'');
+ if(req.start_date&&req.end_date){const a=new Date(req.start_date+'T00:00:00'),b=new Date(req.end_date+'T00:00:00');if(!isNaN(a)&&!isNaN(b)&&b>=a)return Math.floor((b-a)/86400000)+1;}
  if(/dia|day/.test(type))return 1;
  if(/semana|week/.test(type))return 7;
  if(/mes|month/.test(type)){const m=value.match(/(\d{4})[-/]?(\d{1,2})/);return m?new Date(Number(m[1]),Number(m[2]),0).getDate():30;}
- if(/ano|año|year/.test(type)){const m=value.match(/\d{4}/),year=m?Number(m[0]):new Date().getFullYear();return (year%4===0&&year%100!==0)||year%400===0?366:365;}
+ if(/ano|año|year|annual/.test(type)){const m=value.match(/\d{4}/),year=m?Number(m[0]):new Date().getFullYear();return (year%4===0&&year%100!==0)||year%400===0?366:365;}
  return 1;
 }
 function dataRows(data,digital){
@@ -176,8 +177,8 @@ function paint(el,data,digital,message){
  if(!el.isConnected)return;
  const rows=dataRows(data,digital);el.replaceChildren();
  const heading=node('div','or448-heading'),copy=node('div'),legend=node('div','or448-legend');
- copy.append(node('h3','', '▥ Resumen por tiendas · indicadores %'),
-  node('p','', 'Por tienda: colaboradores que capturaron, productividad promedio, % contra meta y porcentajes operativos.'));
+ copy.append(node('h3','', '▥ Resumen por tiendas · indicadores'),
+  node('p','', 'Por tienda: colaboradores, pendiente por ubicar y piezas con su porcentaje de cumplimiento semaforizado.'));
  [['good','≥ 80%'],['medium','60–79.9%'],['low','< 60%']].forEach(([key,label])=>{
   const item=node('span');item.append(node('i','or448-dot '+key),document.createTextNode(label));legend.append(item);
  });
