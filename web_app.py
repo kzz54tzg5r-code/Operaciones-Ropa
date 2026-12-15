@@ -6261,7 +6261,7 @@ def _operations_month_range_payload(request: Request, start_month: str, end_mont
                 for key in totals: totals[key]+=row[key]
         acond=totals["acond_pieces"]/totals["ingresos"]*100 if totals["ingresos"] else 0.0
         ubicado=totals["ubicado_pieces"]/totals["acond_pieces"]*100 if totals["acond_pieces"] else 0.0
-        recorrido=sum(by_month[m]["recorrido"] for m in by_month)/len(months) if months else 0.0
+        recorrido=sum(by_month[m]["recorrido"] for m in by_month)/len(by_month) if by_month else 0.0
         score=(min(100,max(0,acond))+min(100,max(0,ubicado))+min(100,max(0,recorrido)))/3
         matrix.append({"store":name,"months":by_month,"total_acondicionado":acond,
                        "total_ubicado":ubicado,"total_recorrido":recorrido,"score":score,
