@@ -2686,10 +2686,23 @@ async function fetchOpsForView(name){
   return await task;
 }
 async function refreshOperativoMeta(){
-  const d=await api('/api/operations/meta',{timeoutMs:30000});
+  let d=await api('/api/operations/meta',{timeoutMs:30000});
   OPSDATA=d;
-  // Una consulta puede terminar tras cerrar sesión; no acceder a USER nulo.
+  // La ruta meta es deliberadamente ligera y puede responder metadata_pending
+  // para bases históricas grandes. En ese caso la primera consulta operativa
+  // construye el índice real de fechas/meses/semanas y lo publica en caché.
+  // Sin este paso los selectores se renderizan vacíos aunque exista información.
   if(!USER)return d;
+  if(d?.metadata_pending || !(d?.available_months||[]).length){
+    try{
+      const indexed=await api('/api/operations?store=Compañía&period_type=all&period_value=&compact=true',{timeoutMs:240000});
+      mergeOpsMetaFromResult(indexed);
+      d={...d,...OPSDATA,metadata_pending:false};
+      OPSDATA=d;
+    }catch(e){
+      console.warn('[OPS] No fue posible cargar el catálogo de periodos:',e);
+    }
+  }
   const areaSel=$('#operAreaSelect'), actSel=$('#operActivitySelect');
   if(areaSel){const cur=areaSel.value||'';areaSel.innerHTML='<option value="">Todas</option>'+(d.areas_available||[]).map(x=>`<option>${x}</option>`).join('');if([...areaSel.options].some(o=>o.value===cur))areaSel.value=cur;}
   if(actSel){const cur=actSel.value||'';actSel.innerHTML='<option value="">Todas</option>'+(d.activities_available||[]).map(x=>`<option>${x}</option>`).join('');if([...actSel.options].some(o=>o.value===cur))actSel.value=cur;}
