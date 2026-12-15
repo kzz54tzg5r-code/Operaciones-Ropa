@@ -6279,7 +6279,7 @@ def _operations_month_range_payload(request: Request, start_month: str, end_mont
         matrix.append({"store":name,"months":by_month,"total_acondicionado":acond,
                        "total_ubicado":ubicado,"total_recorrido":recorrido,"score":score,
                        **totals})
-    matrix.sort(key=lambda x:(-x["score"],x["store"].casefold()))
+    matrix.sort(key=lambda x:(-(x["acond_pieces"]+x["ubicado_pieces"]),x["store"].casefold()))
     for i,row in enumerate(matrix,1): row["rank"]=i
     return {"months":months,"stores":matrix,"month_data":month_data,"store":store}
 
@@ -6364,7 +6364,7 @@ async def download_operations_monthly_period_pdf(request: Request):
             additional_text = number(additional)
             if isinstance(additional, (int, float)) and additional > 0:
                 additional_text = f'<font color="#007348"><b>+{additional_text}</b></font>'
-            cells.insert(5, additional_text)
+            cells[4] = additional_text
             cells.append(escape(str(row.get("staffingDiagnosis") or "—")))
         return [Paragraph(cell, style) for cell in cells]
 
@@ -6375,7 +6375,7 @@ async def download_operations_monthly_period_pdf(request: Request):
     widths_ratio = [3, 12, 6, 8, 8, 8, 8, 8, 13, 13, 13]
     usable = page_size[0] - doc.leftMargin - doc.rightMargin - 24
     widths = [usable * x / sum(widths_ratio) for x in widths_ratio]
-    staffing_widths_ratio = [3, 10, 6, 7, 7, 7, 7, 7, 8, 10, 10, 10, 8]
+    staffing_widths_ratio = [3, 10, 6, 8, 8, 8, 8, 8, 11, 11, 10, 9]
     staffing_widths = [usable * x / sum(staffing_widths_ratio) for x in staffing_widths_ratio]
     month_names = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
                    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -6392,7 +6392,7 @@ async def download_operations_monthly_period_pdf(request: Request):
         month_headers = headers.copy()
         staffing_columns = item.get("staffingColumns") == 2
         if staffing_columns:
-            month_headers.insert(5, "Colabs.<br/>adicionales")
+            month_headers[4] = "Colabs.<br/>adicionales"
             month_headers.append("Diagnóstico<br/>plantilla")
         elif "staffingThreshold" in item:
             month_headers[4] = "Colabs.<br/>adicionales<br/>requeridos"
