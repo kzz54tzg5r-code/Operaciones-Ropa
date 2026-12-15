@@ -71,29 +71,37 @@ function dataRows(data,digital,requestOverride){
  // Una persona se cuenta una vez por tienda. Si hay captura digital en la
  // tienda, se sustituye la lectura Excel de esa tienda: nunca se suman ambas.
  const people=new Map();
- const configuredDailyGoal=numeric(data?.goals?.productividad_diaria);
- const apiDailyGoal=numeric(digital?.target_daily);
- const dailyGoal=(configuredDailyGoal>0?configuredDailyGoal:apiDailyGoal>0?apiDailyGoal:784);
- const periodGoal=dailyGoal*selectedPeriodDays(req);
+ const dailyGoal=784;
+ const coverage=(data?.available_dates||[]).map(String).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort().at(-1);
+ let days=selectedPeriodDays(req);
+ let start=req.start_date||'';
+ if(!start&&monthMatch)start=monthMatch[1]+'-'+monthMatch[2].padStart(2,'0')+'-01';
+ if(!start&&/ano|año|year|annual/.test(type)&&/^\d{4}$/.test(period))start=period+'-01-01';
+ if(!start&&/semana|week/.test(type)){const m=period.match(/^(\d{4})-W(\d{1,2})$/i);if(m){const d=new Date(Date.UTC(+m[1],0,4));d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7)+7*(+m[2]-1));start=d.toISOString().slice(0,10);}}
+ if(start&&coverage){const elapsed=Math.floor((Date.parse(coverage)-Date.parse(start))/86400000)+1;if(Number.isFinite(elapsed))days=Math.max(0,Math.min(days,elapsed));}
+ const workdays=days-Math.floor(days/7);
+ const periodGoal=dailyGoal*workdays;
  function put(records,origin){
   for(const r of Array.isArray(records)?records:[]){
    // Si la fuente entrega actividad detallada, contar sólo Acondicionado y Ubicado.
    const activity=norm(r.activity||r.actividad||r.activity_name||'');
    if(activity&&!(/acondicion|habilitad|ubicad|^ubicar/.test(activity)))continue;
+   if(!activity&&origin==='digital')continue;
    const p=numeric(r.pieces);if(p==null||p<=0)continue;
    const st=norm(r.store),person=norm(r.employee_no||r.name||r.employee_name);
    if(!st||!person)continue;
    const key=st+'|'+person;
    const days=Math.max(1,numeric(r.days)||1);
    const sourceTarget=numeric(r.target);
-   const target=sourceTarget>0?sourceTarget:dailyGoal*days;
+   const target=periodGoal;
    if(!people.has(key))people.set(key,{store:st,pieces:p,days,target,origin});
+   else if(activity)people.get(key).pieces+=p;
   }
  }
  put(data?.productivity,'Excel');
  if(digital?.use_digital){
   const rows=digital.productivity||[];
-  const digitalStores=new Set(rows.filter(r=>numeric(r.pieces)>0).map(r=>norm(r.store)));
+  const digitalStores=new Set(rows.filter(r=>numeric(r.pieces)>0&&/acondicion|habilitad|ubicad|^ubicar/.test(norm(r.activity||r.actividad||r.activity_name||''))).map(r=>norm(r.store)));
   for(const [key,r] of people)if(digitalStores.has(r.store))people.delete(key);
   put(rows,'digital');
  }
@@ -113,7 +121,7 @@ function dataRows(data,digital,requestOverride){
   return {store:String(r.store),acond,ubicado,recorridos,score,
     collaborators:prod?prod.collaborators:0,
     average:prod?.collaborators?prod.pieces/prod.collaborators:null,
-    requiredCollaborators:Math.ceil(Math.max(0,numeric(r.pendiente_ubicar)||0)/periodGoal),
+    requiredCollaborators:periodGoal>0?Math.ceil(Math.max(0,numeric(r.pendiente_ubicar)||0)/periodGoal):0,
     pendingUbicar:Math.max(0,numeric(r.pendiente_ubicar)||0),
     acondPieces:numeric(r.acondicionado)||0,
     ubicadoPieces:numeric(r.ubicado)||0,
