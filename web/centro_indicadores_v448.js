@@ -44,11 +44,28 @@ function selectedPeriodDays(){
 }
 function dataRows(data,digital){
  const all=(Array.isArray(data?.stores)?data.stores:[]).filter(r=>r&&r.store);
- const names=new Set((data?.project_stores||[]).map(x=>norm(typeof x==='string'?x:x?.store||x?.name)).filter(Boolean));
- const selected=norm(window.OR448_CENTER_DATA?.request?.store);
+ const req=window.OR448_CENTER_DATA?.request||{};
+ const type=norm(req.period_type),period=String(req.period_value||'');
+ const selected=norm(req.store);
  const allowed=r=>!selected||selected==='compania'||norm(r.store)===selected;
+ const monthMatch=period.match(/^(\\d{4})[-/](\\d{1,2})$/);
+ let names=new Set((data?.project_stores||[]).map(x=>norm(typeof x==='string'?x:x?.store||x?.name)).filter(Boolean));
+ if(/mes|month/.test(type)&&monthMatch){
+  const monthStart=monthMatch[1]+'-'+String(monthMatch[2]).padStart(2,'0')+'-01';
+  const monthEnd=new Date(Number(monthMatch[1]),Number(monthMatch[2]),0).toISOString().slice(0,10);
+  const launches=Array.isArray(data?.project_store_launches)?data.project_store_launches:[];
+  const cutoff='2026-11-15';
+  names=new Set(launches.filter(x=>String(x.launch_date||'')<=monthEnd || monthStart>=cutoff)
+    .map(x=>norm(x.store)).filter(Boolean));
+  // Respaldo para respuestas antiguas: cohorte histórica configurada en el sistema.
+  if(!launches.length){
+   const legacy=new Set(['iztapalapa','vallejo','ecatepec','toluca','arco norte','ixtapaluca','queretaro','centro','olivar','leon','puebla','aguascalientes','veracruz','naucalpan','miravalle','atemajac']);
+   if(monthEnd>='2026-08-01')legacy.add('puebla sur');
+   names=monthStart>=cutoff?new Set(all.map(r=>norm(r.store))):legacy;
+  }
+ }
  const byName=all.filter(r=>(!names.size||names.has(norm(r.store)))&&allowed(r));
- const stores=byName.length?byName:all.filter(r=>r.is_project!==false&&allowed(r));
+ const stores=byName;
  const goals=numeric(data?.metrics?.meta_recorridos);
  const storeGoal=goals&&stores.length?goals/stores.length:null;
  const routes=new Map((data?.score_by_store||[]).filter(r=>r&&r.store).map(r=>[norm(r.store),numeric(r.recorridos_pct)]));
