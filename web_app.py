@@ -6165,7 +6165,7 @@ def operations(
         # En modo compacto no se envían las filas operativas crudas.
         # Esto reduce drásticamente el JSON y evita congelamientos del navegador.
         "rows":[] if compact else op[:20000],"metrics":metrics,"stores":stores,
-        "productivity":productivity[:300],
+        "productivity":productivity,
         "activity_detail":activity_detail[:1000],
         "recovery_by_store":recovery_by_store,
         "score_by_store":score_by_store,
