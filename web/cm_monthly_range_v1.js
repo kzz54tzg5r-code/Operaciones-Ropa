@@ -107,15 +107,26 @@ async function renderMonthly(p,data){
  }
 }
 function renderAnnual(p,data){
- const headers=['#','Tienda'];
- data.months.forEach(m=>headers.push(m+' · Acond.',m+' · Ubicado',m+' · Recorrido'));
- headers.push('Total Acond.','Total Ubicado','Total Recorrido','Score');
+ const wrap=document.createElement('div');wrap.className='cm-range-table-wrap cm-range-annual';
+ const t=document.createElement('table'),thead=document.createElement('thead'),top=document.createElement('tr'),sub=document.createElement('tr');
+ const th=(row,label,span=1,rowspan=1)=>{const x=document.createElement('th');x.textContent=label;if(span>1)x.colSpan=span;if(rowspan>1)x.rowSpan=rowspan;row.append(x);};
+ th(top,'#',1,2);th(top,'Tienda',1,2);
+ data.months.forEach(m=>th(top,m,3));
+ th(top,'Totales',3);th(top,'Score %',1,2);
+ data.months.forEach(()=>['Acondicionado %','Ubicado %','Recorrido %'].forEach(x=>th(sub,x)));
+ ['Acondicionado %','Ubicado %','Recorrido %'].forEach(x=>th(sub,x));
+ thead.append(top,sub);t.append(thead);
+ const body=document.createElement('tbody');
  const rows=data.stores.map(r=>{
-  const row=[r.rank,r.store];
-  data.months.forEach(m=>{const x=r.months[m]||{};row.push(pct(x.acondicionado),pct(x.ubicado),pct(x.recorrido));});
-  row.push(pct(r.total_acondicionado),pct(r.total_ubicado),pct(r.total_recorrido),pct(r.score));return row;
+  const line=document.createElement('tr');
+  const cell=(v,sem=false)=>{const td=document.createElement('td');td.textContent=String(v??'—');if(sem&&v!=null){const n=Number(v);td.className=n>=80?'good':n>=60?'medium':'low';}line.append(td);};
+  cell(r.rank);cell(r.store);
+  data.months.forEach(m=>{const x=r.months[m]||{};cell(pct(x.acondicionado),true);cell(pct(x.ubicado),true);cell(pct(x.recorrido),true);});
+  cell(pct(r.total_acondicionado),true);cell(pct(r.total_ubicado),true);cell(pct(r.total_recorrido),true);cell(pct(r.score),true);
+  body.append(line);
  });
- p.append(table(headers,rows,'cm-range-annual'));
+ if(!rows.length){const line=document.createElement('tr'),td=document.createElement('td');td.colSpan=2+data.months.length*3+4;td.textContent='Sin tiendas disponibles para el periodo.';line.append(td);body.append(line);}
+ t.append(body);wrap.append(t);p.append(wrap);
  const actions=document.createElement('div');actions.className='cm-range-downloads';
  const download=document.createElement('button');download.type='button';download.textContent='Descargar solo este reporte';
  download.addEventListener('click',()=>{const params=new URLSearchParams({start_month:data.months[0],end_month:data.months[data.months.length-1],store:q('#operStoreSelect')?.value||'Compañía'});window.location.href='/api/operations/monthly-period.csv?'+params;});
@@ -129,7 +140,7 @@ const css=document.createElement('style');css.textContent=`
 .cm-range-controls button,.cm-range-downloads button{border:0;border-radius:8px;background:#1769e8;color:#fff;padding:9px 12px;font-weight:800;font-size:10px;cursor:pointer}
 #cmMonthlyRangeResult{margin:10px 0;padding:12px;background:#fff;border:1px solid #dce4ee;border-radius:11px}
 .cm-range-result-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:9px}.cm-range-result-head h3{font-size:14px;margin:0;color:#123b73}.cm-range-result-head span{font-size:10px;color:#68788d}.cm-range-result-head button{margin-left:auto;border:1px solid #d3dce7;background:#fff;border-radius:7px;padding:6px 9px}
-.cm-range-table-wrap{max-width:100%;overflow:auto;border:1px solid #dce4ee;border-radius:8px}.cm-range-table-wrap table{border-collapse:collapse;min-width:650px;width:100%;font-size:10px}.cm-range-full-table{min-width:1120px!important}.cm-range-full-table td.good{color:#159447;font-weight:900}.cm-range-full-table td.medium{color:#b77900;font-weight:900}.cm-range-full-table td.low{color:#d72c2c;font-weight:900}.cm-range-month{margin:12px 0}.cm-range-month h4{font-size:13px;color:#123b73;margin:10px 0}.cm-range-month-note{font-size:9px;color:#68788d;margin:6px 0}.cm-range-table-wrap th{position:sticky;top:0;background:#123b73;color:#fff;padding:8px;white-space:nowrap;text-align:left}.cm-range-table-wrap td{padding:7px 8px;border-bottom:1px solid #e8edf3;white-space:nowrap}.cm-range-table-wrap tbody tr:nth-child(even){background:#f6f9fc}.cm-range-annual table{min-width:max-content}.cm-range-downloads{display:flex;justify-content:flex-end;margin-top:9px}.cm-range-loading{font-size:11px;color:#56657a}
+.cm-range-table-wrap{max-width:100%;overflow:auto;border:1px solid #dce4ee;border-radius:8px}.cm-range-table-wrap table{border-collapse:collapse;min-width:650px;width:100%;font-size:10px}.cm-range-full-table{min-width:1120px!important}.cm-range-full-table td.good{color:#159447;font-weight:900}.cm-range-full-table td.medium{color:#b77900;font-weight:900}.cm-range-full-table td.low{color:#d72c2c;font-weight:900}.cm-range-month{margin:12px 0}.cm-range-month h4{font-size:13px;color:#123b73;margin:10px 0}.cm-range-month-note{font-size:9px;color:#68788d;margin:6px 0}.cm-range-table-wrap th{position:sticky;top:0;background:#123b73;color:#fff;padding:8px;white-space:nowrap;text-align:left}.cm-range-table-wrap td{padding:7px 8px;border-bottom:1px solid #e8edf3;white-space:nowrap}.cm-range-table-wrap tbody tr:nth-child(even){background:#f6f9fc}.cm-range-annual table{min-width:max-content}.cm-range-annual th{text-align:center}.cm-range-annual td.good{color:#159447;font-weight:900}.cm-range-annual td.medium{color:#b77900;font-weight:900}.cm-range-annual td.low{color:#d72c2c;font-weight:900}.cm-range-downloads{display:flex;justify-content:flex-end;margin-top:9px}.cm-range-loading{font-size:11px;color:#56657a}
 `;
 document.head.append(css);
 function boot(){
