@@ -59,8 +59,7 @@ function dataRows(data,digital){
     .map(x=>norm(x.store)).filter(Boolean));
   // Respaldo para respuestas antiguas: cohorte histórica configurada en el sistema.
   if(!launches.length){
-   const legacy=new Set(['iztapalapa','vallejo','ecatepec','toluca','arco norte','ixtapaluca','queretaro','centro','olivar','leon','puebla','aguascalientes','veracruz','naucalpan','miravalle','atemajac']);
-   if(monthEnd>='2026-08-01')legacy.add('puebla sur');
+   const legacy=new Set(['vallejo','ecatepec','arco norte','miravalle','puebla sur']);
    names=monthEnd>='2026-11-15'?new Set(all.map(r=>norm(r.store))):legacy;
   }
  }
