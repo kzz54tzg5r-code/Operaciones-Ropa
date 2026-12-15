@@ -5874,6 +5874,18 @@ def operations(
         op=[r for r in op if normalize_col(r.get("activity",""))==wanted or normalize_col(r.get("activity_original",""))==wanted]
 
     allowed_stores=[u.get("store")] if u.get("role")=="tienda" and u.get("store") else store_names(True)
+    # Alcance histórico mensual uniforme para todas las tablas y exportaciones.
+    # Antes de noviembre 2026 sólo participan las cinco tiendas confirmadas.
+    if period_type=="month" and period_value:
+        try:
+            month_end=(pd.Period(str(period_value),freq="M").end_time.date().isoformat())
+            launch_map={str(x["store"]):str(x["launch_date"]) for x in project_store_launches()}
+            monthly_allowed={name for name in allowed_stores if launch_map.get(name,"2026-11-15")<=month_end}
+            allowed_stores=[name for name in allowed_stores if name in monthly_allowed]
+            op=[r for r in op if r.get("store") in monthly_allowed]
+            co=[r for r in co if r.get("store") in monthly_allowed]
+        except Exception:
+            pass
     if project_only:
         project_allowed=set(project_store_names(True))
         allowed_stores=[s for s in allowed_stores if s in project_allowed]
@@ -6206,6 +6218,85 @@ def operations(
             _OPS_RESPONSE_CACHE.clear()
         _OPS_RESPONSE_CACHE[cache_key]=result
     return result
+
+
+def _operations_month_range_payload(request: Request, start_month: str, end_month: str, store: str="Compañía"):
+    """Construye el resumen por mes y la matriz anual del periodo solicitado."""
+    try:
+        first=pd.Period(start_month,freq="M"); last=pd.Period(end_month,freq="M")
+    except Exception:
+        raise HTTPException(422,"Selecciona un periodo mensual válido.")
+    if last<first:
+        raise HTTPException(422,"El mes final debe ser igual o posterior al mes inicial.")
+    if (last-first).n>35:
+        raise HTTPException(422,"El reporte admite hasta 36 meses por consulta.")
+    months=[str(p) for p in pd.period_range(first,last,freq="M")]
+    month_data=[]
+    for month in months:
+        payload=operations(request,store=store,period_type="month",period_value=month,compact=True)
+        stores={str(x.get("store")):x for x in payload.get("stores",[]) if x.get("store")}
+        routes={str(x.get("store")):x for x in payload.get("score_by_store",[]) if x.get("store")}
+        rows=[]
+        for name,row in stores.items():
+            route=routes.get(name,{})
+            acond=float(row.get("pct_acondicionado") or 0)
+            ubicado=float(row.get("pct_ubicado") or 0)
+            recorrido=float(route.get("recorridos_pct") or 0)
+            rows.append({"store":name,"acondicionado":acond,"ubicado":ubicado,
+                         "recorrido":recorrido,"acond_pieces":float(row.get("acondicionado") or 0),
+                         "ubicado_pieces":float(row.get("ubicado") or 0),
+                         "ingresos":float(row.get("ingresos") or 0),
+                         "recorridos_pieces":float(row.get("recorridos") or 0)})
+        month_data.append({"month":month,"rows":rows})
+    names=sorted({r["store"] for item in month_data for r in item["rows"]},key=str.casefold)
+    matrix=[]
+    for name in names:
+        by_month={}
+        totals={"ingresos":0.0,"acond_pieces":0.0,"ubicado_pieces":0.0,"recorridos_pieces":0.0}
+        for item in month_data:
+            row=next((x for x in item["rows"] if x["store"]==name),None)
+            if row:
+                by_month[item["month"]]=row
+                for key in totals: totals[key]+=row[key]
+        acond=totals["acond_pieces"]/totals["ingresos"]*100 if totals["ingresos"] else 0.0
+        ubicado=totals["ubicado_pieces"]/totals["acond_pieces"]*100 if totals["acond_pieces"] else 0.0
+        recorrido=sum(by_month[m]["recorrido"] for m in by_month)/len(months) if months else 0.0
+        score=(min(100,max(0,acond))+min(100,max(0,ubicado))+min(100,max(0,recorrido)))/3
+        matrix.append({"store":name,"months":by_month,"total_acondicionado":acond,
+                       "total_ubicado":ubicado,"total_recorrido":recorrido,"score":score,
+                       **totals})
+    matrix.sort(key=lambda x:(-x["score"],x["store"].casefold()))
+    for i,row in enumerate(matrix,1): row["rank"]=i
+    return {"months":months,"stores":matrix,"month_data":month_data,"store":store}
+
+
+@app.get("/api/operations/monthly-period")
+def operations_monthly_period(request: Request, start_month: str, end_month: str, store: str="Compañía"):
+    require_user(request)
+    return _operations_month_range_payload(request,start_month,end_month,store)
+
+
+@app.get("/api/operations/monthly-period.csv")
+def download_operations_monthly_period(request: Request, start_month: str, end_month: str, store: str="Compañía"):
+    require_user(request)
+    payload=_operations_month_range_payload(request,start_month,end_month,store)
+    months=payload["months"]
+    header=["Ranking","Tienda"]
+    for month in months:
+        header.extend([f"{month} Acondicionado %",f"{month} Ubicado %",f"{month} Recorrido %"])
+    header.extend(["Total Acondicionado %","Total Ubicado %","Total Recorrido %","Score %"])
+    lines=[",".join('"'+str(x).replace('"','""')+'"' for x in header)]
+    for row in payload["stores"]:
+        cells=[row["rank"],row["store"]]
+        for month in months:
+            item=row["months"].get(month,{})
+            cells.extend([item.get("acondicionado",""),item.get("ubicado",""),item.get("recorrido","")])
+        cells.extend([row["total_acondicionado"],row["total_ubicado"],row["total_recorrido"],row["score"]])
+        lines.append(",".join('"'+str(x).replace('"','""')+'"' for x in cells))
+    body="\\ufeff"+"\\n".join(lines)
+    filename=f"Reporte_anual_Cambios_Muertos_{months[0]}_{months[-1]}.csv"
+    return Response(content=body,media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition":f'attachment; filename="{filename}"'})
 
 
 
