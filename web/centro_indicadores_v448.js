@@ -252,15 +252,22 @@ function annualPeriodTable(payload){
  addHead(top,'#');addHead(top,'Tienda');
  for(const m of months)addHead(top,monthLabel(m),3);
  addHead(top,'Totales',3);addHead(top,'Score %');
- for(let i=0;i<months.length+1;i++)for(const label of ['Acond.','Ubicado','Recorrido'])addHead(sub,label);
+ for(let i=0;i<months.length+1;i++)for(const label of ['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'])addHead(sub,label);
  top.children[0].rowSpan=2;top.children[1].rowSpan=2;top.lastChild.rowSpan=2;
  thead.append(top,sub);table.append(thead);
  const body=node('tbody');
- const cellPct=(tr,v)=>{const td=node('td');td.append(metric(v));tr.append(td);};
+ const cellNum=(tr,v)=>tr.append(node('td','',v==null?'—':fmt(v)));
+ const cellScore=(tr,v)=>{const td=node('td');td.append(metric(v));tr.append(td);};
  stores.forEach((r,i)=>{
   const tr=node('tr');tr.append(node('td','',String(r.rank||i+1)),node('td','',r.store));
-  for(const m of months){const v=r.months?.[m];cellPct(tr,v?v.acondicionado:null);cellPct(tr,v?v.ubicado:null);cellPct(tr,v?v.recorrido:null);}
-  cellPct(tr,r.total_acondicionado);cellPct(tr,r.total_ubicado);cellPct(tr,r.total_recorrido);cellPct(tr,r.score);
+  for(const m of months){
+   const v=r.months?.[m];
+   cellNum(tr,v?v.acond_pieces:null);
+   cellNum(tr,v?v.ubicado_pieces:null);
+   cellNum(tr,v?v.recorridos_pieces:null);
+  }
+  cellNum(tr,r.acond_pieces);cellNum(tr,r.ubicado_pieces);cellNum(tr,r.recorridos_pieces);
+  cellScore(tr,r.score);
   body.append(tr);
  });
  if(!stores.length){const tr=node('tr'),td=node('td','','Sin tiendas en el periodo seleccionado');td.colSpan=2+months.length*3+4;tr.append(td);body.append(tr);}
@@ -272,7 +279,7 @@ async function renderPeriodTools(el,request){
  const heading=node('h3','','Consulta por periodo mensual');
  heading.style.cssText='margin:0 0 8px;font-size:15px;color:#123b73';
  const controls=node('div','or448-period-controls');
- const current=/^\\d{4}-\\d{2}$/.test(String(request.period_value||''))?request.period_value:new Date().toISOString().slice(0,7);
+ const current=/^\d{4}-\d{2}$/.test(String(request.period_value||''))?request.period_value:new Date().toISOString().slice(0,7);
  const startLabel=node('label','','Mes inicial'),endLabel=node('label','','Mes final');
  const start=node('input'),end=node('input');start.type=end.type='month';start.value=current;end.value=current;
  startLabel.append(start);endLabel.append(end);
@@ -285,7 +292,7 @@ async function renderPeriodTools(el,request){
  const getUrl=(path,a,b,store)=>path+'?start_month='+encodeURIComponent(a)+'&end_month='+encodeURIComponent(b)+'&store='+encodeURIComponent(store||'Compañía');
  async function load(){
   if(running)return;
-  if(!/^\\d{4}-\\d{2}$/.test(start.value)||!/^\\d{4}-\\d{2}$/.test(end.value)||start.value>end.value){status.textContent='Selecciona un rango válido: el mes inicial no puede ser posterior al final.';return;}
+  if(!/^\d{4}-\d{2}$/.test(start.value)||!/^\d{4}-\d{2}$/.test(end.value)||start.value>end.value){status.textContent='Selecciona un rango válido: el mes inicial no puede ser posterior al final.';return;}
   running=true;consult.disabled=true;download.disabled=true;downloadPdf.disabled=true;consult.textContent='Consultando...';lastPdfPayload=[];status.textContent='Consultando los meses seleccionados. Esto puede tardar unos momentos.';results.replaceChildren();
   try{
    const store=request.store||'Compañía';
