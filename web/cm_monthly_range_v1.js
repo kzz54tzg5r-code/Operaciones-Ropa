@@ -63,13 +63,48 @@ function table(headers,rows,cls=''){
  rows.forEach(row=>{const line=document.createElement('tr');row.forEach(v=>{const td=document.createElement('td');td.textContent=String(v??'—');line.append(td);});body.append(line);});
  t.append(body);wrap.append(t);return wrap;
 }
-function renderMonthly(p,data){
- const rows=[];
- data.month_data.forEach(m=>m.rows.forEach(r=>{
-  const score=(Math.min(100,r.acondicionado)+Math.min(100,r.ubicado)+Math.min(100,r.recorrido))/3;
-  rows.push([m.month,r.store,pct(r.acondicionado),pct(r.ubicado),pct(r.recorrido),pct(score)]);
- }));
- p.append(table(['Mes','Tienda','Acondicionado','Ubicado','Recorrido','Score'],rows));
+async function renderMonthly(p,data){
+ const store=q('#operStoreSelect')?.value||'Compañía';
+ const items=[];
+ for(const month of data.months){
+  const params=new URLSearchParams({store,period_type:'month',period_value:month,compact:'true'});
+  const response=await fetch('/api/operations?'+params,{credentials:'same-origin'});
+  const payload=await response.json();if(!response.ok)throw Error(payload.detail||('No se pudo consultar '+month));
+  const digitalParams=new URLSearchParams({period_type:'month',period_value:month,store});
+  let digital=null;
+  try{const dr=await fetch('/api/cm-productivity/report?'+digitalParams,{credentials:'same-origin'});if(dr.ok)digital=await dr.json();}catch(_){}
+  const request={...(window.OR448_CENTER_DATA?.request||{}),store,period_type:'month',period_value:month};
+  const rows=window.OR448_BUILD_ROWS?window.OR448_BUILD_ROWS(payload,digital,request):[];
+  items.push({month,rows});
+ }
+ for(const item of items){
+  const section=document.createElement('section');section.className='cm-range-month';
+  const heading=document.createElement('h4');heading.textContent=new Date(Number(item.month.slice(0,4)),Number(item.month.slice(5,7))-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});section.append(heading);
+  const wrap=document.createElement('div');wrap.className='cm-range-table-wrap';
+  const t=document.createElement('table');t.className='cm-range-full-table';
+  const headers=['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido adicional','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos'];
+  const thead=document.createElement('thead'),hr=document.createElement('tr');
+  headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th);});thead.append(hr);t.append(thead);
+  const body=document.createElement('tbody');
+  const add=(tr,value,cls='')=>{const td=document.createElement('td');td.textContent=value; if(cls)td.className=cls;tr.append(td);};
+  const percent=(v)=>v==null?'—':Number(v).toFixed(1)+'%';
+  const count=(v)=>v==null?'—':Math.round(Number(v)).toLocaleString('es-MX');
+  item.rows.forEach((r,i)=>{
+   const tr=document.createElement('tr');
+   add(tr,String(i+1));add(tr,r.store);
+   add(tr,percent(r.score),r.score==null?'':r.score>=80?'good':r.score>=60?'medium':'low');
+   add(tr,count(r.collaborators));add(tr,count(r.requiredCollaborators));add(tr,count(r.pendingUbicar));add(tr,r.average==null?'—':Number(r.average).toFixed(1));
+   add(tr,percent(r.productivityPct),r.productivityPct==null?'':r.productivityPct>=100?'good':r.productivityPct>=80?'medium':'low');
+   add(tr,count(r.acondPieces)+' · '+percent(r.acond),r.acond==null?'':r.acond>=80?'good':r.acond>=60?'medium':'low');
+   add(tr,count(r.ubicadoPieces)+' · '+percent(r.ubicado),r.ubicado==null?'':r.ubicado>=80?'good':r.ubicado>=60?'medium':'low');
+   add(tr,count(r.recorridosPieces)+' · '+percent(r.recorridos),r.recorridos==null?'':r.recorridos>=80?'good':r.recorridos>=60?'medium':'low');
+   body.append(tr);
+  });
+  if(!item.rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=headers.length;td.textContent='Sin tiendas disponibles para este mes.';tr.append(td);body.append(tr);}
+  t.append(body);wrap.append(t);section.append(wrap);
+  const foot=document.createElement('p');foot.className='cm-range-month-note';foot.textContent='Score: promedio de % Acondicionado, % Ubicado y % Recorridos, cada indicador topado a 100%.';section.append(foot);
+  p.append(section);
+ }
 }
 function renderAnnual(p,data){
  const headers=['#','Tienda'];
@@ -94,7 +129,7 @@ const css=document.createElement('style');css.textContent=`
 .cm-range-controls button,.cm-range-downloads button{border:0;border-radius:8px;background:#1769e8;color:#fff;padding:9px 12px;font-weight:800;font-size:10px;cursor:pointer}
 #cmMonthlyRangeResult{margin:10px 0;padding:12px;background:#fff;border:1px solid #dce4ee;border-radius:11px}
 .cm-range-result-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:9px}.cm-range-result-head h3{font-size:14px;margin:0;color:#123b73}.cm-range-result-head span{font-size:10px;color:#68788d}.cm-range-result-head button{margin-left:auto;border:1px solid #d3dce7;background:#fff;border-radius:7px;padding:6px 9px}
-.cm-range-table-wrap{max-width:100%;overflow:auto;border:1px solid #dce4ee;border-radius:8px}.cm-range-table-wrap table{border-collapse:collapse;min-width:650px;width:100%;font-size:10px}.cm-range-table-wrap th{position:sticky;top:0;background:#123b73;color:#fff;padding:8px;white-space:nowrap;text-align:left}.cm-range-table-wrap td{padding:7px 8px;border-bottom:1px solid #e8edf3;white-space:nowrap}.cm-range-table-wrap tbody tr:nth-child(even){background:#f6f9fc}.cm-range-annual table{min-width:max-content}.cm-range-downloads{display:flex;justify-content:flex-end;margin-top:9px}.cm-range-loading{font-size:11px;color:#56657a}
+.cm-range-table-wrap{max-width:100%;overflow:auto;border:1px solid #dce4ee;border-radius:8px}.cm-range-table-wrap table{border-collapse:collapse;min-width:650px;width:100%;font-size:10px}.cm-range-full-table{min-width:1120px!important}.cm-range-full-table td.good{color:#159447;font-weight:900}.cm-range-full-table td.medium{color:#b77900;font-weight:900}.cm-range-full-table td.low{color:#d72c2c;font-weight:900}.cm-range-month{margin:12px 0}.cm-range-month h4{font-size:13px;color:#123b73;margin:10px 0}.cm-range-month-note{font-size:9px;color:#68788d;margin:6px 0}.cm-range-table-wrap th{position:sticky;top:0;background:#123b73;color:#fff;padding:8px;white-space:nowrap;text-align:left}.cm-range-table-wrap td{padding:7px 8px;border-bottom:1px solid #e8edf3;white-space:nowrap}.cm-range-table-wrap tbody tr:nth-child(even){background:#f6f9fc}.cm-range-annual table{min-width:max-content}.cm-range-downloads{display:flex;justify-content:flex-end;margin-top:9px}.cm-range-loading{font-size:11px;color:#56657a}
 `;
 document.head.append(css);
 function boot(){
