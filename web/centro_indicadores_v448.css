@@ -208,3 +208,19 @@
 #page-operativo .or448-summary .or448-table th:nth-child(9){width:10%!important}
 #page-operativo .or448-summary .or448-table th:nth-child(10){width:10%!important}
 #page-operativo .or448-summary .or448-table td:nth-child(5) .or448-meter{background:#e8f3ff;color:#124b80}
+
+
+/* V460 — once columnas: pendiente por ubicar y piezas + porcentaje semaforizado. */
+#page-operativo .or448-summary .or448-table{min-width:1120px!important}
+#page-operativo .or448-summary .or448-table th:nth-child(1){width:3.5%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(2){width:12%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(3){width:8%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(4){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(5){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(6){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(7){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(8){width:9%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(9){width:9%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(10){width:9%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(11){width:9%!important}
+#page-operativo .or448-summary .or448-meter.or448-pair{font-size:10px!important;padding:4px 2px!important}
