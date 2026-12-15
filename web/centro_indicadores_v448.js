@@ -61,6 +61,9 @@ function dataRows(data,digital){
  const periodGoal=dailyGoal*selectedPeriodDays();
  function put(records,origin){
   for(const r of Array.isArray(records)?records:[]){
+   // Si la fuente entrega actividad detallada, contar sólo Acondicionado y Ubicado.
+   const activity=norm(r.activity||r.actividad||r.activity_name||'');
+   if(activity&&!(/acondicion|habilitad|ubicad|^ubicar/.test(activity)))continue;
    const p=numeric(r.pieces);if(p==null||p<=0)continue;
    const st=norm(r.store),person=norm(r.employee_no||r.name||r.employee_name);
    if(!st||!person)continue;
