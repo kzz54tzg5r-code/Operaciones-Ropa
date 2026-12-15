@@ -105,7 +105,7 @@ function renderTable(rows){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido','Pzas prom. x Colaborador','% Productividad vs Meta','% Acond.','% Ubicado','% Recorridos']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido adicional','Pzas prom. x Colaborador','% Productividad vs Meta','% Acond.','% Ubicado','% Recorridos']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];
