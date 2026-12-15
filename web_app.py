@@ -6013,8 +6013,10 @@ def operations(
     people={}
     for r in op:
         act=normalize_col(r.get("activity","")); reason=normalize_col(r.get("reason",""))
-        productive=("acondicion" in act or "habilit" in act or "ubic" in act or
-                    "recoleccion" in act or "caja" in reason or "probador" in reason)
+        # Centro Operativo: la productividad contra meta sólo reconoce
+        # piezas efectivamente acondicionadas o ubicadas. Recolección,
+        # cajas y probador no forman parte de este indicador.
+        productive=("acondicion" in act or "habilit" in act or "ubic" in act)
         if not productive:
             continue
         name=str(r.get("name") or "").strip()
