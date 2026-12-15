@@ -3030,7 +3030,7 @@ def bootstrap(request: Request):
 @app.post("/api/bootstrap-owner")
 async def bootstrap_owner(request: Request):
     if user_count()!=0: raise HTTPException(409,"El propietario ya fue configurado")
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json(); username=str(body.get("username") or "").strip(); password=str(body.get("password") or "")
     if len(username)<3 or len(password)<8: raise HTTPException(400,"Usuario mínimo 3 caracteres y contraseña mínimo 8")
     with db() as con:
         con.execute("INSERT INTO users(username,password_hash,role,store,created_at) VALUES(?,?,?,?,?)",
@@ -3046,7 +3046,7 @@ def _local_recovery_allowed(request: Request):
 async def recovery_reset_local(request: Request):
     if not _local_recovery_allowed(request):
         raise HTTPException(403,"La recuperación directa sólo está disponible desde la computadora del sistema")
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     username=str(body.get("username") or "").strip()
     new_password=str(body.get("new_password") or "")
     confirm=str(body.get("confirm_password") or "")
@@ -3069,7 +3069,7 @@ async def recovery_reset_local(request: Request):
 
 @app.post("/api/login")
 async def login(request: Request):
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     username=str(body.get("username") or "").strip()
     password=str(body.get("password") or "")
     row=find_login_user(username)
@@ -3120,7 +3120,7 @@ def logout(request: Request):
 async def set_view_role(request: Request):
     """Permite al propietario previsualizar roles y tienda sin alterar cuentas."""
     require_real_superadmin(request)
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     role=str(body.get("role") or "superadmin").strip().lower()
     allowed=("superadmin","admin","director","tienda","colaborador_lenceria","colaborador_operativo")
     if role not in allowed:
@@ -3151,7 +3151,7 @@ def get_report_tabs(request: Request):
 @app.put("/api/settings/report-tabs")
 async def put_report_tabs(request: Request):
     actor=require_real_superadmin(request)
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     values=body.get("visibility") or {}
     if not isinstance(values,dict):
         raise HTTPException(400,"Configuración inválida")
@@ -3189,7 +3189,7 @@ def users(request: Request):
 @app.post("/api/users")
 async def create_user(request: Request):
     actor=require_user(request,("superadmin","admin"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     role=str(body.get("role") or "tienda")
     username=" ".join(str(body.get("username") or "").split()).strip()
     password=str(body.get("password") or "")
@@ -3227,7 +3227,7 @@ def _target_user_for_actor(actor: dict, user_id: int):
 async def update_user(user_id: int, request: Request):
     actor=require_user(request,("superadmin","admin"))
     target=_target_user_for_actor(actor,user_id)
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     username=" ".join(str(body.get("username",target["username"]) or "").split()).strip()
     role=str(body.get("role",target["role"]) or target["role"])
     store=str(body.get("store",target["store"]) or "").strip()
@@ -3257,7 +3257,7 @@ async def reset_user_password(user_id: int, request: Request):
     target=_target_user_for_actor(actor,user_id)
     if target["role"]=="superadmin":
         raise HTTPException(403,"El Super Administrador usa “Cambiar mi contraseña”")
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     password=str(body.get("password") or "").strip()
     if not password:
         alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%"
@@ -3286,7 +3286,7 @@ async def reset_user_password(user_id: int, request: Request):
 @app.post("/api/me/change-password")
 async def change_my_password(request: Request):
     actor=require_user(request)
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     current=str(body.get("current_password") or "")
     new=str(body.get("new_password") or "")
     confirm=str(body.get("confirm_password") or "")
@@ -3316,7 +3316,7 @@ async def change_my_password(request: Request):
 @app.post("/api/me/complete-temporary-password")
 async def complete_temporary_password(request: Request):
     actor=require_user(request)
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     new=str(body.get("new_password") or "")
     confirm=str(body.get("confirm_password") or "")
     if len(new)<8:
@@ -3341,7 +3341,7 @@ async def set_user_status(user_id: int, request: Request):
         raise HTTPException(400,"No puedes desactivar tu propio usuario")
     if target["role"]=="superadmin":
         raise HTTPException(403,"No puedes desactivar al Super Administrador")
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     active=1 if bool(body.get("active")) else 0
     with db() as con:
         con.execute("UPDATE users SET active=?,session_version=COALESCE(session_version,1)+1,updated_at=? WHERE id=?",(active,datetime.now().isoformat(timespec="seconds"),user_id))
@@ -5217,7 +5217,7 @@ def lingerie_checklist_get(request: Request, week: str="", store: str=""):
 @app.post("/api/lingerie-checklist")
 async def lingerie_checklist_save(request: Request):
     u=require_user(request,("superadmin","admin","colaborador_lenceria"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     week=str(body.get("week") or "").strip()
     store=_lingerie_actor_store(u,str(body.get("store") or ""))
     family=str(body.get("family") or "").strip()
@@ -5322,7 +5322,7 @@ def model_checklist_get(request: Request, week: str, store: str):
 @app.post("/api/model-checklist")
 async def model_checklist_save(request: Request):
     u=require_user(request,("superadmin","admin","tienda"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     week=str(body.get("week") or "").strip()
     store=str(body.get("store") or "").strip()
     id_art=str(body.get("id_art") or "").strip()
@@ -5380,7 +5380,7 @@ def _checklist_write_store(user: dict, requested: str) -> str:
 async def model_checklist_scope(request: Request):
     """Guarda el universo mostrado para calcular cobertura real de evidencias."""
     u=require_user(request,("superadmin","admin","tienda"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     week=str(body.get("week") or "").strip()
     store=_checklist_write_store(u,str(body.get("store") or ""))
     models=list(body.get("models") or [])[:500]
@@ -6553,7 +6553,7 @@ def goals_get(request: Request):
 @app.post("/api/goals")
 async def goals_save(request: Request):
     u=require_user(request,("superadmin","admin"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     values=body.get("values") if isinstance(body,dict) else None
     if not isinstance(values,dict):
         raise HTTPException(400,"Formato de metas inválido")
@@ -6582,7 +6582,7 @@ def stores_get(request: Request, include_inactive: bool=False):
 @app.post("/api/stores")
 async def stores_create(request: Request):
     u=require_user(request,("superadmin","admin"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     name=" ".join(str(body.get("name") or "").split()).strip()
     if len(name)<2:
         raise HTTPException(400,"Escribe un nombre de tienda válido")
@@ -6603,7 +6603,7 @@ async def stores_create(request: Request):
 async def stores_batch_update(request: Request):
     """Guarda Activa / Proyecto de varias tiendas en una sola transacción estable."""
     u=require_user(request,("superadmin","admin"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     items=body.get("items") or []
     if not isinstance(items,list) or not items:
         raise HTTPException(400,"No hay cambios de tiendas para guardar")
@@ -6659,7 +6659,7 @@ async def stores_batch_update(request: Request):
 @app.put("/api/stores/{store_id}")
 async def stores_update(store_id: int, request: Request):
     u=require_user(request,("superadmin","admin"))
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     with db() as con:
         old=con.execute("SELECT * FROM stores WHERE id=?",(store_id,)).fetchone()
     if not old:
@@ -7068,7 +7068,7 @@ async def upload_operations_preview(request: Request,file:UploadFile=File(...)):
 async def upload_operations_publish(request: Request):
     u=require_user(request,("superadmin","admin"))
     raise HTTPException(409,"Utiliza Carga de productividad incremental; la publicación antigua podría borrar el histórico.")
-    body="\ufeff"+"\n".join(lines)
+    body=await request.json()
     token=str(body.get("token") or "")
     meta_file=STAGING_DIR/f"{token}.json"
     payload_file=STAGING_DIR/f"{token}.payload.json"
