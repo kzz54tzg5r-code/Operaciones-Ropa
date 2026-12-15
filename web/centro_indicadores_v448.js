@@ -32,6 +32,15 @@ function setup(){
  .then(d=>{cache.set(cacheKey,d);if(activeSignature===sig&&summary.isConnected)paint(summary,payload.response,d,'')})
  .catch(e=>{console.warn('[V448] Reporte de productividad:',e);if(activeSignature===sig&&summary.isConnected)paint(summary,payload.response,null,'No se pudo consultar la captura digital; se utiliza el padrón productivo del reporte operativo.')});
 }
+function selectedPeriodDays(){
+ const req=window.OR448_CENTER_DATA?.request||{};
+ const type=norm(req.period_type),value=String(req.period_value||'');
+ if(/dia|day/.test(type))return 1;
+ if(/semana|week/.test(type))return 7;
+ if(/mes|month/.test(type)){const m=value.match(/(\d{4})[-/]?(\d{1,2})/);return m?new Date(Number(m[1]),Number(m[2]),0).getDate():30;}
+ if(/ano|año|year/.test(type)){const m=value.match(/\d{4}/),year=m?Number(m[0]):new Date().getFullYear();return (year%4===0&&year%100!==0)||year%400===0?366:365;}
+ return 1;
+}
 function dataRows(data,digital){
  const all=(Array.isArray(data?.stores)?data.stores:[]).filter(r=>r&&r.store);
  const names=new Set((data?.project_stores||[]).map(x=>norm(typeof x==='string'?x:x?.store||x?.name)).filter(Boolean));
@@ -48,6 +57,7 @@ function dataRows(data,digital){
  const configuredDailyGoal=numeric(data?.goals?.productividad_diaria);
  const apiDailyGoal=numeric(digital?.target_daily);
  const dailyGoal=(configuredDailyGoal>0?configuredDailyGoal:apiDailyGoal>0?apiDailyGoal:784);
+ const periodGoal=dailyGoal*selectedPeriodDays();
  function put(records,origin){
   for(const r of Array.isArray(records)?records:[]){
    const p=numeric(r.pieces);if(p==null||p<=0)continue;
@@ -83,7 +93,11 @@ function dataRows(data,digital){
   return {store:String(r.store),acond,ubicado,recorridos,score,
     collaborators:prod?prod.collaborators:0,
     average:prod?.collaborators?prod.pieces/prod.collaborators:null,
-     requiredCollaborators:Math.ceil(Math.max(0,numeric(r.pendiente_ubicar)||0)/dailyGoal),
+    requiredCollaborators:Math.ceil(Math.max(0,numeric(r.pendiente_ubicar)||0)/periodGoal),
+    pendingUbicar:Math.max(0,numeric(r.pendiente_ubicar)||0),
+    acondPieces:numeric(r.acondicionado)||0,
+    ubicadoPieces:numeric(r.ubicado)||0,
+    recorridosPieces:numeric(r.recorridos)||0,
     productivityPct:prod?.target>0?100*prod.pieces/prod.target:null};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
 }
@@ -95,6 +109,10 @@ function productivityGoalMetric(value){
  const state=value==null?'unknown':value>=100?'good':value>=80?'medium':'low';
  return node('span','or448-meter '+state,pct(value));
 }
+function piecesAndPercent(pieces,percentage){
+ const state=percentage==null?'unknown':percentage>=80?'good':percentage>=60?'medium':'low';
+ return node('span','or448-meter or448-pair '+state,fmt(pieces)+' · '+pct(percentage));
+}
 function renderTable(rows){
  const card=node('div','or448-table-card'),scroll=node('div','or448-scroll'),table=node('table','or448-table'),thead=node('thead'),head=node('tr');
  // V451: nunca convertir nodos HTML a cadena: el navegador mostraba
@@ -105,20 +123,22 @@ function renderTable(rows){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido adicional','Pzas prom. x Colaborador','% Productividad vs Meta','% Acond.','% Ubicado','% Recorridos']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido adicional','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];
  rows.forEach((r,i)=>{
   const tr=node('tr');
   tr.append(textCell('#'+(i+1)),textCell(r.store),metricCell(r.score),
-    metricCell(r.collaborators,true),metricCell(r.requiredCollaborators,true),metricCell(r.average,true),
+    metricCell(r.collaborators,true),metricCell(r.requiredCollaborators,true),metricCell(r.pendingUbicar,true),metricCell(r.average,true),
     (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),
-    metricCell(r.acond),metricCell(r.ubicado),metricCell(r.recorridos));
+    (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.acondPieces,r.acond));return td;})(),
+    (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.ubicadoPieces,r.ubicado));return td;})(),
+    (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.recorridosPieces,r.recorridos));return td;})();
   if(i>=10)tr.hidden=true;
   rendered.push(tr);body.append(tr);
  });
- if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=10;tr.append(td);body.append(tr);}
+ if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=11;tr.append(td);body.append(tr);}
  table.append(body);scroll.append(table);card.append(scroll);return {card,rendered};
 }
 function readout(rows){
