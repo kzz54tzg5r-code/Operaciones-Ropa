@@ -6402,15 +6402,15 @@ def download_operations_monthly_period(request: Request, start_month: str, end_m
     months=payload["months"]
     header=["Ranking","Tienda"]
     for month in months:
-        header.extend([f"{month} Acondicionado %",f"{month} Ubicado %",f"{month} Recorrido %"])
-    header.extend(["Total Acondicionado %","Total Ubicado %","Total Recorrido %","Score %"])
+        header.extend([f"{month} Acondicionado pzas.",f"{month} Ubicado pzas.",f"{month} Recorridos #"])
+    header.extend(["Total Acondicionado pzas.","Total Ubicado pzas.","Total Recorridos #","Score %"])
     lines=[",".join('"'+str(x).replace('"','""')+'"' for x in header)]
     for row in payload["stores"]:
         cells=[row["rank"],row["store"]]
         for month in months:
             item=row["months"].get(month,{})
-            cells.extend([item.get("acondicionado",""),item.get("ubicado",""),item.get("recorrido","")])
-        cells.extend([row["total_acondicionado"],row["total_ubicado"],row["total_recorrido"],row["score"]])
+            cells.extend([item.get("acond_pieces",""),item.get("ubicado_pieces",""),item.get("recorridos_pieces","")])
+        cells.extend([row["acond_pieces"],row["ubicado_pieces"],row["recorridos_pieces"],row["score"]])
         lines.append(",".join('"'+str(x).replace('"','""')+'"' for x in cells))
     body="\ufeff"+"\n".join(lines)
     filename=f"Reporte_anual_Cambios_Muertos_{months[0]}_{months[-1]}.csv"
