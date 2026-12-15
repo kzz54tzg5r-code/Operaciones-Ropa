@@ -144,8 +144,9 @@ function renderAnnual(p,data){
   const line=document.createElement('tr');
   const cell=(v,sem=false)=>{const td=document.createElement('td');td.textContent=String(v??'—');if(sem&&v!=null){const n=Number(v);td.className=n>=80?'good':n>=60?'medium':'low';}line.append(td);};
   cell(r.rank);cell(r.store);
-  data.months.forEach(m=>{const x=r.months[m]||{};cell(x.acond_pieces);cell(x.ubicado_pieces);cell(x.recorridos_pieces);});
-  cell(r.acond_pieces);cell(r.ubicado_pieces);cell(r.recorridos_pieces);cell(pct(r.score));
+  const count=v=>v==null||v===''?'—':Number.isFinite(Number(v))?Number(v).toLocaleString('es-MX',{maximumFractionDigits:0}):'—';
+  data.months.forEach(m=>{const x=r.months[m]||{};cell(count(x.acond_pieces));cell(count(x.ubicado_pieces));cell(count(x.recorridos_pieces));});
+  cell(count(r.acond_pieces));cell(count(r.ubicado_pieces));cell(count(r.recorridos_pieces));cell(pct(r.score));
   body.append(line);
  });
  if(!rows.length){const line=document.createElement('tr'),td=document.createElement('td');td.colSpan=2+data.months.length*3+4;td.textContent='Sin tiendas disponibles para el periodo.';line.append(td);body.append(line);}
