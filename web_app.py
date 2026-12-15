@@ -6313,12 +6313,15 @@ async def download_operations_monthly_period_pdf(request: Request):
     title_style.fontName = "Helvetica-Bold"
     title_style.fontSize = 12
     title_style.leading = 14
+    title_style.alignment = 1
     title_style.textColor = colors.HexColor("#173B73")
-    small = styles["BodyText"]
+    small = styles["BodyText"].clone("MonthlyBody")
+    small.alignment = 1
     small.fontName = "Helvetica"
     small.fontSize = 6.2
     small.leading = 7.2
-    head_style = styles["BodyText"]
+    head_style = styles["BodyText"].clone("MonthlyHeader")
+    head_style.alignment = 1
     head_style.fontName = "Helvetica-Bold"
     head_style.fontSize = 6.3
     head_style.leading = 7
@@ -6339,12 +6342,12 @@ async def download_operations_monthly_period_pdf(request: Request):
             p = '<font color="#617082">—</font>'
         return Paragraph(f'{number(pieces)} &nbsp; {p}', small)
 
-    headers = ["#", "Tienda", "Score %", "Colabs. con<br/>productividad",
-               "Colabs. req.<br/>adicional", "Pendiente<br/>ubicar", "Pzas. prom.<br/>colaborador",
-               "% Productividad<br/>vs meta", "Acondicionado<br/>(pzas. · %)",
+    headers = ["#", "Tienda", "Score %", "Colabs.<br/>con<br/>productividad",
+               "Colabs.<br/>requerido<br/>adicional", "Pendiente<br/>por<br/>ubicar", "Pzas. prom.<br/>x<br/>Colaborador",
+               "% Productividad<br/>vs<br/>Meta", "Acondicionado<br/>(pzas. · %)",
                "Ubicado<br/>(pzas. · %)", "Recorridos<br/>(pzas. · %)"]
-    widths_ratio = [3.5, 12, 7, 8, 8, 8, 9, 9, 11.5, 11.5, 12.5]
-    usable = page_size[0] - doc.leftMargin - doc.rightMargin
+    widths_ratio = [3, 12, 6, 8, 8, 8, 8, 8, 13, 13, 13]
+    usable = page_size[0] - doc.leftMargin - doc.rightMargin - 24
     widths = [usable * x / sum(widths_ratio) for x in widths_ratio]
     story = []
     for index, item in enumerate(month_items):
@@ -6373,7 +6376,7 @@ async def download_operations_monthly_period_pdf(request: Request):
                 pct_cell(row.get("ubicadoPieces"), row.get("ubicado")),
                 pct_cell(row.get("recorridosPieces"), row.get("recorridos")),
             ])
-        table = Table(table_data, colWidths=widths, repeatRows=1, splitByRow=0, hAlign="LEFT")
+        table = Table(table_data, colWidths=widths, repeatRows=1, splitByRow=0, hAlign="CENTER")
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#154A7F")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
