@@ -224,3 +224,22 @@
 #page-operativo .or448-summary .or448-table th:nth-child(10){width:9%!important}
 #page-operativo .or448-summary .or448-table th:nth-child(11){width:9%!important}
 #page-operativo .or448-summary .or448-meter.or448-pair{font-size:10px!important;padding:4px 2px!important}
+
+
+/* V461: conservar el color de fondo propio de cada tienda/fila.
+   Sólo el porcentaje recibe el color del semáforo; las piezas quedan neutras. */
+#page-operativo .or448-summary .or448-meter.or448-pair{
+  display:block!important;
+  background:transparent!important;
+  color:inherit!important;
+  padding:4px 2px!important;
+  border-radius:0!important;
+  font-weight:700!important;
+}
+#page-operativo .or448-summary .or448-pair .or448-pct{
+  font-weight:850!important;
+}
+#page-operativo .or448-summary .or448-pct.good{color:#008653!important}
+#page-operativo .or448-summary .or448-pct.medium{color:#b77908!important}
+#page-operativo .or448-summary .or448-pct.low{color:#d12b3b!important}
+#page-operativo .or448-summary .or448-pct.unknown{color:#617082!important}
