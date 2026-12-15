@@ -243,3 +243,17 @@
 #page-operativo .or448-summary .or448-pct.medium{color:#b77908!important}
 #page-operativo .or448-summary .or448-pct.low{color:#d12b3b!important}
 #page-operativo .or448-summary .or448-pct.unknown{color:#617082!important}
+
+.or448-period-range{margin-top:16px;padding:12px;background:#fff;border:1px solid #dce4ee;border-radius:12px}
+.or448-period-controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.or448-period-label{font-size:10px;font-weight:900;color:#667085}
+.or448-period-select{min-height:36px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#153a70;min-width:145px}
+.or448-period-button{min-height:36px;padding:7px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#123b73;font-weight:850;cursor:pointer}
+.or448-period-button.primary{background:#1769e8;color:#fff;border-color:#1769e8}
+.or448-period-status,.or448-period-foot{font-size:10px;color:#667085;margin:9px 0}
+.or448-period-month{margin-top:14px}
+.or448-period-month-title{font-size:14px;font-weight:950;color:#123b73;margin:8px 0}
+.or448-period-output .or448-grid{margin-top:8px}
+.or448-period-output .or448-table{min-width:1100px}
+.or448-period-output .or448-table thead th{position:sticky;top:0;z-index:3}
+@media(max-width:760px){.or448-period-controls>*{flex:1 1 130px}.or448-period-button{min-width:0}.or448-period-select{width:100%}}
