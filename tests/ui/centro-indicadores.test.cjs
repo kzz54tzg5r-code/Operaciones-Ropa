@@ -11,7 +11,7 @@ vm.runInNewContext(source, {window, document: {readyState: 'loading', addEventLi
 const build = window.OR448_BUILD_SUMMARY;
 const day = {period_type: 'day', period_value: '2026-12-15'};
 
-test('sin productividad medible no se solicitan refuerzos aunque haya mucho trabajo', () => {
+test('sin productividad medible se muestra toda la brecha y se valida plantilla', () => {
   const stores = [
     {store: 'A', total_pzs: 785, acondicionado: 785, ubicado: 785, pendiente_ubicar: 0},
     {store: 'B', ingresos: 785, pendiente_ubicar: 785},
@@ -19,20 +19,20 @@ test('sin productividad medible no se solicitan refuerzos aunque haya mucho trab
     {store: 'D', total_pzs: 0},
   ];
   const {rows, total} = build({stores}, null, day);
-  assert.ok(rows.every(r=>r.additionalCollaborators===null && r.productivityPct===null));
-  assert.equal(total.additionalCollaborators, 0);
+  assert.ok(rows.every(r=>r.additionalCollaborators===r.requiredCollaborators && r.productivityPct===null && r.staffingDiagnosis==='Validar plantilla'));
+  assert.equal(total.additionalCollaborators, 7);
   assert.equal(total.pendingUbicar, 785);
   assert.equal(total.collaborators, 0);
 });
 
-test('se pide solo la diferencia desde el 90% real, incluso con pendientes iguales', () => {
+test('se muestra la diferencia sin aplicar el umbral de productividad', () => {
   const request = (pieces, workload=2500) => build({
     goals:{productividad_diaria:1000},
     stores:[{store:'A', total_pzs:workload/2, pendiente_ubicar:50}],
     productivity:[{store:'A',name:'X',pieces}, {store:'A',name:'Y',pieces}],
   }, null, day).rows[0].additionalCollaborators;
-  assert.equal(request(899), 0);
-  assert.equal(request(899.9), 0); // El redondeo a 90.0% es sólo visual.
+  assert.equal(request(899), 1);
+  assert.equal(request(899.9), 1);
   assert.equal(request(900), 1);
   assert.equal(request(999), 1);
   assert.equal(request(1000), 1);
@@ -41,7 +41,7 @@ test('se pide solo la diferencia desde el 90% real, incluso con pendientes igual
   assert.equal(request(1000,1500), 0);
 });
 
-test('el umbral se evalúa por tienda y el total suma solo los refuerzos necesarios', () => {
+test('el total suma las brechas positivas por tienda y mantiene el diagnóstico', () => {
   const data = {
     goals:{productividad_diaria:1000},
     stores:[{store:'A', total_pzs:1500}, {store:'B', total_pzs:5000}],
@@ -49,14 +49,14 @@ test('el umbral se evalúa por tienda y el total suma solo los refuerzos necesar
   };
   const {total,rows}=build(data,null,day);
   assert.equal(total.productivityPct,60);
-  assert.equal(total.additionalCollaborators,2);
-  assert.equal(rows.find(r=>r.store==='B').additionalCollaborators,0);
+  assert.equal(total.additionalCollaborators,11);
+  assert.equal(rows.find(r=>r.store==='B').additionalCollaborators,9);
   const digital={use_digital:true,productivity:[
     {store:'A',employee_no:1,activity:'Acondicionado',pieces:450},
     {store:'A',employee_no:1,activity:'Ubicado',pieces:449},
     {store:'A',employee_no:1,activity:'Recolección',pieces:500},
   ]};
-  assert.equal(build(data,digital,day).total.additionalCollaborators,0);
+  assert.equal(build(data,digital,day).total.additionalCollaborators,11);
 });
 
 test('se respeta la base independiente de ubicación y la meta configurada', () => {
@@ -77,7 +77,7 @@ test('la capacidad usa días laborables del periodo y el corte de los datos', ()
   assert.equal(required('week', '2026-W50', 6), 5);
   assert.equal(required('month', '2026-05', 27), 1);
   assert.equal(required('month', '2026-12', 6, ['2026-12-07']), 5);
-  assert.equal(required('month', '2026-12', 1, ['2026-11-30']), 0);
+  assert.equal(required('month', '2026-12', 1, ['2026-11-30']), null);
   assert.equal(required('year', '2026', 313), 0);
 });
 
@@ -134,12 +134,12 @@ test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () 
  assert.equal(by.A.additionalCollaborators,4);
  assert.equal(by.A.staffingDiagnosis,'Evaluar refuerzo');
  assert.equal(by.B.requiredCollaborators,5);
- assert.equal(by.B.additionalCollaborators,0);
+ assert.equal(by.B.additionalCollaborators,4);
  assert.equal(by.B.staffingDiagnosis,'Baja productividad');
  assert.equal(by.C.requiredCollaborators,2);
- assert.equal(by.C.additionalCollaborators,null);
+ assert.equal(by.C.additionalCollaborators,2);
  assert.equal(by.C.staffingDiagnosis,'Validar plantilla');
  assert.equal(total.requiredCollaborators,12);
- assert.equal(total.additionalCollaborators,4);
+ assert.equal(total.additionalCollaborators,10);
  assert.equal(total.staffingDiagnosis,'1 por validar');
  });
