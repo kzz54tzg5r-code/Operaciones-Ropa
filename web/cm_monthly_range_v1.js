@@ -59,14 +59,16 @@ async function run(mode){
  const store=q('#operStoreSelect')?.value||'Compañía';
  try{
   const params=new URLSearchParams({start_month:start,end_month:end,store});
-  const data=await rangeJSON('/api/operations/monthly-period?'+params);
+  const selected=months().filter(m=>m>=start&&m<=end);
+  if(!selected.length)throw Error('Selecciona un periodo válido.');
+  const data=mode==='monthly'?{months:selected}:await rangeJSON('/api/operations/monthly-period?'+params);
   p.replaceChildren();
   const title=document.createElement('div');title.className='cm-range-result-head';
   const h=document.createElement('h3');h.textContent=mode==='annual'?'Reporte anual por periodo':'Resumen mensual por tiendas';
   const note=document.createElement('span');note.textContent=start+' a '+end;title.append(h,note);
   const close=document.createElement('button');close.type='button';close.textContent='Cerrar';close.addEventListener('click',()=>{p.remove();const summary=q('.or448-summary');if(summary)summary.hidden=false;});title.append(close);p.append(title);
   if(mode==='monthly')await renderMonthly(p,data);else renderAnnual(p,data);
- }catch(err){p.textContent=err.message||'Error al consultar el periodo.';}
+ }catch(err){const warning=document.createElement('p');warning.textContent=err.message||'Error al consultar el periodo.';p.append(warning);const summary=q('.or448-summary');if(summary)summary.hidden=false;}
 }
 function table(headers,rows,cls=''){
  const wrap=document.createElement('div');wrap.className='cm-range-table-wrap '+cls;
@@ -83,7 +85,8 @@ async function renderMonthly(p,data){
  for(const month of data.months){
   const cached=data.month_data?.find(x=>x.month===month)?.report;
   const params=new URLSearchParams({store,period_type:'month',period_value:month,compact:'true'});
-  let payload=cached;if(!payload){payload=await rangeJSON('/api/operations?'+params);}
+  loading.textContent='Consultando '+month+'…';
+  let payload=cached;if(!payload){try{payload=await rangeJSON('/api/operations?'+params);}catch(e){const warning=document.createElement('p');warning.textContent=month+': '+e.message+' — mes no incluido en la descarga.';p.append(warning);continue;}}
   const digitalParams=new URLSearchParams({period_type:'month',period_value:month,store});
   let digital=null;
   try{const dr=await fetch('/api/cm-productivity/report?'+digitalParams,{credentials:'same-origin',signal:AbortSignal.timeout(5000)});if(dr.ok)digital=await dr.json();}catch(_){}
@@ -120,6 +123,7 @@ async function renderMonthly(p,data){
   p.append(section);
  }
  loading.remove();
+ if(!items.length)return;
  const button=document.createElement('button');button.textContent='Descargar PDF mensual';button.type='button';button.addEventListener('click',async()=>{try{const res=await fetch('/api/operations/monthly-period.pdf',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({months:items,store})});if(!res.ok)throw Error('No se pudo generar el PDF');const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download='Resumen_mensual_'+data.months[0]+'_'+data.months.at(-1)+'.pdf';a.click();URL.revokeObjectURL(url);}catch(e){alert(e.message);}});const actions=document.createElement('div');actions.className='cm-range-downloads';actions.append(button);p.prepend(actions);
 }
 function renderAnnual(p,data){
