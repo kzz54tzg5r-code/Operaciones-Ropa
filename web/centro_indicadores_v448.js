@@ -32,8 +32,8 @@ function setup(){
  .then(d=>{cache.set(cacheKey,d);if(activeSignature===sig&&summary.isConnected)paint(summary,payload.response,d,'')})
  .catch(e=>{console.warn('[V448] Reporte de productividad:',e);if(activeSignature===sig&&summary.isConnected)paint(summary,payload.response,null,'No se pudo consultar la captura digital; se utiliza el padrón productivo del reporte operativo.')});
 }
-function selectedPeriodDays(){
- const req=window.OR448_CENTER_DATA?.request||{};
+function selectedPeriodDays(requestOverride){
+ const req=requestOverride||window.OR448_CENTER_DATA?.request||{};
  const type=norm(req.period_type),value=String(req.period_value||'');
  if(req.start_date&&req.end_date){const a=new Date(req.start_date+'T00:00:00'),b=new Date(req.end_date+'T00:00:00');if(!isNaN(a)&&!isNaN(b)&&b>=a)return Math.floor((b-a)/86400000)+1;}
  if(/dia|day/.test(type))return 1;
@@ -42,9 +42,9 @@ function selectedPeriodDays(){
  if(/ano|año|year|annual/.test(type)){const m=value.match(/\d{4}/),year=m?Number(m[0]):new Date().getFullYear();return (year%4===0&&year%100!==0)||year%400===0?366:365;}
  return 1;
 }
-function dataRows(data,digital){
+function dataRows(data,digital,requestOverride){
  const all=(Array.isArray(data?.stores)?data.stores:[]).filter(r=>r&&r.store);
- const req=window.OR448_CENTER_DATA?.request||{};
+ const req=requestOverride||window.OR448_CENTER_DATA?.request||{};
  const type=norm(req.period_type),period=String(req.period_value||'');
  const selected=norm(req.store);
  const allowed=r=>!selected||selected==='compania'||norm(r.store)===selected;
@@ -74,7 +74,7 @@ function dataRows(data,digital){
  const configuredDailyGoal=numeric(data?.goals?.productividad_diaria);
  const apiDailyGoal=numeric(digital?.target_daily);
  const dailyGoal=(configuredDailyGoal>0?configuredDailyGoal:apiDailyGoal>0?apiDailyGoal:784);
- const periodGoal=dailyGoal*selectedPeriodDays();
+ const periodGoal=dailyGoal*selectedPeriodDays(req);
  function put(records,origin){
   for(const r of Array.isArray(records)?records:[]){
    // Si la fuente entrega actividad detallada, contar sólo Acondicionado y Ubicado.
@@ -195,9 +195,91 @@ function readout(rows){
  }
  return panel;
 }
-function paint(el,data,digital,message){
+function monthLabel(value){
+ const [y,m]=value.split('-').map(Number);
+ return new Date(y,m-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});
+}
+function addPeriodRange(el,data,request){
+ const months=(data?.available_months||[]).filter(x=>/^\d{4}-\d{2}$/.test(String(x))).sort();
+ if(!months.length)return;
+ const wrap=node('section','or448-period-range');
+ const bar=node('div','or448-period-controls');
+ const start=node('select','or448-period-select'),end=node('select','or448-period-select');
+ for(const m of months){start.add(new Option(monthLabel(m),m));end.add(new Option(monthLabel(m),m));}
+ const current=String(request.period_value||'');
+ const currentIndex=months.indexOf(current);
+ const defaultStart=months[Math.max(0,months.length-8)];
+ start.value=months.includes(current)?current:defaultStart;
+ end.value=months.includes(current)?current:months[months.length-1];
+ if(currentIndex>=0&&/month|mes/.test(norm(request.period_type)))start.value=current;
+ const monthly=node('button','or448-period-button','Consultar meses');
+ const annual=node('button','or448-period-button primary','Ver anual');
+ const download=node('button','or448-period-button','Descargar anual');
+ const status=node('p','or448-period-status','Selecciona el primer y último mes del periodo.');
+ const output=node('div','or448-period-output');
+ bar.append(node('label','or448-period-label','Desde'),start,node('label','or448-period-label','Hasta'),end,monthly,annual,download);
+ wrap.append(bar,status,output);el.append(wrap);
+ let latest=null;
+ async function load(){
+  const a=start.value,b=end.value;
+  if(!a||!b||a>b){status.textContent='El mes inicial debe ser anterior o igual al mes final.';return null;}
+  const params=new URLSearchParams({start_month:a,end_month:b,store:request.store||'Compañía'});
+  status.textContent='Consultando '+monthLabel(a)+' a '+monthLabel(b)+'…';
+  const r=await fetch('/api/operations/monthly-period?'+params,{credentials:'same-origin'});
+  if(!r.ok)throw Error('No fue posible consultar el periodo (HTTP '+r.status+').');
+  const d=await r.json();latest={data:d,start:a,end:b};status.textContent='Periodo consultado: '+monthLabel(a)+' a '+monthLabel(b)+'.';return latest;
+ }
+ async function fetchMonth(month){
+  const p=new URLSearchParams({store:request.store||'Compañía',period_type:'month',period_value:month,compact:'true'});
+  if(request.area)p.set('area',request.area);if(request.activity)p.set('activity',request.activity);
+  const r=await fetch('/api/operations?'+p,{credentials:'same-origin'});
+  if(!r.ok)throw Error('No se pudo consultar '+monthLabel(month)+' (HTTP '+r.status+').');
+  const d=await r.json();
+  const dp=new URLSearchParams({period_type:'month',period_value:month,store:request.store||'Compañía'});
+  let digital=null;
+  try{const dr=await fetch('/api/cm-productivity/report?'+dp,{credentials:'same-origin});if(dr.ok)digital=await dr.json();}catch(_){}
+  return {month,data:d,digital,rows:dataRows(d,digital,{...request,period_type:'month',period_value:month})};
+ }
+ function renderMonthly(items){
+  output.replaceChildren();
+  for(const item of items){
+   const section=node('section','or448-period-month');
+   section.append(node('h3','or448-period-month-title',monthLabel(item.month)));
+   const grid=node('div','or448-grid'),table=renderTable(item.rows);
+   grid.append(table.card,readout(item.rows));section.append(grid);
+   const foot=node('p','or448-period-foot','Score: promedio de % Acondicionado, % Ubicado y % Recorridos, cada indicador topado a 100%.');
+   section.append(foot);output.append(section);
+  }
+ }
+ function renderAnnual(d){
+  output.replaceChildren();
+  const card=node('div','or448-table-card'),scroll=node('div','or448-scroll'),table=node('table','or448-table'),thead=node('thead'),top=node('tr'),sub=node('tr');
+  const addHead=(row,label,span=1)=>{const th=node('th','',label);if(span>1)th.colSpan=span;row.append(th);};
+  addHead(top,'#',2);top.firstChild.rowSpan=2;top.children[1].rowSpan=2;
+  for(const m of d.months)addHead(top,monthLabel(m),3);
+  addHead(top,'Totales',3);top.lastChild.rowSpan=1;addHead(top,'Score %');top.lastChild.rowSpan=2;
+  for(let i=0;i<d.months.length;i++)for(const h of ['Acond. %','Ubicado %','Recorrido %'])addHead(sub,h);
+  for(const h of ['Acond. %','Ubicado %','Recorrido %'])addHead(sub,h);
+  thead.append(top,sub);table.append(thead);
+  const body=node('tbody');
+  for(const row of d.stores||[]){
+   const tr=node('tr');tr.append(node('td','',row.rank),node('td','',row.store));
+   for(const m of d.months){const x=row.months?.[m]||{};for(const k of ['acondicionado','ubicado','recorrido']){const v=x[k];const td=node('td','',v==null?'—':pct(Number(v)));if(v!=null)td.classList.add(cls(Number(v)));tr.append(td);}}
+   for(const k of ['total_acondicionado','total_ubicado','total_recorrido']){const v=row[k];const td=node('td','',v==null?'—':pct(Number(v)));td.classList.add(cls(Number(v)));tr.append(td);}
+   tr.append(node('td','',pct(Number(row.score)||0)));body.append(tr);
+  }
+  if(!body.children.length){const tr=node('tr'),td=node('td','','Sin tiendas para el periodo.');td.colSpan=2+d.months.length*3+4;tr.append(td);body.append(tr);}
+  table.append(body);scroll.append(table);card.append(scroll);
+  const title=node('h3','or448-period-month-title','Resumen anual del periodo · '+monthLabel(d.months[0])+' a '+monthLabel(d.months[d.months.length-1]));
+  output.append(title,card,node('p','or448-period-foot','Totales: Acondicionado = piezas acondicionadas ÷ ingresos; Ubicado = piezas ubicadas ÷ piezas acondicionadas; Recorrido = promedio de los porcentajes mensuales. Score = promedio de los tres totales, topados a 100%.'));
+ }
+ monthly.addEventListener('click',async()=>{try{const x=await load();if(!x)return;const items=[];for(const m of x.data.months)items.push(await fetchMonth(m));renderMonthly(items);}catch(e){status.textContent=e.message;}});
+ annual.addEventListener('click',async()=>{try{const x=await load();if(x)renderAnnual(x.data);}catch(e){status.textContent=e.message;}});
+ download.addEventListener('click',()=>{const a=start.value,b=end.value;if(!a||!b||a>b){status.textContent='Revisa el rango de meses.';return;}const p=new URLSearchParams({start_month:a,end_month:b,store:request.store||'Compañía'});window.location.href='/api/operations/monthly-period.csv?'+p;});
+}
+function paint(el,data,digital,message,requestOverride){
  if(!el.isConnected)return;
- const rows=dataRows(data,digital);el.replaceChildren();
+ const rows=dataRows(data,digital,requestOverride);el.replaceChildren();
  const heading=node('div','or448-heading'),copy=node('div'),legend=node('div','or448-legend');
  copy.append(node('h3','', '▥ Resumen por tiendas · indicadores'),
   node('p','', 'Por tienda: colaboradores, pendiente por ubicar y piezas con su porcentaje de cumplimiento semaforizado.'));
@@ -217,6 +299,7 @@ function paint(el,data,digital,message){
   });foot.append(more);
  }
  el.append(foot);
+ addPeriodRange(el,data,requestOverride||window.OR448_CENTER_DATA?.request||{});
 }
 function queue(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;setup()});}
 function init(){
