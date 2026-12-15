@@ -6248,6 +6248,7 @@ def _operations_month_range_payload(request: Request, start_month: str, end_mont
                          "recorrido":recorrido,"acond_pieces":float(row.get("acondicionado") or 0),
                          "ubicado_pieces":float(row.get("ubicado") or 0),
                          "ingresos":float(row.get("ingresos") or 0),
+                         "ingresos_pieces":sum(max(0.0,float(row.get(k) or 0)) for k in ("dev_pzs","muertos","cajas","probador")),
                          "recorridos_pieces":float(row.get("recorridos") or 0),
                          "recorridos_goal":(float(payload.get("metrics",{}).get("meta_recorridos") or 0) / max(1,len(payload.get("stores") or [])))})
         # Conservar el payload compacto del mes para que el frontend pueda
@@ -6266,7 +6267,7 @@ def _operations_month_range_payload(request: Request, start_month: str, end_mont
     matrix=[]
     for name in names:
         by_month={}
-        totals={"ingresos":0.0,"acond_pieces":0.0,"ubicado_pieces":0.0,"recorridos_pieces":0.0,"recorridos_goal":0.0}
+        totals={"ingresos":0.0,"ingresos_pieces":0.0,"acond_pieces":0.0,"ubicado_pieces":0.0,"recorridos_pieces":0.0,"recorridos_goal":0.0}
         for item in month_data:
             row=next((x for x in item["rows"] if x["store"]==name),None)
             if row:
@@ -6365,6 +6366,7 @@ async def download_operations_monthly_period_pdf(request: Request):
             if isinstance(additional, (int, float)) and additional > 0:
                 additional_text = f'<font color="#007348"><b>+{additional_text}</b></font>'
             cells[4] = additional_text
+            cells.insert(8, number(row.get("ingresosPieces")))
             cells.append(escape(str(row.get("staffingDiagnosis") or "—")))
         return [Paragraph(cell, style) for cell in cells]
 
@@ -6375,7 +6377,7 @@ async def download_operations_monthly_period_pdf(request: Request):
     widths_ratio = [3, 12, 6, 8, 8, 8, 8, 8, 13, 13, 13]
     usable = page_size[0] - doc.leftMargin - doc.rightMargin - 24
     widths = [usable * x / sum(widths_ratio) for x in widths_ratio]
-    staffing_widths_ratio = [3, 10, 6, 8, 8, 8, 8, 8, 11, 11, 10, 9]
+    staffing_widths_ratio = [3, 10, 6, 8, 7, 7, 7, 8, 7, 11, 11, 10, 9]
     staffing_widths = [usable * x / sum(staffing_widths_ratio) for x in staffing_widths_ratio]
     month_names = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
                    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -6393,6 +6395,7 @@ async def download_operations_monthly_period_pdf(request: Request):
         staffing_columns = item.get("staffingColumns") == 2
         if staffing_columns:
             month_headers[4] = "Colabs.<br/>adicionales"
+            month_headers.insert(8, "Ingresos<br/>(pzas.)")
             month_headers.append("Diagnóstico<br/>plantilla")
         elif "staffingThreshold" in item:
             month_headers[4] = "Colabs.<br/>adicionales<br/>requeridos"
@@ -6446,15 +6449,15 @@ def download_operations_monthly_period(request: Request, start_month: str, end_m
     months=payload["months"]
     header=["Ranking","Tienda"]
     for month in months:
-        header.extend([f"{month} Acondicionado pzas.",f"{month} Ubicado pzas.",f"{month} Recorridos #"])
-    header.extend(["Total Acondicionado pzas.","Total Ubicado pzas.","Total Recorridos #","Score %"])
+        header.extend([f"{month} Ingresos pzas.",f"{month} Acondicionado pzas.",f"{month} Ubicado pzas.",f"{month} Recorridos #"])
+    header.extend(["Total Ingresos pzas.","Total Acondicionado pzas.","Total Ubicado pzas.","Total Recorridos #","Score %"])
     lines=[",".join('"'+str(x).replace('"','""')+'"' for x in header)]
     for row in payload["stores"]:
         cells=[row["rank"],row["store"]]
         for month in months:
             item=row["months"].get(month,{})
-            cells.extend([item.get("acond_pieces",""),item.get("ubicado_pieces",""),item.get("recorridos_pieces","")])
-        cells.extend([row["acond_pieces"],row["ubicado_pieces"],row["recorridos_pieces"],row["score"]])
+            cells.extend([item.get("ingresos_pieces",""),item.get("acond_pieces",""),item.get("ubicado_pieces",""),item.get("recorridos_pieces","")])
+        cells.extend([row["ingresos_pieces"],row["acond_pieces"],row["ubicado_pieces"],row["recorridos_pieces"],row["score"]])
         lines.append(",".join('"'+str(x).replace('"','""')+'"' for x in cells))
     body="\ufeff"+"\n".join(lines)
     filename=f"Reporte_anual_Cambios_Muertos_{months[0]}_{months[-1]}.csv"
