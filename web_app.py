@@ -920,6 +920,39 @@ def project_store_names(active_only: bool = True):
     """Tiendas seleccionadas explícitamente como Proyecto."""
     return [str(r["name"]) for r in get_project_stores(active_only=active_only, project_only=True)]
 
+def project_store_launches():
+    """Padrón histórico para reportes mensuales de Cambios y Muertos.
+    La cohorte original conserva su fecha histórica; Puebla Sur inicia en agosto
+    de 2026. El resto de tiendas se incorpora el 15/11/2026.
+    El historial de cambios prevalece cuando registra una incorporación previa.
+    """
+    cutoff = "2026-11-15"
+    launches = {str(name): ("2026-08-01" if str(name).strip().casefold() == "puebla sur" else "2000-01-01")
+                for name in PROJECT_STORES}
+    try:
+        with db() as con:
+            rows = con.execute(
+                "SELECT store_id,old_name,new_name,old_project,new_project,changed_at "
+                "FROM store_history ORDER BY id ASC"
+            ).fetchall()
+            store_rows = con.execute("SELECT id,name FROM stores").fetchall()
+        names_by_id = {int(r["id"]): str(r["name"]) for r in store_rows}
+        for row in rows:
+            if row["new_project"] is None or int(row["new_project"] or 0) != 1:
+                continue
+            stamp = str(row["changed_at"] or "")[:10]
+            if not stamp or stamp >= cutoff:
+                continue
+            name = names_by_id.get(int(row["store_id"] or 0), str(row["new_name"] or row["old_name"] or "").strip())
+            if not name:
+                continue
+            previous = launches.get(name)
+            if previous is None or stamp < previous:
+                launches[name] = stamp
+    except Exception as exc:
+        print(f"[PROJECT-LAUNCHES] historial no disponible: {type(exc).__name__}: {exc}", flush=True)
+    return [{"store": name, "launch_date": stamp} for name, stamp in sorted(launches.items(), key=lambda x: x[0].casefold())]
+
 def get_store_history(limit: int = 200):
     with db() as con:
         rows=con.execute(
@@ -6175,6 +6208,7 @@ def operations(
         "conversion_detail":conv_detail[:200] if compact else conv_detail[:500],
         "goals":goals,"previous":previous,
         "project_stores":project_store_names(True),
+        "project_store_launches":project_store_launches(),
     }
     if compact:
         # Mantener un número pequeño de variantes para no crecer indefinidamente.
