@@ -143,3 +143,14 @@ test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () 
  assert.equal(total.additionalCollaborators,10);
  assert.equal(total.staffingDiagnosis,'1 por validar');
  });
+
+ test('muestra excedentes negativos sin descontarlos del total adicional', () => {
+  const {rows,total}=build({goals:{productividad_diaria:1000},stores:[
+    {store:'A',total_pzs:1000},{store:'B',total_pzs:1500},{store:'C',total_pzs:500}
+  ],productivity:[{store:'A',name:'X',pieces:800},{store:'A',name:'Y',pieces:900},{store:'A',name:'Z',pieces:700},{store:'B',name:'X',pieces:600}]},null,day);
+  const by=Object.fromEntries(rows.map(r=>[r.store,r]));
+  assert.equal(by.A.additionalCollaborators,-1);
+  assert.equal(by.B.additionalCollaborators,2);
+  assert.equal(by.C.additionalCollaborators,1);
+  assert.equal(total.additionalCollaborators,3);
+ });
