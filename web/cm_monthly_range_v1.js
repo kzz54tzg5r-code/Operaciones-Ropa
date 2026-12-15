@@ -97,7 +97,7 @@ async function renderMonthly(p,data){
   const heading=document.createElement('h4');heading.textContent=new Date(Number(item.month.slice(0,4)),Number(item.month.slice(5,7))-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});section.append(heading);
   const wrap=document.createElement('div');wrap.className='cm-range-table-wrap';
   const t=document.createElement('table');t.className='cm-range-full-table';
-  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nadicionales\nrequeridos','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos'];
+  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nrequeridos','Colabs.\nadicionales','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla'];
   const thead=document.createElement('thead'),hr=document.createElement('tr');
   headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th);});thead.append(hr);t.append(thead);
   const body=document.createElement('tbody');
@@ -109,12 +109,12 @@ async function renderMonthly(p,data){
    const tr=document.createElement('tr');
    add(tr,rank);add(tr,r.store);
    add(tr,percent(r.score),r.score==null?'':r.score>=80?'good':r.score>=60?'medium':'low');
-   add(tr,count(r.collaborators));add(tr,count(r.requiredCollaborators));add(tr,count(r.pendingUbicar));add(tr,count(r.average));
+   add(tr,count(r.collaborators));add(tr,count(r.requiredCollaborators));add(tr,r.additionalCollaborators>0?'+'+count(r.additionalCollaborators):count(r.additionalCollaborators),r.additionalCollaborators>0?'good':'');add(tr,count(r.pendingUbicar));add(tr,count(r.average));
    add(tr,percent(r.productivityPct),r.productivityPct==null?'':r.productivityPct>=100?'good':r.productivityPct>=80?'medium':'low');
    pair(tr,r.acondPieces,r.acond);
    pair(tr,r.ubicadoPieces,r.ubicado);
-   pair(tr,r.recorridosPieces,r.recorridos);
-   if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
+   pair(tr,r.recorridosPieces,r.recorridos);add(tr,r.staffingDiagnosis||'—');
+   if(r.staffingDetail){tr.cells[4].title=r.staffingDetail;tr.cells[5].title=r.staffingDetail;}
    return tr;
   }
   item.rows.forEach((r,i)=>body.append(storeLine(r,String(i+1))));
