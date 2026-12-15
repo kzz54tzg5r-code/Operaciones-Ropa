@@ -112,7 +112,10 @@ function productivityGoalMetric(value){
 }
 function piecesAndPercent(pieces,percentage){
  const state=percentage==null?'unknown':percentage>=80?'good':percentage>=60?'medium':'low';
- return node('span','or448-meter or448-pair '+state,fmt(pieces)+' · '+pct(percentage));
+ const value=node('span','or448-pair');
+ value.append(document.createTextNode(fmt(pieces)+' · '));
+ value.append(node('span','or448-pct '+state,pct(percentage)));
+ return value;
 }
 function renderTable(rows){
  const card=node('div','or448-table-card'),scroll=node('div','or448-scroll'),table=node('table','or448-table'),thead=node('thead'),head=node('tr');
