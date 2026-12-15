@@ -1,10 +1,14 @@
 /* Reportes por rango mensual de Cambios y Muertos. */
 (()=>{'use strict';
 if(window.__cmMonthlyRangeV1)return;window.__cmMonthlyRangeV1=true;
-const q=s=>document.querySelector(s),norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-const months=()=>{const sel=q('#operPeriodSelect');if(!sel)return[];return [...sel.options].map(o=>String(o.value||'')).filter(v=>/^\d{4}-\d{2}$/.test(v)).sort();};
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const q=s=>document.querySelector(s);
+const months=()=>{const sel=q('#operPeriodSelect');if(!sel)return[];return [...sel.options].map(o=>String(o.value||'')).filter(v=>/^\\d{4}-\\d{2}$/.test(v)).sort();};
 const pct=n=>n==null||n===''?'—':Number(n).toFixed(1)+'%';
+let observedPeriod=null,periodObserver=null,rootObserver=null,scheduled=false;
+function queueInstall(){
+ if(scheduled)return;scheduled=true;
+ requestAnimationFrame(()=>{scheduled=false;install();});
+}
 function install(){
  const bar=q('#operativoPeriodBar'),host=q('#operativoDynamicContent');
  if(!bar||!host)return;
@@ -15,11 +19,23 @@ function install(){
   bar.insertAdjacentElement('afterend',controls);
   controls.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;run(b.id==='cmRangeAnnual'?'annual':'monthly');});
  }
+ const source=q('#operPeriodSelect');
+ if(source&&source!==observedPeriod){
+  if(periodObserver)periodObserver.disconnect();
+  observedPeriod=source;
+  periodObserver=new MutationObserver(queueInstall);
+  periodObserver.observe(source,{childList:true});
+ }
  const list=months();if(!list.length)return;
  for(const id of ['cmRangeStart','cmRangeEnd']){
-  const sel=q('#'+id),current=sel.value,fragment=document.createDocumentFragment();
-  list.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;fragment.append(o);});
-  sel.replaceChildren(fragment);sel.value=list.includes(current)?current:(id==='cmRangeStart'?list[0]:list[list.length-1]);
+  const sel=q('#'+id),current=sel.value;
+  const existing=[...sel.options].map(o=>o.value);
+  if(existing.length!==list.length||existing.some((v,i)=>v!==list[i])){
+   const fragment=document.createDocumentFragment();
+   list.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;fragment.append(o);});
+   sel.replaceChildren(fragment);
+  }
+  sel.value=list.includes(current)?current:(id==='cmRangeStart'?list[0]:list[list.length-1]);
  }
 }
 function panel(){let p=q('#cmMonthlyRangeResult');if(!p){p=document.createElement('section');p.id='cmMonthlyRangeResult';(q('#operativoDynamicContent')||q('#operativoPeriodBar')).append(p);}return p;}
@@ -79,8 +95,18 @@ const css=document.createElement('style');css.textContent=`
 #cmMonthlyRangeResult{margin:10px 0;padding:12px;background:#fff;border:1px solid #dce4ee;border-radius:11px}
 .cm-range-result-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:9px}.cm-range-result-head h3{font-size:14px;margin:0;color:#123b73}.cm-range-result-head span{font-size:10px;color:#68788d}.cm-range-result-head button{margin-left:auto;border:1px solid #d3dce7;background:#fff;border-radius:7px;padding:6px 9px}
 .cm-range-table-wrap{max-width:100%;overflow:auto;border:1px solid #dce4ee;border-radius:8px}.cm-range-table-wrap table{border-collapse:collapse;min-width:650px;width:100%;font-size:10px}.cm-range-table-wrap th{position:sticky;top:0;background:#123b73;color:#fff;padding:8px;white-space:nowrap;text-align:left}.cm-range-table-wrap td{padding:7px 8px;border-bottom:1px solid #e8edf3;white-space:nowrap}.cm-range-table-wrap tbody tr:nth-child(even){background:#f6f9fc}.cm-range-annual table{min-width:max-content}.cm-range-downloads{display:flex;justify-content:flex-end;margin-top:9px}.cm-range-loading{font-size:11px;color:#56657a}
-`;document.head.append(css);
-new MutationObserver(()=>install()).observe(document.documentElement,{childList:true,subtree:true});
-document.addEventListener('change',e=>{if(e.target?.id==='operPeriodSelect')install();});
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
+`;
+document.head.append(css);
+function boot(){
+ if(rootObserver)rootObserver.disconnect();
+ install();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});
+else boot();
+rootObserver=new MutationObserver(()=>{
+ if(q('#operativoPeriodBar')&&q('#operativoDynamicContent')){rootObserver.disconnect();queueInstall();}
+});
+if(!q('#operativoPeriodBar')||!q('#operativoDynamicContent'))
+ rootObserver.observe(document.documentElement,{childList:true,subtree:true});
+document.addEventListener('change',e=>{if(e.target?.id==='operPeriodSelect')queueInstall();});
 })();
