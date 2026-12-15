@@ -1,3 +1,17 @@
+async function rangeJSON(url){
+ let last;
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   const r=await fetch(url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(90000)});
+   if(r.status===401||r.status===403||r.redirected)throw Object.assign(new Error('Sesión no disponible. Vuelve a iniciar sesión.'),{permanent:true});
+   if(!r.headers.get('content-type')?.includes('json'))throw Error('El servidor devolvió una respuesta temporal no válida (HTTP '+r.status+').');
+   const data=await r.json();
+   if(!r.ok)throw Object.assign(new Error(data.detail||'Error HTTP '+r.status),{permanent:r.status<500});
+   return data;
+  }catch(e){last=e;if(e.permanent)throw e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));}
+ }
+ throw last;
+}
 /* Reportes por rango mensual de Cambios y Muertos. */
 (()=>{'use strict';
 if(window.__cmMonthlyRangeV1)return;window.__cmMonthlyRangeV1=true;
@@ -45,8 +59,7 @@ async function run(mode){
  const store=q('#operStoreSelect')?.value||'Compañía';
  try{
   const params=new URLSearchParams({start_month:start,end_month:end,store});
-  const res=await fetch('/api/operations/monthly-period?'+params,{credentials:'same-origin'});
-  const data=await res.json();if(!res.ok)throw Error(data.detail||'No fue posible generar el reporte.');
+  const data=await rangeJSON('/api/operations/monthly-period?'+params);
   p.replaceChildren();
   const title=document.createElement('div');title.className='cm-range-result-head';
   const h=document.createElement('h3');h.textContent=mode==='annual'?'Reporte anual por periodo':'Resumen mensual por tiendas';
@@ -70,7 +83,7 @@ async function renderMonthly(p,data){
  for(const month of data.months){
   const cached=data.month_data?.find(x=>x.month===month)?.report;
   const params=new URLSearchParams({store,period_type:'month',period_value:month,compact:'true'});
-  let payload=cached;if(!payload){const response=await fetch('/api/operations?'+params,{credentials:'same-origin'});payload=await response.json();if(!response.ok)throw Error(payload.detail||('No se pudo consultar '+month));}
+  let payload=cached;if(!payload){payload=await rangeJSON('/api/operations?'+params);}
   const digitalParams=new URLSearchParams({period_type:'month',period_value:month,store});
   let digital=null;
   try{const dr=await fetch('/api/cm-productivity/report?'+digitalParams,{credentials:'same-origin',signal:AbortSignal.timeout(5000)});if(dr.ok)digital=await dr.json();}catch(_){}
