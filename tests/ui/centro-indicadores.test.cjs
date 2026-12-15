@@ -19,8 +19,8 @@ test('sin productividad medible no se solicitan refuerzos aunque haya mucho trab
     {store: 'D', total_pzs: 0},
   ];
   const {rows, total} = build({stores}, null, day);
-  assert.ok(rows.every(r=>r.requiredCollaborators===0 && r.productivityPct===null));
-  assert.equal(total.requiredCollaborators, 0);
+  assert.ok(rows.every(r=>r.additionalCollaborators===null && r.productivityPct===null));
+  assert.equal(total.additionalCollaborators, 0);
   assert.equal(total.pendingUbicar, 785);
   assert.equal(total.collaborators, 0);
 });
@@ -30,7 +30,7 @@ test('se pide solo la diferencia desde el 90% real, incluso con pendientes igual
     goals:{productividad_diaria:1000},
     stores:[{store:'A', total_pzs:workload/2, pendiente_ubicar:50}],
     productivity:[{store:'A',name:'X',pieces}, {store:'A',name:'Y',pieces}],
-  }, null, day).rows[0].requiredCollaborators;
+  }, null, day).rows[0].additionalCollaborators;
   assert.equal(request(899), 0);
   assert.equal(request(899.9), 0); // El redondeo a 90.0% es sólo visual.
   assert.equal(request(900), 1);
@@ -49,30 +49,30 @@ test('el umbral se evalúa por tienda y el total suma solo los refuerzos necesar
   };
   const {total,rows}=build(data,null,day);
   assert.equal(total.productivityPct,60);
-  assert.equal(total.requiredCollaborators,2);
-  assert.equal(rows.find(r=>r.store==='B').requiredCollaborators,0);
+  assert.equal(total.additionalCollaborators,2);
+  assert.equal(rows.find(r=>r.store==='B').additionalCollaborators,0);
   const digital={use_digital:true,productivity:[
     {store:'A',employee_no:1,activity:'Acondicionado',pieces:450},
     {store:'A',employee_no:1,activity:'Ubicado',pieces:449},
     {store:'A',employee_no:1,activity:'Recolección',pieces:500},
   ]};
-  assert.equal(build(data,digital,day).total.requiredCollaborators,0);
+  assert.equal(build(data,digital,day).total.additionalCollaborators,0);
 });
 
 test('se respeta la base independiente de ubicación y la meta configurada', () => {
   const stores = [{store: 'A', total_pzs: 100, total_para_ubicar: 450, pendiente_ubicar: 0}];
   const data = {stores, goals: {productividad_diaria: 500}, productivity:[{store:'A',name:'X',pieces:450}]};
-  assert.equal(build(data, null, day).total.requiredCollaborators, 1);
+  assert.equal(build(data, null, day).total.additionalCollaborators, 1);
   stores[0].total_para_ubicar = 0;
   stores[0].total_pzs = 500;
-  assert.equal(build(data, null, day).total.requiredCollaborators, 0);
+  assert.equal(build(data, null, day).total.additionalCollaborators, 0);
 });
 
 test('la capacidad usa días laborables del periodo y el corte de los datos', () => {
   const stores = [{store: 'Vallejo', total_pzs: 12000}];
   const required = (period_type, period_value, days, available_dates=[]) =>
     build({stores, available_dates, productivity:[{store:'Vallejo',name:'X',pieces:784*days}]},
-      null, {period_type, period_value}).total.requiredCollaborators;
+      null, {period_type, period_value}).total.additionalCollaborators;
   assert.equal(required('day', '2026-12-01', 1), 30);
   assert.equal(required('week', '2026-W50', 6), 5);
   assert.equal(required('month', '2026-05', 27), 1);
@@ -99,7 +99,7 @@ test('totales ponderados sobre el filtro y por tienda, sin duplicar las capturas
   const request = {period_type:'month', period_value:'2026-05', store:'Compañía'};
   const {rows, total} = build(data, digital, request);
   assert.equal(rows.length, 2);
-  assert.equal(total.requiredCollaborators, 0);
+  assert.equal(total.additionalCollaborators, 0);
   assert.equal(total.collaborators, 3);
   assert.equal(total.average, 100);
   assert.equal(total.productivityPct, 100*300/(784*27*3));
@@ -117,10 +117,29 @@ test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () 
   const stores = Array.from({length:17}, (_,i) => ({store:'Tienda '+i, total_pzs:784, pendiente_ubicar:1}));
   const productivity = stores.map(r=>({store:r.store,name:'X',pieces:784}));
   const {total} = build({stores,productivity}, null, day);
-  assert.equal(total.requiredCollaborators, 17);
+  assert.equal(total.additionalCollaborators, 17);
   assert.equal(total.pendingUbicar, 17);
   assert.equal(total.average, 784);
   assert.equal(total.productivityPct, 100);
   assert.equal(build({stores}, null, day).total.productivityPct, null);
   assert.equal(build({stores:[]}, null, day).total, null);
 });
+
+ test('distingue plantilla teórica, refuerzo y diagnóstico, incluso sin capturas', () => {
+ const {rows,total}=build({goals:{productividad_diaria:1000},stores:[
+ {store:'A',total_pzs:2500},{store:'B',total_pzs:2500},{store:'C',total_pzs:1000}
+ ],productivity:[{store:'A',name:'X',pieces:900},{store:'B',name:'Y',pieces:650}]},null,day);
+ const by=Object.fromEntries(rows.map(r=>[r.store,r]));
+ assert.equal(by.A.requiredCollaborators,5);
+ assert.equal(by.A.additionalCollaborators,4);
+ assert.equal(by.A.staffingDiagnosis,'Evaluar refuerzo');
+ assert.equal(by.B.requiredCollaborators,5);
+ assert.equal(by.B.additionalCollaborators,0);
+ assert.equal(by.B.staffingDiagnosis,'Baja productividad');
+ assert.equal(by.C.requiredCollaborators,2);
+ assert.equal(by.C.additionalCollaborators,null);
+ assert.equal(by.C.staffingDiagnosis,'Validar plantilla');
+ assert.equal(total.requiredCollaborators,12);
+ assert.equal(total.additionalCollaborators,4);
+ assert.equal(total.staffingDiagnosis,'1 por validar');
+ });
