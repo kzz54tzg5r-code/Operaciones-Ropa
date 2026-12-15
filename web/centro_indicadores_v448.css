@@ -338,3 +338,15 @@
 #page-operativo .or448-summary .or448-table th:nth-child(11),#page-operativo .or448-month-block .or448-table th:nth-child(11),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(11){width:10%!important}
 #page-operativo .or448-summary .or448-table th:nth-child(12),#page-operativo .or448-month-block .or448-table th:nth-child(12),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(12){width:9%!important}
 #page-operativo .or448-summary .or448-table th:nth-child(13),#page-operativo .or448-month-block .or448-table th:nth-child(13),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(13){width:8%!important}
+
+/* Reporte anual: ingresos de cada mes y del acumulado en amarillo.
+   Cada bloque tiene cuatro indicadores; el primero es Ingresos.
+   El Score final y los mensajes de tabla vacía se excluyen. */
+#cmMonthlyRangeResult .cm-annual-month-blocks thead tr:nth-child(2) th:nth-child(4n+1),
+#page-operativo .cm-annual-month-blocks thead tr:nth-child(2) th:nth-child(4n+1){
+  background:#f4d35e!important;color:#173b70!important;font-weight:800!important;
+}
+#cmMonthlyRangeResult .cm-annual-month-blocks tbody td:nth-child(4n+3):not(:last-child):not([colspan]),
+#page-operativo .cm-annual-month-blocks tbody td:nth-child(4n+3):not(:last-child):not([colspan]){
+  background:#fff1b8!important;color:#173b70!important;font-weight:800!important;
+}
