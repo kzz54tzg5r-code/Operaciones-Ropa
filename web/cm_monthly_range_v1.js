@@ -2,7 +2,7 @@
 (()=>{'use strict';
 if(window.__cmMonthlyRangeV1)return;window.__cmMonthlyRangeV1=true;
 const q=s=>document.querySelector(s);
-const months=()=>{const sel=q('#operPeriodSelect');if(!sel)return[];return [...sel.options].map(o=>String(o.value||'')).filter(v=>/^\\d{4}-\\d{2}$/.test(v)).sort();};
+const months=()=>{const sel=q('#operPeriodSelect');if(!sel)return[];return [...sel.options].map(o=>String(o.value||'')).filter(v=>/^\d{4}-\d{2}$/.test(v)).sort();};
 const pct=n=>n==null||n===''?'—':Number(n).toFixed(1)+'%';
 let observedPeriod=null,periodObserver=null,rootObserver=null,scheduled=false;
 function queueInstall(){
