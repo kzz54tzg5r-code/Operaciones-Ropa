@@ -96,19 +96,27 @@ def test_card_does_not_exceed_100_even_if_table_does():
 
 
 
-def test_monday_resets_previous_sunday_balance_without_losing_new_activity():
+def test_monday_uses_each_sunday_balance_once_before_subtracting_progress():
     report = _daily_detail()
+    report["stores"][0]["pendiente_anterior_ubicar"] = 100  # Puebla Sur
     report = reconcile_result(report, (), "day", "2026-10-26")  # lunes ISO W44
-    assert report["metrics"]["pendiente_anterior"] == 0
-    assert report["metrics"]["total_pzs"] == 2739  # DEV + Muertos + Probador + Cajas
-    assert all(r["pendiente_anterior"] == 0 for r in report["stores"])
-    assert report["metrics"]["pendiente_acondicionar"] == 1870
-    assert report["metrics"]["pendiente_ubicar"] == 1210
+    assert report["metrics"]["pendiente_anterior"] == 14563
+    assert report["metrics"]["total_pzs"] == 2739 + 14563
+    assert sum(r["total_para_ubicar"] for r in report["stores"]) == 2739 + 100
+    assert report["metrics"]["pendiente_acondicionar"] == 16246
+    assert report["metrics"]["pendiente_ubicar"] == 1310
+    rows = {r["store"]: r for r in report["stores"]}
+    assert rows["Puebla Sur"]["total_pzs"] == 508 + 2413
+    assert rows["Puebla Sur"]["total_para_ubicar"] == 508 + 100
+    assert rows["Puebla Sur"]["pendiente_ubicar"] == 608 - 404
+    assert rows["Arco Norte"]["pendiente_ubicar"] == 0
+    assert rows["Arco Norte"]["total_para_ubicar"] == 413
 
-    # Reconciliar sobre la misma respuesta cacheada NO reintroduce el domingo.
+    # Reconciliar sobre la misma respuesta no debe duplicar la apertura.
     again = reconcile_result(report, (), "day", "2026-10-26")
-    assert again["metrics"]["total_pzs"] == 2739
-    assert again["metrics"]["pendiente_anterior"] == 0
+    assert again["metrics"]["total_pzs"] == 17302
+    assert again["metrics"]["pendiente_anterior"] == 14563
+    assert sum(r["total_para_ubicar"] for r in again["stores"]) == 2839
 
 
 def test_tuesday_to_sunday_retains_same_week_opening_pending():
@@ -128,8 +136,10 @@ def test_iso_week_and_month_do_not_readd_daily_carryover():
     for report in (week, month, year):
         assert report["metrics"]["pendiente_anterior"] == 0
         assert report["metrics"]["total_pzs"] == 2739
+        assert sum(r["total_para_ubicar"] for r in report["stores"]) == 2739
         assert all(r["pendiente_anterior"] == 0 for r in report["stores"])
-    assert reconcile_result(_daily_detail(), (), "all", "", "2026-10-26", "2026-10-26")["metrics"]["pendiente_anterior"] == 0
+    # Un rango de un solo día conserva el saldo inicial también en lunes.
+    assert reconcile_result(_daily_detail(), (), "all", "", "2026-10-26", "2026-10-26")["metrics"]["pendiente_anterior"] == 14563
     assert reconcile_result(_daily_detail(), (), "all", "", "2026-10-27", "2026-10-27")["metrics"]["pendiente_anterior"] == 14563
     assert reconcile_result(_daily_detail(), (), "all", "", "2026-10-26", "2026-11-01")["metrics"]["pendiente_anterior"] == 0
 

@@ -1,5 +1,4 @@
-/* V448: tabla de indicadores por tiendas y productividad real.
-   El PDF y las tablas originales no se modifican. */
+/* Centro Operativo: indicadores por tienda y consolidado del periodo. */
 (function(){
 'use strict';
 if(window.OR448_SUMMARY_INSTALLED)return;
@@ -42,7 +41,27 @@ function selectedPeriodDays(requestOverride){
  if(/ano|año|year|annual/.test(type)){const m=value.match(/\d{4}/),year=m?Number(m[0]):new Date().getFullYear();return (year%4===0&&year%100!==0)||year%400===0?366:365;}
  return 1;
 }
-function dataRows(data,digital,requestOverride){
+const scoreOf=(a,u,r)=>[a,u,r].reduce((sum,v)=>sum+Math.min(100,Math.max(0,v)),0)/3;
+const ratio=(n,d)=>d>0?100*n/d:0;
+function totalRow(rows){
+ if(!rows.length)return null;
+ // Consolidar sobre las mismas tiendas del ranking, incluidas las que están
+ // después de la décima. Nunca sumar porcentajes ni promedios redondeados.
+ const sum=key=>rows.reduce((n,row)=>n+row[key],0);
+ const totalPieces=sum('totalPieces'),routeGoal=sum('routeGoal');
+ const acondPieces=sum('acondPieces'),ubicadoPieces=sum('ubicadoPieces'),recorridosPieces=sum('recorridosPieces');
+ const acond=ratio(acondPieces,totalPieces),ubicado=ratio(ubicadoPieces,totalPieces),recorridos=ratio(recorridosPieces,routeGoal);
+ const collaborators=sum('collaborators'),pieces=sum('productivityPieces'),target=sum('productivityGoal');
+ return {
+  store:'Total ('+rows.length+(rows.length===1?' tienda)':' tiendas)'),
+  score:scoreOf(acond,ubicado,recorridos),collaborators,
+  requiredCollaborators:rows.some(r=>r.requiredCollaborators==null)?null:sum('requiredCollaborators'),
+  pendingUbicar:sum('pendingUbicar'),average:collaborators?pieces/collaborators:null,
+  productivityPct:target>0?ratio(pieces,target):null,
+  acondPieces,acond,ubicadoPieces,ubicado,recorridosPieces,recorridos
+ };
+}
+function buildSummary(data,digital,requestOverride){
  const all=(Array.isArray(data?.stores)?data.stores:[]).filter(r=>r&&r.store);
  const req=requestOverride||window.OR448_CENTER_DATA?.request||{};
  const type=norm(req.period_type),period=String(req.period_value||'');
@@ -66,12 +85,13 @@ function dataRows(data,digital,requestOverride){
  const byName=all.filter(r=>(!names.size||names.has(norm(r.store)))&&allowed(r));
  const stores=byName;
  const goals=numeric(data?.metrics?.meta_recorridos);
- const storeGoal=goals&&stores.length?goals/stores.length:null;
- const routes=new Map((data?.score_by_store||[]).filter(r=>r&&r.store).map(r=>[norm(r.store),numeric(r.recorridos_pct)]));
+ const storeGoal=goals&&all.length?goals/all.length:0;
+ const routes=new Map((data?.score_by_store||[]).filter(r=>r&&r.store).map(r=>[norm(r.store),r]));
  // Una persona se cuenta una vez por tienda. Si hay captura digital en la
  // tienda, se sustituye la lectura Excel de esa tienda: nunca se suman ambas.
  const people=new Map();
- const dailyGoal=784;
+ const configuredGoal=numeric(data?.goals?.productividad_diaria);
+ const dailyGoal=configuredGoal>0?configuredGoal:784;
  const coverage=(data?.available_dates||[]).map(String).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort().at(-1);
  let days=selectedPeriodDays(req);
  let start=req.start_date||'';
@@ -91,10 +111,7 @@ function dataRows(data,digital,requestOverride){
    const st=norm(r.store),person=norm(r.employee_no||r.name||r.employee_name);
    if(!st||!person)continue;
    const key=st+'|'+person;
-   const days=Math.max(1,numeric(r.days)||1);
-   const sourceTarget=numeric(r.target);
-   const target=periodGoal;
-   if(!people.has(key))people.set(key,{store:st,pieces:p,days,target,origin});
+   if(!people.has(key))people.set(key,{store:st,pieces:p});
    else if(activity)people.get(key).pieces+=p;
   }
  }
@@ -107,29 +124,42 @@ function dataRows(data,digital,requestOverride){
  }
  const totals=new Map();
  for(const person of people.values()){
-  const agg=totals.get(person.store)||{collaborators:0,pieces:0,days:0,target:0};
-  agg.collaborators++;agg.pieces+=person.pieces;agg.days+=person.days;agg.target+=person.target;
+  const agg=totals.get(person.store)||{collaborators:0,pieces:0};
+  agg.collaborators++;agg.pieces+=person.pieces;
   totals.set(person.store,agg);
  }
- return stores.map(r=>{
-  const key=norm(r.store),total=numeric(r.total_pzs)??numeric(r.ingresos)??0;
+ const rows=stores.map(r=>{
+  const key=norm(r.store),total=Math.max(0,numeric(r.total_pzs)??numeric(r.ingresos)??0);
+  // Una pieza requiere dos operaciones. Usar la base de cada etapa antes
+  // de descontar lo realizado y redondear una sola vez por tienda.
+  const toLocate=Math.max(0,numeric(r.total_para_ubicar)??total);
+  const workload=total+toLocate;
+  const requiredCollaborators=workload===0?0:periodGoal>0?Math.ceil(workload/periodGoal):null;
   const acond=numeric(r.pct_acondicionado)??(total?100*(numeric(r.acondicionado)||0)/total:0);
   const ubicado=numeric(r.pct_ubicado)??(total?100*(numeric(r.ubicado)||0)/total:0);
-  const recorridos=routes.get(key)??(storeGoal?100*(numeric(r.recorridos)||0)/storeGoal:0);
-  const score=[acond,ubicado,recorridos].reduce((sum,v)=>sum+Math.min(100,Math.max(0,v)),0)/3;
-  const prod=totals.get(key);
-  return {store:String(r.store),acond,ubicado,recorridos,score,
-    collaborators:prod?prod.collaborators:0,
-    average:prod?.collaborators?prod.pieces/prod.collaborators:null,
-    requiredCollaborators:periodGoal>0?Math.ceil(Math.max(0,numeric(r.pendiente_ubicar)||0)/periodGoal):0,
+  const route=routes.get(key),routeGoal=numeric(route?.recorridos_goal)??storeGoal;
+  const recorridos=numeric(route?.recorridos_pct)??ratio(numeric(r.recorridos)||0,routeGoal);
+  const score=scoreOf(acond,ubicado,recorridos);
+  const {collaborators=0,pieces=0}=totals.get(key)||{};
+  const productivityGoal=collaborators*periodGoal;
+  return {store:String(r.store),acond,ubicado,recorridos,score,collaborators,
+    totalPieces:total,routeGoal,productivityPieces:pieces,productivityGoal,
+    average:collaborators?pieces/collaborators:null,requiredCollaborators,
+    staffingDetail:fmt(total)+' para habilitar + '+fmt(toLocate)+' para ubicar. Capacidad por colaborador de '+fmt(periodGoal)+' en el periodo.',
     pendingUbicar:Math.max(0,numeric(r.pendiente_ubicar)||0),
     acondPieces:numeric(r.acondicionado)||0,
     ubicadoPieces:numeric(r.ubicado)||0,
     recorridosPieces:numeric(r.recorridos)||0,
-    productivityPct:prod?.target>0?100*prod.pieces/prod.target:null};
+    productivityPct:productivityGoal>0?ratio(pieces,productivityGoal):null};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
+ const note=periodGoal>0
+  ? 'Colabs. requeridos = (piezas a habilitar + piezas a ubicar) ÷ ('+fmt(dailyGoal)+' × '+workdays+
+    (workdays===1?' día laborable':' días laborables')+'). Se redondea hacia arriba por tienda.'
+  : 'El periodo aún no tiene días laborables con cobertura para calcular los colaboradores requeridos.';
+ return {rows,total:totalRow(rows),note};
 }
-window.OR448_BUILD_ROWS=(data,digital,request)=>dataRows(data,digital,request);
+window.OR448_BUILD_SUMMARY=buildSummary;
+window.OR448_BUILD_ROWS=(data,digital,request)=>buildSummary(data,digital,request).rows;
 function metric(value,productivity=false){
  return node('span','or448-meter '+(productivity?'productivity':cls(value)),productivity?fmt(value):pct(value));
 }
@@ -145,7 +175,7 @@ function piecesAndPercent(pieces,percentage){
  value.append(node('span','or448-pct '+state,pct(percentage)));
  return value;
 }
-function renderTable(rows){
+function renderTable({rows,total}){
  const card=node('div','or448-table-card'),scroll=node('div','or448-scroll'),table=node('table','or448-table'),thead=node('thead'),head=node('tr');
  // V451: nunca convertir nodos HTML a cadena: el navegador mostraba
  // literalmente "[object HTMLSpanElement]" en las columnas del resumen.
@@ -155,23 +185,30 @@ function renderTable(rows){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido adicional','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. requeridos','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];
- rows.forEach((r,i)=>{
+ function storeLine(r,rank){
   const tr=node('tr');
-  tr.append(textCell('#'+(i+1)),textCell(r.store),metricCell(r.score),
+  tr.append(textCell(rank),textCell(r.store),metricCell(r.score),
     metricCell(r.collaborators,true),metricCell(r.requiredCollaborators,true),metricCell(r.pendingUbicar,true),metricCell(r.average,true),
     (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.acondPieces,r.acond));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.ubicadoPieces,r.ubicado));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.recorridosPieces,r.recorridos));return td;})());
+  if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
+  return tr;
+ }
+ rows.forEach((r,i)=>{
+  const tr=storeLine(r,'#'+(i+1));
   if(i>=10)tr.hidden=true;
   rendered.push(tr);body.append(tr);
  });
  if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=11;tr.append(td);body.append(tr);}
- table.append(body);scroll.append(table);card.append(scroll);return {card,rendered};
+ table.append(body);
+ if(total)table.createTFoot().append(storeLine(total,''));
+ scroll.append(table);card.append(scroll);return {card,rendered};
 }
 function readout(rows){
  const panel=node('aside','or448-reading');
@@ -317,9 +354,10 @@ async function renderPeriodTools(el,request){
      if(dr.ok)digital=await dr.json();
     }catch(e){console.warn('[V448] Captura digital mensual:',e);}
     const req={period_type:'month',period_value:item.month,store};
-    const rows=dataRows(item.report||{stores:item.rows||[]},digital,req);
-    lastPdfPayload.push({month:item.month,rows});
-    const result=renderTable(rows);block.append(result.card);
+    const summary=buildSummary(item.report||{stores:item.rows||[]},digital,req);
+    const {rows,note}=summary;
+    lastPdfPayload.push({month:item.month,...summary});
+    const result=renderTable(summary);block.append(result.card,node('p','or448-footer',note));
     if(rows.length>10){
      const more=node('button','or448-more','Ver las '+rows.length+' tiendas');more.type='button';let open=false;
      more.addEventListener('click',()=>{open=!open;result.rendered.forEach((tr,i)=>tr.hidden=!open&&i>=10);more.textContent=open?'Ver primeras 10 tiendas':'Ver las '+rows.length+' tiendas';});
@@ -361,18 +399,18 @@ async function renderPeriodTools(el,request){
 }
 function paint(el,data,digital,message){
  if(!el.isConnected)return;
- const rows=dataRows(data,digital);el.replaceChildren();
+ const summary=buildSummary(data,digital),{rows,note}=summary;el.replaceChildren();
  const heading=node('div','or448-heading'),copy=node('div'),legend=node('div','or448-legend');
  copy.append(node('h3','', '▥ Resumen por tiendas · indicadores'),
-  node('p','', 'Por tienda: colaboradores, pendiente por ubicar y piezas con su porcentaje de cumplimiento semaforizado.'));
+  node('p','',note));
  [['good','≥ 80%'],['medium','60–79.9%'],['low','< 60%']].forEach(([key,label])=>{
   const item=node('span');item.append(node('i','or448-dot '+key),document.createTextNode(label));legend.append(item);
  });
  heading.append(copy,legend);el.append(heading);
- const grid=node('div','or448-grid'),result=renderTable(rows);
+ const grid=node('div','or448-grid'),result=renderTable(summary);
  grid.append(result.card,readout(rows));el.append(grid);
  const foot=node('div','or448-footer');
- foot.append(node('span','',message||'Prod. prom.: piezas ÷ colaboradores con captura. % Productividad vs Meta: piezas ÷ suma de metas por colaborador-día. Score: promedio de % Acond., % Ubicado y % Recorridos (topados a 100%).'));
+ foot.append(node('span','',message||'El promedio y la productividad se calculan con las piezas registradas por colaborador. El score promedia los tres indicadores de operación con un máximo de 100% por indicador.'));
  if(rows.length>10){
   const more=node('button','or448-more','Ver las '+rows.length+' tiendas');more.type='button';let opened=false;
   more.addEventListener('click',()=>{

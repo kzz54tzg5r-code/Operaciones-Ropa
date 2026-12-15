@@ -267,6 +267,9 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
                     ubic_base=total-max(_number(row.get("pendiente_anterior")),0)+max(_number(row.get("pendiente_anterior_ubicar")),0)
             except (ValueError,TypeError):
                 pass
+        # La plantilla se dimensiona sobre la carga inicial de cada actividad.
+        # El lunes esta base puede diferir del total para acondicionar.
+        row["total_para_ubicar"] = max(ubic_base, 0.0)
         row["pendiente_ubicar"] = max(ubic_base - ubicado, 0.0)
         row["pct_acondicionado"] = acondicionado / total * 100 if total else 0.0
         row["pct_ubicado"] = ubicado / total * 100 if total else 0.0

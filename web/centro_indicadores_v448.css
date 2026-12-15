@@ -243,3 +243,37 @@
 #page-operativo .or448-summary .or448-pct.medium{color:#b77908!important}
 #page-operativo .or448-summary .or448-pct.low{color:#d12b3b!important}
 #page-operativo .or448-summary .or448-pct.unknown{color:#617082!important}
+
+/* La suma incluye todas las tiendas del filtro, sin ocupar un puesto. */
+#page-operativo .or448-summary .or448-table tfoot td,
+#cmMonthlyRangeResult .cm-range-full-table tfoot td{
+  background:#dfedfc!important;
+  border-top:2px solid #154a7f!important;
+  border-bottom:0!important;
+  font-weight:800!important;
+  padding-block:7px!important;
+  font-variant-numeric:tabular-nums;
+}
+#page-operativo .or448-summary .or448-table tfoot .or448-meter,
+#page-operativo .or448-summary .or448-table tfoot td:nth-child(5) .or448-meter{
+  background:transparent!important;
+}
+#page-operativo .or448-summary .or448-table tfoot td:nth-child(2){
+  white-space:normal!important;
+}
+#cmMonthlyRangeResult .cm-range-full-table{
+  min-width:1010px!important;
+  font-variant-numeric:tabular-nums;
+}
+#cmMonthlyRangeResult .cm-range-full-table th{
+  hyphens:none!important;
+  line-height:1.25!important;
+}
+#cmMonthlyRangeResult .cm-range-full-table th:nth-child(4),
+#cmMonthlyRangeResult .cm-range-full-table th:nth-child(8){width:9.5%}
+#cmMonthlyRangeResult .cm-range-full-table th:nth-child(n+9){width:12%}
+#cmMonthlyRangeResult .cm-range-month-note{
+  font-size:10.5px;
+  line-height:1.4;
+  color:#536b85;
+}

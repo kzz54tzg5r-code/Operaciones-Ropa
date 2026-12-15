@@ -62,7 +62,7 @@ def test_month_and_week_iso_preserve_original_lots():
     assert week["metrics"]["dev_pzs"] == 10
 
 
-def test_legacy_variadic_wrapper_does_not_turn_day_into_all_history():
+def test_legacy_variadic_wrapper_does_not_turn_day_into_all_history(tmp_path):
     """Reproduce la firma V367 (*args, **kwargs) que provocó 73 mil DEV diarias."""
     from types import SimpleNamespace
     from v372_dev_total_pending_patch import install
@@ -71,6 +71,7 @@ def test_legacy_variadic_wrapper_does_not_turn_day_into_all_history():
     def variadic_operations(*args, **kwargs):
         return record()
     module = SimpleNamespace(
+        DATA_ROOT=tmp_path,
         operations=variadic_operations,
         load_ops=lambda: {"recovery_fifo": fifo()},
         _get_recovery_fifo_rows=lambda data: data["recovery_fifo"],
@@ -79,6 +80,7 @@ def test_legacy_variadic_wrapper_does_not_turn_day_into_all_history():
     install(module)
     day = module.operations(object(), store="Compañía", period_type="day", period_value="2026-10-25")
     assert day["metrics"]["dev_pzs"] == 10
+    assert sum(r["total_para_ubicar"] for r in day["stores"]) == 2318
     assert day["recovery_source"]["fifo_restored_from_published_data"]
     assert day["metrics"]["dev_pzs"] != 109
 

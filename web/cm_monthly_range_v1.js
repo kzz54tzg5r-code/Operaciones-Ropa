@@ -91,35 +91,38 @@ async function renderMonthly(p,data){
   let digital=null;
   try{const dr=await fetch('/api/cm-productivity/report?'+digitalParams,{credentials:'same-origin',signal:AbortSignal.timeout(5000)});if(dr.ok)digital=await dr.json();}catch(_){}
   const request={...(window.OR448_CENTER_DATA?.request||{}),store,period_type:'month',period_value:month,start_date:'',end_date:''};
-  const rows=window.OR448_BUILD_ROWS?window.OR448_BUILD_ROWS(payload,digital,request):[];
-  const item={month,rows};items.push(item);
+  const item={month,...window.OR448_BUILD_SUMMARY(payload,digital,request)};items.push(item);
   loading.textContent='Preparando '+month+'…';
   const section=document.createElement('section');section.className='cm-range-month';
   const heading=document.createElement('h4');heading.textContent=new Date(Number(item.month.slice(0,4)),Number(item.month.slice(5,7))-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});section.append(heading);
   const wrap=document.createElement('div');wrap.className='cm-range-table-wrap';
   const t=document.createElement('table');t.className='cm-range-full-table';
-  const headers=['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido adicional','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos'];
+  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nrequeridos','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos'];
   const thead=document.createElement('thead'),hr=document.createElement('tr');
-  const headerLines={ 'Colabs. con productividad':'Colabs.\ncon\nproductividad','Colabs. requerido adicional':'Colabs.\nrequerido\nadicional','Pendiente por ubicar':'Pendiente\npor\nubicar','Pzas prom. x Colaborador':'Pzas. prom.\nx\nColaborador','% Productividad vs Meta':'% Productividad\nvs\nMeta'};headers.forEach(x=>{const th=document.createElement('th');th.textContent=headerLines[x]||x;hr.append(th);});thead.append(hr);t.append(thead);
+  headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th);});thead.append(hr);t.append(thead);
   const body=document.createElement('tbody');
   const add=(tr,value,cls='')=>{const td=document.createElement('td');td.textContent=value; if(cls)td.className=cls;tr.append(td);};
   const percent=(v)=>v==null?'—':Number(v).toFixed(1)+'%';
   const count=(v)=>v==null?'—':Math.round(Number(v)).toLocaleString('es-MX');
   const pair=(tr,n,v)=>{const td=document.createElement('td');td.append(document.createTextNode(count(n)+' · '));const span=document.createElement('span');span.className=v==null?'':v>=80?'good':v>=60?'medium':'low';span.textContent=percent(v);td.append(span);tr.append(td);};
-  item.rows.forEach((r,i)=>{
+  function storeLine(r,rank){
    const tr=document.createElement('tr');
-   add(tr,String(i+1));add(tr,r.store);
+   add(tr,rank);add(tr,r.store);
    add(tr,percent(r.score),r.score==null?'':r.score>=80?'good':r.score>=60?'medium':'low');
    add(tr,count(r.collaborators));add(tr,count(r.requiredCollaborators));add(tr,count(r.pendingUbicar));add(tr,count(r.average));
    add(tr,percent(r.productivityPct),r.productivityPct==null?'':r.productivityPct>=100?'good':r.productivityPct>=80?'medium':'low');
    pair(tr,r.acondPieces,r.acond);
    pair(tr,r.ubicadoPieces,r.ubicado);
    pair(tr,r.recorridosPieces,r.recorridos);
-   body.append(tr);
-  });
+   if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
+   return tr;
+  }
+  item.rows.forEach((r,i)=>body.append(storeLine(r,String(i+1))));
   if(!item.rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=headers.length;td.textContent='Sin tiendas disponibles para este mes.';tr.append(td);body.append(tr);}
-  t.append(body);wrap.append(t);section.append(wrap);
-  const foot=document.createElement('p');foot.className='cm-range-month-note';foot.textContent='Score: promedio de % Acondicionado, % Ubicado y % Recorridos, cada indicador topado a 100%.';section.append(foot);
+  t.append(body);
+  if(item.total)t.createTFoot().append(storeLine(item.total,''));
+  wrap.append(t);section.append(wrap);
+  const foot=document.createElement('p');foot.className='cm-range-month-note';foot.textContent=item.note+' El score promedia los tres indicadores con un máximo de 100% por indicador.';section.append(foot);
   p.append(section);
  }
  loading.remove();
