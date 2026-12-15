@@ -199,20 +199,20 @@ function renderTable({rows,total}){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Colabs. requeridos','Colabs. adicionales','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos','Diagnóstico plantilla']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. adicionales','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos','Diagnóstico plantilla']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];
  function storeLine(r,rank){
   const tr=node('tr');
   tr.append(textCell(rank),textCell(r.store),metricCell(r.score),
-    metricCell(r.collaborators,true),metricCell(r.requiredCollaborators,true),textCell(r.additionalCollaborators==null?'—':r.additionalCollaborators>0?'+'+fmt(r.additionalCollaborators):fmt(r.additionalCollaborators)),metricCell(r.pendingUbicar,true),metricCell(r.average,true),
+    metricCell(r.collaborators,true),textCell(r.additionalCollaborators==null?'—':r.additionalCollaborators>0?'+'+fmt(r.additionalCollaborators):fmt(r.additionalCollaborators)),metricCell(r.pendingUbicar,true),metricCell(r.average,true),
     (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.acondPieces,r.acond));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.ubicadoPieces,r.ubicado));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.recorridosPieces,r.recorridos));return td;})(),textCell(r.staffingDiagnosis));
-  if(r.staffingDetail){tr.cells[4].title=r.staffingDetail;tr.cells[5].title=r.staffingDetail;}
-  if(r.additionalCollaborators>0)tr.cells[5].classList.add('or448-staffing-positive');
+  if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
+  if(r.additionalCollaborators>0)tr.cells[4].classList.add('or448-staffing-positive');
   return tr;
  }
  rows.forEach((r,i)=>{
@@ -220,7 +220,7 @@ function renderTable({rows,total}){
   if(i>=10)tr.hidden=true;
   rendered.push(tr);body.append(tr);
  });
- if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=13;tr.append(td);body.append(tr);}
+ if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=12;tr.append(td);body.append(tr);}
  table.append(body);
  if(total)table.createTFoot().append(storeLine(total,''));
  scroll.append(table);card.append(scroll);return {card,rendered};
@@ -256,11 +256,8 @@ function readout(rows){
  }
  return panel;
 }
-function monthLabel(value){
- const [y,m]=String(value||'').split('-').map(Number);
- if(!y||!m)return String(value||'');
- return new Date(y,m-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});
-}
+const shortMonth=m=>{const match=String(m).match(/^(\d{4})-(0[1-9]|1[0-2])$/);return match?['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][Number(match[2])-1]+' '+match[1].slice(-2):String(m);};
+function monthLabel(value){return shortMonth(value);}
 function addPeriodStyles(){
  if(query('#or448-period-styles'))return;
  const style=node('style');style.id='or448-period-styles';
@@ -306,27 +303,28 @@ function addPeriodStyles(){
 }
 function annualPeriodTable(payload){
  const months=payload.months||[],stores=payload.stores||[];
- const wrap=node('div','or448-annual-wrap'),table=node('table','or448-annual-table'),thead=node('thead');
+ const wrap=node('div','or448-annual-wrap'),table=node('table','or448-annual-table cm-annual-month-blocks'),thead=node('thead');
  const top=node('tr'),sub=node('tr');
- const addHead=(tr,label,span=1)=>{const th=node('th','',label);if(span>1)th.colSpan=span;tr.append(th);return th;};
- addHead(top,'#');addHead(top,'Tienda');
- for(const m of months)addHead(top,monthLabel(m),3);
- addHead(top,'Totales',3);addHead(top,'Score %');
- for(let i=0;i<months.length+1;i++)for(const label of ['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'])addHead(sub,label);
+ const addHead=(tr,label,span=1,cls='')=>{const th=node('th',cls,label);if(span>1)th.colSpan=span;tr.append(th);return th;};
+ const tone=i=>i%2===0?'cm-month-a':'cm-month-b';
+ addHead(top,'#',1,'cm-annual-id');addHead(top,'Tienda',1,'cm-annual-id cm-store-end');
+ months.forEach((m,i)=>addHead(top,monthLabel(m),3,tone(i)+' cm-month-end'));
+ addHead(top,'Totales',3,'cm-month-total cm-month-end');addHead(top,'Score %',1,'cm-annual-id');
+ for(let i=0;i<months.length+1;i++)['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((label,j)=>addHead(sub,label,1,(i===months.length?'cm-month-total':tone(i))+(j===2?' cm-month-end':'')));
  top.children[0].rowSpan=2;top.children[1].rowSpan=2;top.lastChild.rowSpan=2;
  thead.append(top,sub);table.append(thead);
  const body=node('tbody');
- const cellNum=(tr,v)=>tr.append(node('td','',v==null?'—':fmt(v)));
+ const cellNum=(tr,v,cls='')=>tr.append(node('td',cls,v==null?'—':fmt(v)));
  const cellScore=(tr,v)=>{const td=node('td');td.append(metric(v));tr.append(td);};
  stores.forEach((r,i)=>{
-  const tr=node('tr');tr.append(node('td','',String(r.rank||i+1)),node('td','',r.store));
+  const tr=node('tr');tr.append(node('td','cm-rank',String(i+1)),node('td','cm-store cm-store-end',r.store));
   for(const m of months){
    const v=r.months?.[m];
    cellNum(tr,v?v.acond_pieces:null);
    cellNum(tr,v?v.ubicado_pieces:null);
-   cellNum(tr,v?v.recorridos_pieces:null);
+   cellNum(tr,v?v.recorridos_pieces:null,'cm-month-end');
   }
-  cellNum(tr,r.acond_pieces);cellNum(tr,r.ubicado_pieces);cellNum(tr,r.recorridos_pieces);
+  cellNum(tr,r.acond_pieces,'cm-total-value');cellNum(tr,r.ubicado_pieces,'cm-total-value');cellNum(tr,r.recorridos_pieces,'cm-total-value cm-month-end');
   cellScore(tr,r.score);
   body.append(tr);
  });
