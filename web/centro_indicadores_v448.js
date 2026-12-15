@@ -55,13 +55,13 @@ function dataRows(data,digital){
   const monthEnd=new Date(Number(monthMatch[1]),Number(monthMatch[2]),0).toISOString().slice(0,10);
   const launches=Array.isArray(data?.project_store_launches)?data.project_store_launches:[];
   const cutoff='2026-11-15';
-  names=new Set(launches.filter(x=>String(x.launch_date||'')<=monthEnd || monthStart>=cutoff)
+  names=new Set(launches.filter(x=>String(x.launch_date||'')<=monthEnd)
     .map(x=>norm(x.store)).filter(Boolean));
   // Respaldo para respuestas antiguas: cohorte histórica configurada en el sistema.
   if(!launches.length){
    const legacy=new Set(['iztapalapa','vallejo','ecatepec','toluca','arco norte','ixtapaluca','queretaro','centro','olivar','leon','puebla','aguascalientes','veracruz','naucalpan','miravalle','atemajac']);
    if(monthEnd>='2026-08-01')legacy.add('puebla sur');
-   names=monthStart>=cutoff?new Set(all.map(r=>norm(r.store))):legacy;
+   names=monthEnd>='2026-11-15'?new Set(all.map(r=>norm(r.store))):legacy;
   }
  }
  const byName=all.filter(r=>(!names.size||names.has(norm(r.store)))&&allowed(r));
