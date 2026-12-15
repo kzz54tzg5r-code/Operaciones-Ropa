@@ -927,35 +927,20 @@ def project_store_launches():
     El historial de cambios prevalece cuando registra una incorporación previa.
     """
     cutoff = "2026-11-15"
+    # Cohorte histórica confirmada: estas cinco tiendas estaban en el proyecto
+    # antes de noviembre. Todas las demás se incorporan a partir del 15/11/2026.
+    early_stores = {"Vallejo", "Ecatepec", "Arco Norte", "Miravalle", "Puebla Sur"}
     try:
         with db() as con:
-            rows = con.execute(
-                "SELECT store_id,old_name,new_name,old_project,new_project,changed_at "
-                "FROM store_history ORDER BY id ASC"
-            ).fetchall()
-            store_rows = con.execute("SELECT id,name FROM stores").fetchall()
-        # Toda tienda actualmente registrada entra a partir del 15/11/2026,
-        # salvo la cohorte original que conserva su fecha previa.
+            store_rows = con.execute("SELECT name FROM stores").fetchall()
         launches = {str(r["name"]): cutoff for r in store_rows}
-        for name in PROJECT_STORES:
-            launches.setdefault(str(name), "2000-01-01")
-        if "Puebla Sur" in launches:
-            launches["Puebla Sur"] = "2026-08-01"
-        names_by_id = {int(r["id"]): str(r["name"]) for r in store_rows}
-        for row in rows:
-            if row["new_project"] is None or int(row["new_project"] or 0) != 1:
-                continue
-            stamp = str(row["changed_at"] or "")[:10]
-            if not stamp or stamp >= cutoff:
-                continue
-            name = names_by_id.get(int(row["store_id"] or 0), str(row["new_name"] or row["old_name"] or "").strip())
-            if not name:
-                continue
-            previous = launches.get(name)
-            if previous is None or stamp < previous:
-                launches[name] = stamp
+        for name in early_stores:
+            launches[name] = "2000-01-01"
     except Exception as exc:
-        print(f"[PROJECT-LAUNCHES] historial no disponible: {type(exc).__name__}: {exc}", flush=True)
+        print(f"[PROJECT-LAUNCHES] padrón no disponible: {type(exc).__name__}: {exc}", flush=True)
+        launches = {name: cutoff for name in early_stores}
+        for name in early_stores:
+            launches[name] = "2000-01-01"
     return [{"store": name, "launch_date": stamp} for name, stamp in sorted(launches.items(), key=lambda x: x[0].casefold())]
 
 def get_store_history(limit: int = 200):
