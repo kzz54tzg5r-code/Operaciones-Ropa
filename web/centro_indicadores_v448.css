@@ -193,3 +193,18 @@
 @media(max-width:520px){
   #page-operativo .or448-summary .or448-risk-row{padding:5px 0}
 }
+
+
+/* V459: columna Colabs. requerido y ancho para diez indicadores. */
+#page-operativo .or448-summary .or448-table{min-width:980px!important}
+#page-operativo .or448-summary .or448-table th:nth-child(1){width:4%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(2){width:14%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(3){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(4){width:11%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(5){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(6){width:12%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(7){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(8){width:9%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(9){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(10){width:10%!important}
+#page-operativo .or448-summary .or448-table td:nth-child(5) .or448-meter{background:#e8f3ff;color:#124b80}
