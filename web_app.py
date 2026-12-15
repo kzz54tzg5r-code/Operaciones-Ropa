@@ -6247,13 +6247,24 @@ def _operations_month_range_payload(request: Request, start_month: str, end_mont
                          "recorrido":recorrido,"acond_pieces":float(row.get("acondicionado") or 0),
                          "ubicado_pieces":float(row.get("ubicado") or 0),
                          "ingresos":float(row.get("ingresos") or 0),
-                         "recorridos_pieces":float(row.get("recorridos") or 0)})
-        month_data.append({"month":month,"rows":rows})
+                         "recorridos_pieces":float(row.get("recorridos") or 0),
+                         "recorridos_goal":(float(payload.get("metrics",{}).get("meta_recorridos") or 0) / max(1,len(payload.get("stores") or [])))})
+        # Conservar el payload compacto del mes para que el frontend pueda
+        # dibujar la tabla completa del Resumen por tiendas, no sólo tres KPI.
+        month_data.append({"month":month,"rows":rows,"report":{
+            "stores":payload.get("stores",[]),
+            "metrics":payload.get("metrics",{}),
+            "productivity":payload.get("productivity",[]),
+            "score_by_store":payload.get("score_by_store",[]),
+            "goals":payload.get("goals",{}),
+            "project_stores":payload.get("project_stores",[]),
+            "project_store_launches":payload.get("project_store_launches",[]),
+        }})
     names=sorted({r["store"] for item in month_data for r in item["rows"]},key=str.casefold)
     matrix=[]
     for name in names:
         by_month={}
-        totals={"ingresos":0.0,"acond_pieces":0.0,"ubicado_pieces":0.0,"recorridos_pieces":0.0}
+        totals={"ingresos":0.0,"acond_pieces":0.0,"ubicado_pieces":0.0,"recorridos_pieces":0.0,"recorridos_goal":0.0}
         for item in month_data:
             row=next((x for x in item["rows"] if x["store"]==name),None)
             if row:
@@ -6261,7 +6272,7 @@ def _operations_month_range_payload(request: Request, start_month: str, end_mont
                 for key in totals: totals[key]+=row[key]
         acond=totals["acond_pieces"]/totals["ingresos"]*100 if totals["ingresos"] else 0.0
         ubicado=totals["ubicado_pieces"]/totals["acond_pieces"]*100 if totals["acond_pieces"] else 0.0
-        recorrido=sum(by_month[m]["recorrido"] for m in by_month)/len(by_month) if by_month else 0.0
+        recorrido=(totals["recorridos_pieces"]/totals["recorridos_goal"]*100) if totals["recorridos_goal"] else 0.0
         score=(min(100,max(0,acond))+min(100,max(0,ubicado))+min(100,max(0,recorrido)))/3
         matrix.append({"store":name,"months":by_month,"total_acondicionado":acond,
                        "total_ubicado":ubicado,"total_recorrido":recorrido,"score":score,
