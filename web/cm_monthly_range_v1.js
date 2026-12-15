@@ -97,7 +97,7 @@ async function renderMonthly(p,data){
   const heading=document.createElement('h4');heading.textContent=new Date(Number(item.month.slice(0,4)),Number(item.month.slice(5,7))-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});section.append(heading);
   const wrap=document.createElement('div');wrap.className='cm-range-table-wrap';
   const t=document.createElement('table');t.className='cm-range-full-table';
-  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nrequeridos','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos'];
+  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nadicionales\nrequeridos','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos'];
   const thead=document.createElement('thead'),hr=document.createElement('tr');
   headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th);});thead.append(hr);t.append(thead);
   const body=document.createElement('tbody');

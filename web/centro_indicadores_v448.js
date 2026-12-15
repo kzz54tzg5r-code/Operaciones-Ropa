@@ -43,6 +43,22 @@ function selectedPeriodDays(requestOverride){
 }
 const scoreOf=(a,u,r)=>[a,u,r].reduce((sum,v)=>sum+Math.min(100,Math.max(0,v)),0)/3;
 const ratio=(n,d)=>d>0?100*n/d:0;
+const staffingThreshold=90;
+function staffing(workload,periodGoal,collaborators,productivityPct){
+ // Aplicar el umbral a la productividad real de cada tienda antes de sumar.
+ if(productivityPct==null||!collaborators||periodGoal<=0){
+  return {requiredCollaborators:0,staffingDetail:'Sin productividad medible para recomendar personal adicional.'};
+ }
+ if(productivityPct<staffingThreshold){
+  return {requiredCollaborators:0,staffingDetail:'La productividad aún no alcanza el '+staffingThreshold+'% de la meta.'};
+ }
+ const needed=Math.ceil(workload/periodGoal);
+ const requiredCollaborators=Math.max(0,needed-collaborators);
+ const staffingDetail=requiredCollaborators>0
+  ? 'Se necesitan '+fmt(needed)+' personas en total. El equipo ya cuenta con '+fmt(collaborators)+'.'
+  : 'La capacidad de los colaboradores con productividad cubre la carga del periodo.';
+ return {requiredCollaborators,staffingDetail};
+}
 function totalRow(rows){
  if(!rows.length)return null;
  // Consolidar sobre las mismas tiendas del ranking, incluidas las que están
@@ -55,7 +71,7 @@ function totalRow(rows){
  return {
   store:'Total ('+rows.length+(rows.length===1?' tienda)':' tiendas)'),
   score:scoreOf(acond,ubicado,recorridos),collaborators,
-  requiredCollaborators:rows.some(r=>r.requiredCollaborators==null)?null:sum('requiredCollaborators'),
+  requiredCollaborators:sum('requiredCollaborators'),
   pendingUbicar:sum('pendingUbicar'),average:collaborators?pieces/collaborators:null,
   productivityPct:target>0?ratio(pieces,target):null,
   acondPieces,acond,ubicadoPieces,ubicado,recorridosPieces,recorridos
@@ -134,7 +150,6 @@ function buildSummary(data,digital,requestOverride){
   // de descontar lo realizado y redondear una sola vez por tienda.
   const toLocate=Math.max(0,numeric(r.total_para_ubicar)??total);
   const workload=total+toLocate;
-  const requiredCollaborators=workload===0?0:periodGoal>0?Math.ceil(workload/periodGoal):null;
   const acond=numeric(r.pct_acondicionado)??(total?100*(numeric(r.acondicionado)||0)/total:0);
   const ubicado=numeric(r.pct_ubicado)??(total?100*(numeric(r.ubicado)||0)/total:0);
   const route=routes.get(key),routeGoal=numeric(route?.recorridos_goal)??storeGoal;
@@ -142,21 +157,24 @@ function buildSummary(data,digital,requestOverride){
   const score=scoreOf(acond,ubicado,recorridos);
   const {collaborators=0,pieces=0}=totals.get(key)||{};
   const productivityGoal=collaborators*periodGoal;
+  const productivityPct=productivityGoal>0?ratio(pieces,productivityGoal):null;
+  const {requiredCollaborators,staffingDetail}=staffing(workload,periodGoal,collaborators,productivityPct);
   return {store:String(r.store),acond,ubicado,recorridos,score,collaborators,
     totalPieces:total,routeGoal,productivityPieces:pieces,productivityGoal,
     average:collaborators?pieces/collaborators:null,requiredCollaborators,
-    staffingDetail:fmt(total)+' para habilitar + '+fmt(toLocate)+' para ubicar. Capacidad por colaborador de '+fmt(periodGoal)+' en el periodo.',
+    staffingDetail:staffingDetail+' Carga de '+fmt(total)+' para habilitar y '+fmt(toLocate)+' para ubicar.',
     pendingUbicar:Math.max(0,numeric(r.pendiente_ubicar)||0),
     acondPieces:numeric(r.acondicionado)||0,
     ubicadoPieces:numeric(r.ubicado)||0,
     recorridosPieces:numeric(r.recorridos)||0,
-    productivityPct:productivityGoal>0?ratio(pieces,productivityGoal):null};
+    productivityPct};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
  const note=periodGoal>0
-  ? 'Colabs. requeridos = (piezas a habilitar + piezas a ubicar) ÷ ('+fmt(dailyGoal)+' × '+workdays+
-    (workdays===1?' día laborable':' días laborables')+'). Se redondea hacia arriba por tienda.'
-  : 'El periodo aún no tiene días laborables con cobertura para calcular los colaboradores requeridos.';
- return {rows,total:totalRow(rows),note};
+  ? 'Se recomiendan refuerzos desde el '+staffingThreshold+
+    '% de productividad si la carga de habilitado y ubicación supera la capacidad del equipo ('+fmt(dailyGoal)+' piezas diarias × '+workdays+
+    (workdays===1?' día laborable':' días laborables')+' por persona).'
+  : 'Sin días laborables registrados, no se recomiendan colaboradores adicionales.';
+ return {rows,total:totalRow(rows),note,staffingThreshold};
 }
 window.OR448_BUILD_SUMMARY=buildSummary;
 window.OR448_BUILD_ROWS=(data,digital,request)=>buildSummary(data,digital,request).rows;
@@ -185,7 +203,7 @@ function renderTable({rows,total}){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Colabs. requeridos','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. adicionales requeridos','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];

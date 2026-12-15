@@ -6379,7 +6379,11 @@ async def download_operations_monthly_period_pdf(request: Request):
             month_key = f"{month_names[int(month_number) - 1]} {year[-2:]}"
         month = escape(month_key)
         rows = item.get("rows") if isinstance(item, dict) else []
-        table_data = [[Paragraph(hd, head_style) for hd in headers]]
+        # Las pestañas abiertas antes del cambio todavía envían la plantilla total.
+        month_headers = headers.copy()
+        if "staffingThreshold" in item:
+            month_headers[4] = "Colabs.<br/>adicionales<br/>requeridos"
+        table_data = [[Paragraph(hd, head_style) for hd in month_headers]]
         for rank, row in enumerate(rows or [], 1):
             table_data.append(report_line(row, str(rank), small))
         # Usar el mismo consolidado que la pantalla, fuera del ranking.

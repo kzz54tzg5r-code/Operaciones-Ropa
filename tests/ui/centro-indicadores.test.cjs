@@ -11,38 +11,74 @@ vm.runInNewContext(source, {window, document: {readyState: 'loading', addEventLi
 const build = window.OR448_BUILD_SUMMARY;
 const day = {period_type: 'day', period_value: '2026-12-15'};
 
-test('la plantilla incluye ambas etapas, independientemente del avance y del personal registrado', () => {
+test('sin productividad medible no se solicitan refuerzos aunque haya mucho trabajo', () => {
   const stores = [
     {store: 'A', total_pzs: 785, acondicionado: 785, ubicado: 785, pendiente_ubicar: 0},
     {store: 'B', ingresos: 785, pendiente_ubicar: 785},
     {store: 'C', total_pzs: 392},
     {store: 'D', total_pzs: 0},
   ];
-  const {rows, total} = build({stores, productivity: [{store: 'A', name: 'X', pieces: 1570}]}, null, day);
-  assert.deepEqual(Object.fromEntries(rows.map(r => [r.store, r.requiredCollaborators])), {A:3,B:3,C:1,D:0});
-  assert.equal(total.requiredCollaborators, 7);
+  const {rows, total} = build({stores}, null, day);
+  assert.ok(rows.every(r=>r.requiredCollaborators===0 && r.productivityPct===null));
+  assert.equal(total.requiredCollaborators, 0);
   assert.equal(total.pendingUbicar, 785);
-  assert.equal(total.collaborators, 1);
+  assert.equal(total.collaborators, 0);
+});
+
+test('se pide solo la diferencia desde el 90% real, incluso con pendientes iguales', () => {
+  const request = (pieces, workload=2500) => build({
+    goals:{productividad_diaria:1000},
+    stores:[{store:'A', total_pzs:workload/2, pendiente_ubicar:50}],
+    productivity:[{store:'A',name:'X',pieces}, {store:'A',name:'Y',pieces}],
+  }, null, day).rows[0].requiredCollaborators;
+  assert.equal(request(899), 0);
+  assert.equal(request(899.9), 0); // El redondeo a 90.0% es sólo visual.
+  assert.equal(request(900), 1);
+  assert.equal(request(999), 1);
+  assert.equal(request(1000), 1);
+  assert.equal(request(1050,4500), 3);
+  assert.equal(request(900,2000), 0);
+  assert.equal(request(1000,1500), 0);
+});
+
+test('el umbral se evalúa por tienda y el total suma solo los refuerzos necesarios', () => {
+  const data = {
+    goals:{productividad_diaria:1000},
+    stores:[{store:'A', total_pzs:1500}, {store:'B', total_pzs:5000}],
+    productivity:[{store:'A',name:'X',pieces:900}, {store:'B',name:'Y',pieces:300}],
+  };
+  const {total,rows}=build(data,null,day);
+  assert.equal(total.productivityPct,60);
+  assert.equal(total.requiredCollaborators,2);
+  assert.equal(rows.find(r=>r.store==='B').requiredCollaborators,0);
+  const digital={use_digital:true,productivity:[
+    {store:'A',employee_no:1,activity:'Acondicionado',pieces:450},
+    {store:'A',employee_no:1,activity:'Ubicado',pieces:449},
+    {store:'A',employee_no:1,activity:'Recolección',pieces:500},
+  ]};
+  assert.equal(build(data,digital,day).total.requiredCollaborators,0);
 });
 
 test('se respeta la base independiente de ubicación y la meta configurada', () => {
   const stores = [{store: 'A', total_pzs: 100, total_para_ubicar: 450, pendiente_ubicar: 0}];
-  const data = {stores, goals: {productividad_diaria: 500}};
-  assert.equal(build(data, null, day).total.requiredCollaborators, 2);
+  const data = {stores, goals: {productividad_diaria: 500}, productivity:[{store:'A',name:'X',pieces:450}]};
+  assert.equal(build(data, null, day).total.requiredCollaborators, 1);
   stores[0].total_para_ubicar = 0;
   stores[0].total_pzs = 500;
-  assert.equal(build(data, null, day).total.requiredCollaborators, 1);
+  assert.equal(build(data, null, day).total.requiredCollaborators, 0);
 });
 
 test('la capacidad usa días laborables del periodo y el corte de los datos', () => {
   const stores = [{store: 'Vallejo', total_pzs: 12000}];
-  const required = (period_type, period_value, available_dates=[]) =>
-    build({stores, available_dates}, null, {period_type, period_value}).total.requiredCollaborators;
-  assert.equal(required('day', '2026-12-01'), 31);
-  assert.equal(required('week', '2026-W50'), 6);
-  assert.equal(required('month', '2026-05'), 2);
-  assert.equal(required('month', '2026-12', ['2026-12-07']), 6);
-  assert.equal(required('year', '2026'), 1);
+  const required = (period_type, period_value, days, available_dates=[]) =>
+    build({stores, available_dates, productivity:[{store:'Vallejo',name:'X',pieces:784*days}]},
+      null, {period_type, period_value}).total.requiredCollaborators;
+  assert.equal(required('day', '2026-12-01', 1), 30);
+  assert.equal(required('week', '2026-W50', 6), 5);
+  assert.equal(required('month', '2026-05', 27), 1);
+  assert.equal(required('month', '2026-12', 6, ['2026-12-07']), 5);
+  assert.equal(required('month', '2026-12', 1, ['2026-11-30']), 0);
+  assert.equal(required('year', '2026', 313), 0);
 });
 
 test('totales ponderados sobre el filtro y por tienda, sin duplicar las capturas', () => {
@@ -63,7 +99,7 @@ test('totales ponderados sobre el filtro y por tienda, sin duplicar las capturas
   const request = {period_type:'month', period_value:'2026-05', store:'Compañía'};
   const {rows, total} = build(data, digital, request);
   assert.equal(rows.length, 2);
-  assert.equal(total.requiredCollaborators, 2);
+  assert.equal(total.requiredCollaborators, 0);
   assert.equal(total.collaborators, 3);
   assert.equal(total.average, 100);
   assert.equal(total.productivityPct, 100*300/(784*27*3));
@@ -78,11 +114,13 @@ test('totales ponderados sobre el filtro y por tienda, sin duplicar las capturas
 });
 
 test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () => {
-  const stores = Array.from({length:17}, (_,i) => ({store:'Tienda '+i, total_pzs:1, pendiente_ubicar:1}));
-  const {total} = build({stores}, null, day);
+  const stores = Array.from({length:17}, (_,i) => ({store:'Tienda '+i, total_pzs:784, pendiente_ubicar:1}));
+  const productivity = stores.map(r=>({store:r.store,name:'X',pieces:784}));
+  const {total} = build({stores,productivity}, null, day);
   assert.equal(total.requiredCollaborators, 17);
   assert.equal(total.pendingUbicar, 17);
-  assert.equal(total.average, null);
-  assert.equal(total.productivityPct, null);
+  assert.equal(total.average, 784);
+  assert.equal(total.productivityPct, 100);
+  assert.equal(build({stores}, null, day).total.productivityPct, null);
   assert.equal(build({stores:[]}, null, day).total, null);
 });
