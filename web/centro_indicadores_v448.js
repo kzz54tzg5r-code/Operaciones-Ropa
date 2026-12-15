@@ -48,10 +48,10 @@ function staffing(workload,periodGoal,collaborators,productivityPct){
  const requiredCollaborators=periodGoal>0?Math.ceil(workload/periodGoal):null;
  const gap=requiredCollaborators==null?null:Math.max(0,requiredCollaborators-collaborators);
  if(requiredCollaborators==null||productivityPct==null||!collaborators){
-  return {requiredCollaborators,additionalCollaborators:null,staffingDiagnosis:'Validar plantilla',staffingDetail:'Sin productividad medible o días laborables: validar plantilla asignada y capturas.'};
+  return {requiredCollaborators,additionalCollaborators:gap,staffingDiagnosis:'Validar plantilla',staffingDetail:'Sin productividad medible o días laborables: validar plantilla asignada y capturas.'};
  }
  if(productivityPct<staffingThreshold){
-  return {requiredCollaborators,additionalCollaborators:0,staffingDiagnosis:productivityPct<80?'Baja productividad':'Optimizar productividad',staffingDetail:'La productividad aún no alcanza el '+staffingThreshold+'% de la meta.'};
+  return {requiredCollaborators,additionalCollaborators:gap,staffingDiagnosis:productivityPct<80?'Baja productividad':'Optimizar productividad',staffingDetail:'La productividad aún no alcanza el '+staffingThreshold+'% de la meta.'};
  }
  return {requiredCollaborators,additionalCollaborators:gap,staffingDiagnosis:gap>0?'Evaluar refuerzo':'Capacidad suficiente',staffingDetail:gap>0?'Se necesitan '+fmt(requiredCollaborators)+' personas en total; '+fmt(collaborators)+' con productividad.':'La capacidad de los colaboradores con productividad cubre la carga del periodo.'};
 }
@@ -68,8 +68,8 @@ function totalRow(rows){
   store:'Total ('+rows.length+(rows.length===1?' tienda)':' tiendas)'),
   score:scoreOf(acond,ubicado,recorridos),collaborators,
   requiredCollaborators:rows.some(r=>r.requiredCollaborators==null)?null:sum('requiredCollaborators'),
-  additionalCollaborators:sum('additionalCollaborators'),
-  staffingDiagnosis:rows.filter(r=>r.additionalCollaborators==null).length+' por validar',
+  additionalCollaborators:rows.some(r=>r.additionalCollaborators==null)?null:sum('additionalCollaborators'),
+  staffingDiagnosis:rows.filter(r=>r.staffingDiagnosis==='Validar plantilla').length+' por validar',
   pendingUbicar:sum('pendingUbicar'),average:collaborators?pieces/collaborators:null,
   productivityPct:target>0?ratio(pieces,target):null,
   acondPieces,acond,ubicadoPieces,ubicado,recorridosPieces,recorridos
@@ -168,8 +168,8 @@ function buildSummary(data,digital,requestOverride){
     productivityPct};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
  const note=periodGoal>0
-  ? 'Plantilla requerida = carga de ambas etapas ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: brecha desde 90% de productividad. Sin registros: validar. Base: colaboradores con productividad.'
-  : 'Sin días laborables registrados: validar plantilla. Adicional total: suma de refuerzos evaluables por tienda.';
+  ? 'Plantilla requerida = carga de ambas etapas ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: diferencia positiva entre requeridos y registrados, sin condición de productividad. Sin registros: validar plantilla.'
+  : 'Sin días laborables registrados: validar plantilla. Adicional total: suma de brechas positivas por tienda.';
  return {rows,total:totalRow(rows),note,staffingThreshold,staffingColumns:2};
 }
 window.OR448_BUILD_SUMMARY=buildSummary;
