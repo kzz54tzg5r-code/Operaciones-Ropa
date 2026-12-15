@@ -1,0 +1,86 @@
+/* Reportes por rango mensual de Cambios y Muertos. */
+(()=>{'use strict';
+if(window.__cmMonthlyRangeV1)return;window.__cmMonthlyRangeV1=true;
+const q=s=>document.querySelector(s),norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const months=()=>{const sel=q('#operPeriodSelect');if(!sel)return[];return [...sel.options].map(o=>String(o.value||'')).filter(v=>/^\d{4}-\d{2}$/.test(v)).sort();};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=n=>n==null||n===''?'—':Number(n).toFixed(1)+'%';
+function install(){
+ const bar=q('#operativoPeriodBar'),host=q('#operativoDynamicContent');
+ if(!bar||!host)return;
+ let controls=q('#cmMonthlyRangeControls');
+ if(!controls){
+  controls=document.createElement('section');controls.id='cmMonthlyRangeControls';
+  controls.innerHTML='<div class="cm-range-head"><b>Reportes por periodo mensual</b><span>Selecciona el inicio y el cierre del periodo</span></div><div class="cm-range-controls"><label>Desde <select id="cmRangeStart"></select></label><label>Hasta <select id="cmRangeEnd"></select></label><button type="button" id="cmRangeMonthly">Resumen mensual por tiendas</button><button type="button" id="cmRangeAnnual">Reporte anual por periodo</button></div>';
+  bar.insertAdjacentElement('afterend',controls);
+  controls.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;run(b.id==='cmRangeAnnual'?'annual':'monthly');});
+ }
+ const list=months();if(!list.length)return;
+ for(const id of ['cmRangeStart','cmRangeEnd']){
+  const sel=q('#'+id),current=sel.value,fragment=document.createDocumentFragment();
+  list.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;fragment.append(o);});
+  sel.replaceChildren(fragment);sel.value=list.includes(current)?current:(id==='cmRangeStart'?list[0]:list[list.length-1]);
+ }
+}
+function panel(){let p=q('#cmMonthlyRangeResult');if(!p){p=document.createElement('section');p.id='cmMonthlyRangeResult';(q('#operativoDynamicContent')||q('#operativoPeriodBar')).append(p);}return p;}
+async function run(mode){
+ const start=q('#cmRangeStart')?.value,end=q('#cmRangeEnd')?.value;if(!start||!end)return;
+ const p=panel();p.innerHTML='<p class="cm-range-loading">Consultando los meses seleccionados…</p>';
+ const store=q('#operStoreSelect')?.value||'Compañía';
+ try{
+  const params=new URLSearchParams({start_month:start,end_month:end,store});
+  const res=await fetch('/api/operations/monthly-period?'+params,{credentials:'same-origin'});
+  const data=await res.json();if(!res.ok)throw Error(data.detail||'No fue posible generar el reporte.');
+  p.replaceChildren();
+  const title=document.createElement('div');title.className='cm-range-result-head';
+  const h=document.createElement('h3');h.textContent=mode==='annual'?'Reporte anual por periodo':'Resumen mensual por tiendas';
+  const note=document.createElement('span');note.textContent=start+' a '+end;title.append(h,note);
+  const close=document.createElement('button');close.type='button';close.textContent='Cerrar';close.addEventListener('click',()=>p.remove());title.append(close);p.append(title);
+  if(mode==='monthly')renderMonthly(p,data);else renderAnnual(p,data);
+ }catch(err){p.textContent=err.message||'Error al consultar el periodo.';}
+}
+function table(headers,rows,cls=''){
+ const wrap=document.createElement('div');wrap.className='cm-range-table-wrap '+cls;
+ const t=document.createElement('table'),thead=document.createElement('thead'),tr=document.createElement('tr');
+ headers.forEach(h=>{const th=document.createElement('th');th.textContent=h;tr.append(th);});thead.append(tr);t.append(thead);
+ const body=document.createElement('tbody');
+ rows.forEach(row=>{const line=document.createElement('tr');row.forEach(v=>{const td=document.createElement('td');td.textContent=String(v??'—');line.append(td);});body.append(line);});
+ t.append(body);wrap.append(t);return wrap;
+}
+function renderMonthly(p,data){
+ const rows=[];
+ data.month_data.forEach(m=>m.rows.forEach(r=>{
+  const score=(Math.min(100,r.acondicionado)+Math.min(100,r.ubicado)+Math.min(100,r.recorrido))/3;
+  rows.push([m.month,r.store,pct(r.acondicionado),pct(r.ubicado),pct(r.recorrido),pct(score)]);
+ }));
+ p.append(table(['Mes','Tienda','Acondicionado','Ubicado','Recorrido','Score'],rows));
+}
+function renderAnnual(p,data){
+ const headers=['#','Tienda'];
+ data.months.forEach(m=>headers.push(m+' · Acond.',m+' · Ubicado',m+' · Recorrido'));
+ headers.push('Total Acond.','Total Ubicado','Total Recorrido','Score');
+ const rows=data.stores.map(r=>{
+  const row=[r.rank,r.store];
+  data.months.forEach(m=>{const x=r.months[m]||{};row.push(pct(x.acondicionado),pct(x.ubicado),pct(x.recorrido));});
+  row.push(pct(r.total_acondicionado),pct(r.total_ubicado),pct(r.total_recorrido),pct(r.score));return row;
+ });
+ p.append(table(headers,rows,'cm-range-annual'));
+ const actions=document.createElement('div');actions.className='cm-range-downloads';
+ const download=document.createElement('button');download.type='button';download.textContent='Descargar solo este reporte';
+ download.addEventListener('click',()=>{const params=new URLSearchParams({start_month:data.months[0],end_month:data.months[data.months.length-1],store:q('#operStoreSelect')?.value||'Compañía'});window.location.href='/api/operations/monthly-period.csv?'+params;});
+ actions.append(download);p.append(actions);
+}
+const css=document.createElement('style');css.textContent=`
+#cmMonthlyRangeControls{margin:8px 0;padding:11px;background:#fff;border:1px solid #dce4ee;border-radius:11px}
+.cm-range-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px}.cm-range-head b{font-size:13px;color:#123b73}.cm-range-head span{font-size:10px;color:#68788d}
+.cm-range-controls{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.cm-range-controls label{display:grid;gap:4px;font-size:10px;font-weight:800;color:#56657a}
+.cm-range-controls select{min-height:34px;border:1px solid #cbd6e4;border-radius:7px;padding:5px 8px;background:#fff}
+.cm-range-controls button,.cm-range-downloads button{border:0;border-radius:8px;background:#1769e8;color:#fff;padding:9px 12px;font-weight:800;font-size:10px;cursor:pointer}
+#cmMonthlyRangeResult{margin:10px 0;padding:12px;background:#fff;border:1px solid #dce4ee;border-radius:11px}
+.cm-range-result-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:9px}.cm-range-result-head h3{font-size:14px;margin:0;color:#123b73}.cm-range-result-head span{font-size:10px;color:#68788d}.cm-range-result-head button{margin-left:auto;border:1px solid #d3dce7;background:#fff;border-radius:7px;padding:6px 9px}
+.cm-range-table-wrap{max-width:100%;overflow:auto;border:1px solid #dce4ee;border-radius:8px}.cm-range-table-wrap table{border-collapse:collapse;min-width:650px;width:100%;font-size:10px}.cm-range-table-wrap th{position:sticky;top:0;background:#123b73;color:#fff;padding:8px;white-space:nowrap;text-align:left}.cm-range-table-wrap td{padding:7px 8px;border-bottom:1px solid #e8edf3;white-space:nowrap}.cm-range-table-wrap tbody tr:nth-child(even){background:#f6f9fc}.cm-range-annual table{min-width:max-content}.cm-range-downloads{display:flex;justify-content:flex-end;margin-top:9px}.cm-range-loading{font-size:11px;color:#56657a}
+`;document.head.append(css);
+new MutationObserver(()=>install()).observe(document.documentElement,{childList:true,subtree:true});
+document.addEventListener('change',e=>{if(e.target?.id==='operPeriodSelect')install();});
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
+})();
