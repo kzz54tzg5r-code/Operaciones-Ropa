@@ -134,7 +134,7 @@ function renderTable(rows){
     (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.acondPieces,r.acond));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.ubicadoPieces,r.ubicado));return td;})(),
-    (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.recorridosPieces,r.recorridos));return td;})();
+    (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.recorridosPieces,r.recorridos));return td;})());
   if(i>=10)tr.hidden=true;
   rendered.push(tr);body.append(tr);
  });
