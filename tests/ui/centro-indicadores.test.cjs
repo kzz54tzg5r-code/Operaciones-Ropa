@@ -154,3 +154,12 @@ test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () 
   assert.equal(by.C.additionalCollaborators,1);
   assert.equal(total.additionalCollaborators,3);
  });
+
+ test('ingresos suma solo los cuatro orígenes y excluye saldos anteriores', () => {
+ const {rows,total}=build({stores:[
+ {store:'A',dev_pzs:100,muertos:200,cajas:30,probador:40,pendiente_anterior:500,total_pzs:870,sistema_devoluciones:90},
+ {store:'B',dev_pzs:50,muertos:60,cajas:10,probador:20,total_pzs:140}
+ ]},null,day);
+ assert.equal(rows.find(r=>r.store==='A').ingresosPieces,370);
+ assert.equal(total.ingresosPieces,510);
+ });
