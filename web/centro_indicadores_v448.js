@@ -82,7 +82,7 @@ function dataRows(data,digital){
   const prod=totals.get(key);
   return {store:String(r.store),acond,ubicado,recorridos,score,
     collaborators:prod?prod.collaborators:0,
-    average:prod?.collaborators?prod.pieces/prod.collaborators:null,
+    average:prod?.collaborators?prod.pieces/prod.collaborators:null,\n     requiredCollaborators:Math.ceil(Math.max(0,(numeric(r.pendiente_acondicionar)||0)+(numeric(r.pendiente_ubicar)||0))/dailyGoal),
     productivityPct:prod?.target>0?100*prod.pieces/prod.target:null};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
 }
@@ -104,20 +104,20 @@ function renderTable(rows){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Pzas prom. x Colaborador','% Productividad vs Meta','% Acond.','% Ubicado','% Recorridos']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. requerido','Pzas prom. x Colaborador','% Productividad vs Meta','% Acond.','% Ubicado','% Recorridos']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];
  rows.forEach((r,i)=>{
   const tr=node('tr');
   tr.append(textCell('#'+(i+1)),textCell(r.store),metricCell(r.score),
-    metricCell(r.collaborators,true),metricCell(r.average,true),
+    metricCell(r.collaborators,true),metricCell(r.requiredCollaborators,true),metricCell(r.average,true),
     (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),
     metricCell(r.acond),metricCell(r.ubicado),metricCell(r.recorridos));
   if(i>=10)tr.hidden=true;
   rendered.push(tr);body.append(tr);
  });
- if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=9;tr.append(td);body.append(tr);}
+ if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=10;tr.append(td);body.append(tr);}
  table.append(body);scroll.append(table);card.append(scroll);return {card,rendered};
 }
 function readout(rows){
