@@ -52,7 +52,7 @@ async function run(mode){
   const h=document.createElement('h3');h.textContent=mode==='annual'?'Reporte anual por periodo':'Resumen mensual por tiendas';
   const note=document.createElement('span');note.textContent=start+' a '+end;title.append(h,note);
   const close=document.createElement('button');close.type='button';close.textContent='Cerrar';close.addEventListener('click',()=>p.remove());title.append(close);p.append(title);
-  if(mode==='monthly')renderMonthly(p,data);else renderAnnual(p,data);
+  if(mode==='monthly')await renderMonthly(p,data);else renderAnnual(p,data);
  }catch(err){p.textContent=err.message||'Error al consultar el periodo.';}
 }
 function table(headers,rows,cls=''){
@@ -73,7 +73,7 @@ async function renderMonthly(p,data){
   const digitalParams=new URLSearchParams({period_type:'month',period_value:month,store});
   let digital=null;
   try{const dr=await fetch('/api/cm-productivity/report?'+digitalParams,{credentials:'same-origin'});if(dr.ok)digital=await dr.json();}catch(_){}
-  const request={...(window.OR448_CENTER_DATA?.request||{}),store,period_type:'month',period_value:month};
+  const request={...(window.OR448_CENTER_DATA?.request||{}),store,period_type:'month',period_value:month,start_date:'',end_date:''};
   const rows=window.OR448_BUILD_ROWS?window.OR448_BUILD_ROWS(payload,digital,request):[];
   items.push({month,rows});
  }
