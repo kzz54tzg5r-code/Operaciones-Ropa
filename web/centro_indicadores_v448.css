@@ -277,3 +277,22 @@
   line-height:1.4;
   color:#536b85;
 }
+
+/* Plantilla: dos columnas independientes y diagnóstico. */
+#page-operativo .or448-summary .or448-table{min-width:1240px!important}
+#cmMonthlyRangeResult .cm-range-full-table{min-width:1240px!important;table-layout:fixed}
+#page-operativo .or448-summary .or448-table th:nth-child(1),#page-operativo .or448-month-block .or448-table th:nth-child(1),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(1){width:3%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(2),#page-operativo .or448-month-block .or448-table th:nth-child(2),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(2){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(3),#page-operativo .or448-month-block .or448-table th:nth-child(3),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(3){width:6%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(4),#page-operativo .or448-month-block .or448-table th:nth-child(4),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(4){width:7%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(5),#page-operativo .or448-month-block .or448-table th:nth-child(5),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(5){width:7%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(6),#page-operativo .or448-month-block .or448-table th:nth-child(6),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(6){width:7%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(7),#page-operativo .or448-month-block .or448-table th:nth-child(7),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(7){width:7%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(8),#page-operativo .or448-month-block .or448-table th:nth-child(8),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(8){width:7%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(9),#page-operativo .or448-month-block .or448-table th:nth-child(9),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(9){width:8%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(10),#page-operativo .or448-month-block .or448-table th:nth-child(10),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(10){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(11),#page-operativo .or448-month-block .or448-table th:nth-child(11),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(11){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(12),#page-operativo .or448-month-block .or448-table th:nth-child(12),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(12){width:10%!important}
+#page-operativo .or448-summary .or448-table th:nth-child(13),#page-operativo .or448-month-block .or448-table th:nth-child(13),#cmMonthlyRangeResult .cm-range-full-table th:nth-child(13){width:8%!important}
+#page-operativo .or448-summary .or448-staffing-positive{color:#007348!important;font-weight:800}
+#page-operativo .or448-summary .or448-table td:last-child,#cmMonthlyRangeResult .cm-range-full-table td:last-child{white-space:normal!important;overflow-wrap:normal}
