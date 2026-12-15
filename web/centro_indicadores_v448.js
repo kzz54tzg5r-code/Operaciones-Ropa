@@ -72,7 +72,7 @@ function totalRow(rows){
   staffingDiagnosis:rows.filter(r=>r.staffingDiagnosis==='Validar plantilla').length+' por validar',
   pendingUbicar:sum('pendingUbicar'),average:collaborators?pieces/collaborators:null,
   productivityPct:target>0?ratio(pieces,target):null,
-  acondPieces,acond,ubicadoPieces,ubicado,recorridosPieces,recorridos
+  ingresosPieces:sum('ingresosPieces'),acondPieces,acond,ubicadoPieces,ubicado,recorridosPieces,recorridos
  };
 }
 function buildSummary(data,digital,requestOverride){
@@ -158,6 +158,7 @@ function buildSummary(data,digital,requestOverride){
   const productivityPct=productivityGoal>0?ratio(pieces,productivityGoal):null;
   const {requiredCollaborators,additionalCollaborators,staffingDiagnosis,staffingDetail}=staffing(workload,periodGoal,collaborators,productivityPct);
   return {store:String(r.store),acond,ubicado,recorridos,score,collaborators,
+    ingresosPieces:['dev_pzs','muertos','cajas','probador'].reduce((n,k)=>n+Math.max(0,numeric(r[k])||0),0),
     totalPieces:total,routeGoal,productivityPieces:pieces,productivityGoal,
     average:collaborators?pieces/collaborators:null,requiredCollaborators,additionalCollaborators,staffingDiagnosis,
     staffingDetail:staffingDetail+' Carga de '+fmt(total)+' para habilitar y '+fmt(toLocate)+' para ubicar.',
@@ -199,7 +200,7 @@ function renderTable({rows,total}){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Colabs. adicionales','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos','Diagnóstico plantilla']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. adicionales','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Ingresos (pzas.)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];
@@ -207,7 +208,7 @@ function renderTable({rows,total}){
   const tr=node('tr');
   tr.append(textCell(rank),textCell(r.store),metricCell(r.score),
     metricCell(r.collaborators,true),textCell(r.additionalCollaborators==null?'—':r.additionalCollaborators>0?'+'+fmt(r.additionalCollaborators):fmt(r.additionalCollaborators)),metricCell(r.pendingUbicar,true),metricCell(r.average,true),
-    (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),
+    (()=>{const td=document.createElement('td');td.append(productivityGoalMetric(r.productivityPct));return td;})(),metricCell(r.ingresosPieces,true),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.acondPieces,r.acond));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.ubicadoPieces,r.ubicado));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.recorridosPieces,r.recorridos));return td;})(),textCell(r.staffingDiagnosis));
@@ -220,7 +221,7 @@ function renderTable({rows,total}){
   if(i>=10)tr.hidden=true;
   rendered.push(tr);body.append(tr);
  });
- if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=12;tr.append(td);body.append(tr);}
+ if(!rows.length){const tr=node('tr'),td=node('td','', 'Sin tiendas disponibles para el filtro seleccionado');td.colSpan=13;tr.append(td);body.append(tr);}
  table.append(body);
  if(total)table.createTFoot().append(storeLine(total,''));
  scroll.append(table);card.append(scroll);return {card,rendered};
@@ -308,9 +309,9 @@ function annualPeriodTable(payload){
  const addHead=(tr,label,span=1,cls='')=>{const th=node('th',cls,label);if(span>1)th.colSpan=span;tr.append(th);return th;};
  const tone=i=>i%2===0?'cm-month-a':'cm-month-b';
  addHead(top,'#',1,'cm-annual-id');addHead(top,'Tienda',1,'cm-annual-id cm-store-end');
- months.forEach((m,i)=>addHead(top,monthLabel(m),3,tone(i)+' cm-month-end'));
- addHead(top,'Totales',3,'cm-month-total cm-month-end');addHead(top,'Score %',1,'cm-annual-id');
- for(let i=0;i<months.length+1;i++)['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((label,j)=>addHead(sub,label,1,(i===months.length?'cm-month-total':tone(i))+(j===2?' cm-month-end':'')));
+ months.forEach((m,i)=>addHead(top,monthLabel(m),4,tone(i)+' cm-month-end'));
+ addHead(top,'Totales',4,'cm-month-total cm-month-end');addHead(top,'Score %',1,'cm-annual-id');
+ for(let i=0;i<months.length+1;i++)['Ingresos (pzas.)','Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((label,j)=>addHead(sub,label,1,(i===months.length?'cm-month-total':tone(i))+(j===3?' cm-month-end':'')));
  top.children[0].rowSpan=2;top.children[1].rowSpan=2;top.lastChild.rowSpan=2;
  thead.append(top,sub);table.append(thead);
  const body=node('tbody');
@@ -320,15 +321,16 @@ function annualPeriodTable(payload){
   const tr=node('tr');tr.append(node('td','cm-rank',String(i+1)),node('td','cm-store cm-store-end',r.store));
   for(const m of months){
    const v=r.months?.[m];
+   cellNum(tr,v?v.ingresos_pieces:null);
    cellNum(tr,v?v.acond_pieces:null);
    cellNum(tr,v?v.ubicado_pieces:null);
    cellNum(tr,v?v.recorridos_pieces:null,'cm-month-end');
   }
-  cellNum(tr,r.acond_pieces,'cm-total-value');cellNum(tr,r.ubicado_pieces,'cm-total-value');cellNum(tr,r.recorridos_pieces,'cm-total-value cm-month-end');
+  cellNum(tr,r.ingresos_pieces,'cm-total-value');cellNum(tr,r.acond_pieces,'cm-total-value');cellNum(tr,r.ubicado_pieces,'cm-total-value');cellNum(tr,r.recorridos_pieces,'cm-total-value cm-month-end');
   cellScore(tr,r.score);
   body.append(tr);
  });
- if(!stores.length){const tr=node('tr'),td=node('td','','Sin tiendas en el periodo seleccionado');td.colSpan=2+months.length*3+4;tr.append(td);body.append(tr);}
+ if(!stores.length){const tr=node('tr'),td=node('td','','Sin tiendas en el periodo seleccionado');td.colSpan=2+months.length*4+5;tr.append(td);body.append(tr);}
  table.append(body);wrap.append(table);return wrap;
 }
 async function renderPeriodTools(el,request){
