@@ -5884,6 +5884,7 @@ def operations(
             allowed_stores=[name for name in allowed_stores if name in monthly_allowed]
             op=[r for r in op if r.get("store") in monthly_allowed]
             co=[r for r in co if r.get("store") in monthly_allowed]
+            recovery_fifo=[r for r in recovery_fifo if r.get("store") in monthly_allowed]
         except Exception:
             pass
     if project_only:
