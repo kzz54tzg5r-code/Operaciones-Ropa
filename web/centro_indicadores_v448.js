@@ -237,7 +237,7 @@ function addPeriodRange(el,data,request){
   const d=await r.json();
   const dp=new URLSearchParams({period_type:'month',period_value:month,store:request.store||'Compañía'});
   let digital=null;
-  try{const dr=await fetch('/api/cm-productivity/report?'+dp,{credentials:'same-origin});if(dr.ok)digital=await dr.json();}catch(_){}
+  try{const dr=await fetch('/api/cm-productivity/report?'+dp,{credentials:'same-origin'});if(dr.ok)digital=await dr.json();}catch(_){}
   return {month,data:d,digital,rows:dataRows(d,digital,{...request,period_type:'month',period_value:month})};
  }
  function renderMonthly(items){
