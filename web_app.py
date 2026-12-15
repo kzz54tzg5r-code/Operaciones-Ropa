@@ -6294,7 +6294,7 @@ def operations_monthly_period(request: Request, start_month: str, end_month: str
 async def download_operations_monthly_period_pdf(request: Request):
     require_user(request)
     from reportlab.lib.pagesizes import A4, landscape
-    from reportlab.platypus import PageBreak, KeepTogether
+    from reportlab.platypus import KeepTogether
     from xml.sax.saxutils import escape
 
     try:
@@ -6316,6 +6316,8 @@ async def download_operations_monthly_period_pdf(request: Request):
     title_style.fontSize = 12
     title_style.leading = 14
     title_style.alignment = 1
+    title_style.spaceBefore = 0
+    title_style.spaceAfter = 0
     title_style.textColor = colors.HexColor("#173B73")
     small = styles["BodyText"].clone("MonthlyBody")
     small.alignment = 1
@@ -6366,9 +6368,16 @@ async def download_operations_monthly_period_pdf(request: Request):
     widths_ratio = [3, 12, 6, 8, 8, 8, 8, 8, 13, 13, 13]
     usable = page_size[0] - doc.leftMargin - doc.rightMargin - 24
     widths = [usable * x / sum(widths_ratio) for x in widths_ratio]
+    month_names = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+                   "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
     story = []
     for index, item in enumerate(month_items):
-        month = escape(str(item.get("month") or "Mes sin nombre"))
+        month_key = str(item.get("month") or "Mes sin nombre")
+        year, sep, month_number = month_key.partition("-")
+        if (sep and len(year) == 4 and year.isdigit() and len(month_number) == 2
+                and month_number.isdigit() and 1 <= int(month_number) <= 12):
+            month_key = f"{month_names[int(month_number) - 1]} {year[-2:]}"
+        month = escape(month_key)
         rows = item.get("rows") if isinstance(item, dict) else []
         table_data = [[Paragraph(hd, head_style) for hd in headers]]
         for rank, row in enumerate(rows or [], 1):
@@ -6402,12 +6411,11 @@ async def download_operations_monthly_period_pdf(request: Request):
         if not rows:
             table.setStyle(TableStyle([("SPAN", (0, 1), (-1, 1))]))
         heading = Paragraph(f"Resumen por tiendas · {month}", title_style)
-        block = [heading, Spacer(1, 5), table]
+        # Medir y paginar cada bloque completo según el espacio restante.
+        block = ([Spacer(1, 9)] if index else []) + [heading, Spacer(1, 5), table]
         if has_total and item.get("note"):
             block.extend([Spacer(1, 6), Paragraph(escape(str(item["note"])[:250]), small)])
         story.append(KeepTogether(block))
-        if index < len(month_items) - 1:
-            story.append(PageBreak())
     doc.build(story)
     filename = f"Resumen_tiendas_{month_items[0].get('month','inicio')}_a_{month_items[-1].get('month','fin')}.pdf"
     return Response(content=output.getvalue(), media_type="application/pdf",
