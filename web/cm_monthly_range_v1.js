@@ -65,7 +65,7 @@ async function run(mode){
   p.replaceChildren();
   const title=document.createElement('div');title.className='cm-range-result-head';
   const h=document.createElement('h3');h.textContent=mode==='annual'?'Reporte anual por periodo':'Resumen mensual por tiendas';
-  const note=document.createElement('span');note.textContent=start+' a '+end;title.append(h,note);
+  const note=document.createElement('span');note.textContent=shortMonth(start)+' a '+shortMonth(end);title.append(h,note);
   const close=document.createElement('button');close.type='button';close.textContent='Cerrar';close.addEventListener('click',()=>{p.remove();const summary=q('.or448-summary');if(summary)summary.hidden=false;});title.append(close);p.append(title);
   if(mode==='monthly')await renderMonthly(p,data);else renderAnnual(p,data);
  }catch(err){const warning=document.createElement('p');warning.textContent=err.message||'Error al consultar el periodo.';p.append(warning);const summary=q('.or448-summary');if(summary)summary.hidden=false;}
@@ -94,10 +94,10 @@ async function renderMonthly(p,data){
   const item={month,...window.OR448_BUILD_SUMMARY(payload,digital,request)};items.push(item);
   loading.textContent='Preparando '+month+'…';
   const section=document.createElement('section');section.className='cm-range-month';
-  const heading=document.createElement('h4');heading.textContent=new Date(Number(item.month.slice(0,4)),Number(item.month.slice(5,7))-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'});section.append(heading);
+  const heading=document.createElement('h4');heading.textContent=shortMonth(item.month);section.append(heading);
   const wrap=document.createElement('div');wrap.className='cm-range-table-wrap';
   const t=document.createElement('table');t.className='cm-range-full-table';
-  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nrequeridos','Colabs.\nadicionales','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla'];
+  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nadicionales','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla'];
   const thead=document.createElement('thead'),hr=document.createElement('tr');
   headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th);});thead.append(hr);t.append(thead);
   const body=document.createElement('tbody');
@@ -109,12 +109,12 @@ async function renderMonthly(p,data){
    const tr=document.createElement('tr');
    add(tr,rank);add(tr,r.store);
    add(tr,percent(r.score),r.score==null?'':r.score>=80?'good':r.score>=60?'medium':'low');
-   add(tr,count(r.collaborators));add(tr,count(r.requiredCollaborators));add(tr,r.additionalCollaborators>0?'+'+count(r.additionalCollaborators):count(r.additionalCollaborators),r.additionalCollaborators>0?'good':'');add(tr,count(r.pendingUbicar));add(tr,count(r.average));
+   add(tr,count(r.collaborators));add(tr,r.additionalCollaborators>0?'+'+count(r.additionalCollaborators):count(r.additionalCollaborators),r.additionalCollaborators>0?'good':'');add(tr,count(r.pendingUbicar));add(tr,count(r.average));
    add(tr,percent(r.productivityPct),r.productivityPct==null?'':r.productivityPct>=100?'good':r.productivityPct>=80?'medium':'low');
    pair(tr,r.acondPieces,r.acond);
    pair(tr,r.ubicadoPieces,r.ubicado);
    pair(tr,r.recorridosPieces,r.recorridos);add(tr,r.staffingDiagnosis||'—');
-   if(r.staffingDetail){tr.cells[4].title=r.staffingDetail;tr.cells[5].title=r.staffingDetail;}
+   if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
    return tr;
   }
   item.rows.forEach((r,i)=>body.append(storeLine(r,String(i+1))));
@@ -129,24 +129,26 @@ async function renderMonthly(p,data){
  if(!items.length)return;
  const button=document.createElement('button');button.textContent='Descargar PDF mensual';button.type='button';button.addEventListener('click',async()=>{try{const res=await fetch('/api/operations/monthly-period.pdf',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({months:items,store})});if(!res.ok)throw Error('No se pudo generar el PDF');const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download='Resumen_mensual_'+data.months[0]+'_'+data.months.at(-1)+'.pdf';a.click();URL.revokeObjectURL(url);}catch(e){alert(e.message);}});const actions=document.createElement('div');actions.className='cm-range-downloads';actions.append(button);p.prepend(actions);
 }
+const shortMonth=m=>{const match=String(m).match(/^(\d{4})-(0[1-9]|1[0-2])$/);return match?['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][Number(match[2])-1]+' '+match[1].slice(-2):String(m);};
 function renderAnnual(p,data){
  const wrap=document.createElement('div');wrap.className='cm-range-table-wrap cm-range-annual';
- const t=document.createElement('table'),thead=document.createElement('thead'),top=document.createElement('tr'),sub=document.createElement('tr');
- const th=(row,label,span=1,rowspan=1)=>{const x=document.createElement('th');x.textContent=label;if(span>1)x.colSpan=span;if(rowspan>1)x.rowSpan=rowspan;row.append(x);};
- th(top,'#',1,2);th(top,'Tienda',1,2);
- data.months.forEach(m=>th(top,m,3));
- th(top,'Totales',3);th(top,'Score %',1,2);
- data.months.forEach(()=>['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach(x=>th(sub,x)));
- ['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach(x=>th(sub,x));
+ const t=document.createElement('table'),thead=document.createElement('thead'),top=document.createElement('tr'),sub=document.createElement('tr');t.className='cm-annual-month-blocks';
+ const th=(row,label,span=1,rowspan=1,cls='')=>{const x=document.createElement('th');x.textContent=label;if(span>1)x.colSpan=span;if(rowspan>1)x.rowSpan=rowspan;x.className=cls;row.append(x);};
+ const tone=i=>i%2===0?'cm-month-a':'cm-month-b';
+ th(top,'#',1,2,'cm-annual-id');th(top,'Tienda',1,2,'cm-annual-id cm-store-end');
+ data.months.forEach((m,i)=>th(top,shortMonth(m),3,1,tone(i)+' cm-month-end'));
+ th(top,'Totales',3,1,'cm-month-total cm-month-end');th(top,'Score %',1,2,'cm-annual-id');
+ data.months.forEach((m,i)=>['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((x,j)=>th(sub,x,1,1,tone(i)+(j===2?' cm-month-end':''))));
+ ['Acond. (pzas.)','Ubicado (pzas.)','Recorridos (#)'].forEach((x,j)=>th(sub,x,1,1,'cm-month-total'+(j===2?' cm-month-end':'')));
  thead.append(top,sub);t.append(thead);
  const body=document.createElement('tbody');
- const rows=data.stores.map(r=>{
+ const rows=data.stores.map((r,i)=>{
   const line=document.createElement('tr');
-  const cell=(v,sem=false)=>{const td=document.createElement('td');td.textContent=String(v??'—');if(sem&&v!=null){const n=Number(v);td.className=n>=80?'good':n>=60?'medium':'low';}line.append(td);};
-  cell(r.rank);cell(r.store);
+  const cell=(v,cls='')=>{const td=document.createElement('td');td.textContent=String(v??'—');td.className=cls;line.append(td);};
+  cell(i+1,'cm-rank');cell(r.store,'cm-store cm-store-end');
   const count=v=>v==null||v===''?'—':Number.isFinite(Number(v))?Number(v).toLocaleString('es-MX',{maximumFractionDigits:0}):'—';
-  data.months.forEach(m=>{const x=r.months[m]||{};cell(count(x.acond_pieces));cell(count(x.ubicado_pieces));cell(count(x.recorridos_pieces));});
-  cell(count(r.acond_pieces));cell(count(r.ubicado_pieces));cell(count(r.recorridos_pieces));cell(pct(r.score));
+  data.months.forEach(m=>{const x=r.months[m]||{};cell(count(x.acond_pieces));cell(count(x.ubicado_pieces));cell(count(x.recorridos_pieces),'cm-month-end');});
+  cell(count(r.acond_pieces),'cm-total-value');cell(count(r.ubicado_pieces),'cm-total-value');cell(count(r.recorridos_pieces),'cm-total-value cm-month-end');cell(pct(r.score),'cm-total-value');
   body.append(line);
  });
  if(!rows.length){const line=document.createElement('tr'),td=document.createElement('td');td.colSpan=2+data.months.length*3+4;td.textContent='Sin tiendas disponibles para el periodo.';line.append(td);body.append(line);}
