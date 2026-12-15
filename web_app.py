@@ -6367,7 +6367,7 @@ async def download_operations_monthly_period_pdf(request: Request):
                 Paragraph(number(row.get("collaborators")), small),
                 Paragraph(number(row.get("requiredCollaborators")), small),
                 Paragraph(number(row.get("pendingUbicar")), small),
-                Paragraph(number(row.get("average"), 1), small),
+                Paragraph(number(row.get("average")), small),
                 Paragraph(number(row.get("productivityPct"), 1) + ("%" if row.get("productivityPct") is not None else ""), small),
                 pct_cell(row.get("acondPieces"), row.get("acond")),
                 pct_cell(row.get("ubicadoPieces"), row.get("ubicado")),
