@@ -48,7 +48,7 @@ function dataRows(data,digital){
  const type=norm(req.period_type),period=String(req.period_value||'');
  const selected=norm(req.store);
  const allowed=r=>!selected||selected==='compania'||norm(r.store)===selected;
- const monthMatch=period.match(/^(\\d{4})[-/](\\d{1,2})$/);
+ const monthMatch=period.match(/^(\d{4})[-/](\d{1,2})$/);
  let names=new Set((data?.project_stores||[]).map(x=>norm(typeof x==='string'?x:x?.store||x?.name)).filter(Boolean));
  if(/mes|month/.test(type)&&monthMatch){
   const monthStart=monthMatch[1]+'-'+String(monthMatch[2]).padStart(2,'0')+'-01';
