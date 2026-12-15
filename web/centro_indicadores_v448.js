@@ -222,6 +222,25 @@ function addPeriodStyles(){
  #page-operativo .or448-annual-table tbody tr:nth-child(even){background:#eaf2fc}
  #page-operativo .or448-annual-table td:nth-child(2){text-align:left;font-weight:800}
  #page-operativo .or448-annual-table .or448-meter{min-width:64px}
+ #page-operativo .or448-month-block .or448-table-card{width:100%;min-width:0}
+ #page-operativo .or448-month-block .or448-scroll{overflow-x:hidden}
+ #page-operativo .or448-month-block .or448-table{width:100%!important;min-width:0!important;table-layout:fixed!important}
+ #page-operativo .or448-month-block .or448-table th,#page-operativo .or448-month-block .or448-table td{padding:3px 2px!important;font-size:9px!important;line-height:1.05!important;white-space:normal!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(1){width:3%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(2){width:12%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(3){width:7%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(4){width:8%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(5){width:8%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(6){width:8%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(7){width:9%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(8){width:9%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(9){width:12%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(10){width:12%!important}
+ #page-operativo .or448-month-block .or448-table th:nth-child(11){width:12%!important}
+ #page-operativo .or448-month-block .or448-table .or448-meter{padding:2px!important;font-size:9px!important}
+ #page-operativo .or448-month-block .or448-table .or448-pct.good{color:#007348;font-weight:800}
+ #page-operativo .or448-month-block .or448-table .or448-pct.medium{color:#925700;font-weight:800}
+ #page-operativo .or448-month-block .or448-table .or448-pct.low{color:#b9192d;font-weight:800}
  `;
  document.head.append(style);
 }
@@ -257,17 +276,17 @@ async function renderPeriodTools(el,request){
  const startLabel=node('label','','Mes inicial'),endLabel=node('label','','Mes final');
  const start=node('input'),end=node('input');start.type=end.type='month';start.value=current;end.value=current;
  startLabel.append(start);endLabel.append(end);
- const consult=node('button','primary','Consultar meses'),download=node('button','','Descargar anual CSV');
+ const consult=node('button','primary','Consultar meses'),download=node('button','','Descargar anual CSV'),downloadPdf=node('button','','Descargar PDF mensual');
  const status=node('div','or448-period-status','Selecciona el rango de meses para ver una tabla por cada mes y el consolidado anual.');
  const results=node('div','or448-period-results');
- controls.append(startLabel,endLabel,consult,download);
+ controls.append(startLabel,endLabel,consult,download,downloadPdf);
  section.append(heading,controls,status,results);el.append(section);
- let running=false,lastPayload=null;
+ let running=false,lastPayload=null,lastPdfPayload=[];
  const getUrl=(path,a,b,store)=>path+'?start_month='+encodeURIComponent(a)+'&end_month='+encodeURIComponent(b)+'&store='+encodeURIComponent(store||'Compañía');
  async function load(){
   if(running)return;
   if(!/^\\d{4}-\\d{2}$/.test(start.value)||!/^\\d{4}-\\d{2}$/.test(end.value)||start.value>end.value){status.textContent='Selecciona un rango válido: el mes inicial no puede ser posterior al final.';return;}
-  running=true;consult.disabled=true;download.disabled=true;consult.textContent='Consultando...';status.textContent='Consultando los meses seleccionados. Esto puede tardar unos momentos.';results.replaceChildren();
+  running=true;consult.disabled=true;download.disabled=true;downloadPdf.disabled=true;consult.textContent='Consultando...';lastPdfPayload=[];status.textContent='Consultando los meses seleccionados. Esto puede tardar unos momentos.';results.replaceChildren();
   try{
    const store=request.store||'Compañía';
    const response=await fetch(getUrl('/api/operations/monthly-period',start.value,end.value,store),{credentials:'same-origin'});
@@ -284,6 +303,7 @@ async function renderPeriodTools(el,request){
     }catch(e){console.warn('[V448] Captura digital mensual:',e);}
     const req={period_type:'month',period_value:item.month,store};
     const rows=dataRows(item.report||{stores:item.rows||[]},digital,req);
+    lastPdfPayload.push({month:item.month,rows});
     const result=renderTable(rows);block.append(result.card);
     if(rows.length>10){
      const more=node('button','or448-more','Ver las '+rows.length+' tiendas');more.type='button';let open=false;
@@ -296,11 +316,22 @@ async function renderPeriodTools(el,request){
    annual.append(node('h4','','Consolidado anual del periodo'),annualPeriodTable(payload));
    results.append(annual);
    status.textContent='Periodo consultado: '+monthLabel(start.value)+' a '+monthLabel(end.value)+'. Cada mes conserva su propia información; el consolidado calcula los totales sobre los meses seleccionados.';
-   download.disabled=false;
+   download.disabled=false;downloadPdf.disabled=false;
   }catch(e){status.textContent=e.message||'Error al consultar el periodo.';}
   finally{running=false;consult.disabled=false;consult.textContent='Consultar meses';}
  }
  consult.addEventListener('click',load);
+ downloadPdf.addEventListener('click',async()=>{
+  if(!lastPdfPayload.length)return;
+  downloadPdf.disabled=true;downloadPdf.textContent='Generando PDF...';
+  try{
+   const response=await fetch('/api/operations/monthly-period.pdf',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({months:lastPdfPayload,store:request.store||'Compañía'})});
+   if(!response.ok){let msg='No se pudo generar el PDF (HTTP '+response.status+').';try{const x=await response.json();msg=x.detail||msg}catch(_){}throw new Error(msg);}
+   const blob=await response.blob(),objectUrl=URL.createObjectURL(blob),a=node('a');
+   a.href=objectUrl;a.download='Resumen_tiendas_'+start.value+'_a_'+end.value+'.pdf';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(objectUrl);
+  }catch(e){status.textContent=e.message||'No se pudo descargar el PDF.';}
+  finally{downloadPdf.disabled=false;downloadPdf.textContent='Descargar PDF mensual';}
+ });
  download.addEventListener('click',async()=>{
   if(!lastPayload)return;
   const store=request.store||'Compañía',url=getUrl('/api/operations/monthly-period.csv',start.value,end.value,store);
