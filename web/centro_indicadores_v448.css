@@ -350,3 +350,11 @@
 #page-operativo .cm-annual-month-blocks tbody td:nth-child(4n+3):not(:last-child):not([colspan]){
   background:#fff1b8!important;color:#173b70!important;font-weight:800!important;
 }
+
+/* Total ingresado junto a plantilla adicional, en los resúmenes. */
+#cmMonthlyRangeResult .cm-range-full-table th.cm-monthly-ingresos,
+#page-operativo .or448-summary .or448-table th:nth-child(6){background:#f4d35e!important;color:#173b70!important;font-weight:800!important}
+#cmMonthlyRangeResult .cm-range-full-table td.cm-monthly-ingresos,
+#page-operativo .or448-summary .or448-table td:nth-child(6){background:#fff1b8!important;color:#173b70!important;font-weight:800!important}
+#cmMonthlyRangeResult .cm-range-full-table tfoot td.cm-monthly-ingresos,
+#page-operativo .or448-summary .or448-table tfoot td:nth-child(6){background:#f4d35e!important}
