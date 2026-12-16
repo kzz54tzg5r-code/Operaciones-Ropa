@@ -87,10 +87,10 @@ self.onmessage=async({data})=>{try{
  for(const file of sales){const b=await book(file);for(const name of b.sheets.keys()){
   const it=b.rows(name),a=await it.next(),h=await it.next();if(a.done||h.done)continue;const dates=a.value[1],hdr=h.value[1];
   if(!Object.values(hdr).some(x=>norm(x)==="FAMILIA RLN")){await it.return();continue}
-  const cols=[];for(const [c,v] of Object.entries(dates)){let day=dateSerial(v);if(!day||day<start||day>cut)continue;let match=Object.keys(hdr).filter(k=>norm(hdr[k])==="VENTAS NETA PZS");let keys=Object.keys(dates),idx=keys.indexOf(c);
-   // Daily date header is written once at the beginning of its measure group.
-   let dc=keys[idx];if(norm(hdr[dc])==="VENTAS NETA PZS")cols.push([day,dc]);else{let next=match.find(k=>k===dc);if(next)cols.push([day,next])}
-  }
+  const daily=new Map();
+  for(const [c,v] of Object.entries(dates)){let day=dateSerial(v);if(!day||day<start||day>cut)continue;if(!daily.has(day))daily.set(day,[]);daily.get(day).push(c)}
+  const cols=[];
+  for(const [day,keys] of daily){let match=keys.filter(k=>norm(hdr[k])==="VENTAS NETA PZS");if(match.length!==1)fail("No se identifica venta neta en piezas del "+day);cols.push([day,match[0]])}
   if(!cols.length){await it.return();continue}
   for(const [d] of cols){if(salesSeen.has(d))fail("Fecha de venta repetida "+d);salesSeen.add(d)}
   const sc=["Tienda","Familia RLN","Id Art"].map(x=>col(hdr,x));
