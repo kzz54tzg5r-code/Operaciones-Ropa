@@ -60,10 +60,10 @@ def calculate(vals,metrics):
         for a,b in ((12,13),(15,16)):
             v=ratio(g(11),g(10 if a==12 else 14));w(a,v);w(b,weighted(v))
         v=ratio(g(18),g(17));w(19,v);w(20,None if v is None else .15 if v==0 else .10 if v<=.01 else .05 if v<=.015 else 0)
-        v=ratio(g(22),g(21));w(23,v);w(24,None if v is None else .05 if v<=.30 else .025 if v<.40 else .01 if v<.50 else 0)
-        a=[g(i) for i in range(25,31)];w(31,sum(a) if all(isinstance(x,(int,float)) for x in a) else None)
+        v=ratio(g(22),g(21));w(23,v);w(24,None if v is None else .05 if v<=.30 else .025 if v<=.3999 else .01 if v<=.4999 else 0)
+        a=[g(i) for i in range(25,31) if isinstance(g(i),(int,float))];w(31,sum(a) if a else None)
         v=g(32);w(33,None if not isinstance(v,(int,float)) else .10 if v<=.025 else .05 if v<=.05 else .025 if v<=.10 else 0)
-        a=[g(34),g(35)];v=sum(a)/2 if all(isinstance(x,(int,float)) for x in a) else None
+        a=[g(i) for i in (34,35) if isinstance(g(i),(int,float))];v=sum(a)/len(a) if a else None
         w(36,v);w(37,v*.20 if v is not None else None)
     return out
 def metrics(dest,period):
@@ -198,7 +198,7 @@ def file_export(root,obj,period,values):
     styles={r["style"]:[copy(ws.cell(r["style"],j)._style) for j in range(1,COUNT+1)] for r in obj["rows"]}
     heights={r["style"]:ws.row_dimensions[r["style"]].height or 54 for r in obj["rows"]}
     ws.delete_rows(4,max(1,ws.max_row-3))
-    ws["N1"]="ROPA";ws["AP1"]="OTRAS LINEAS";ws["N3"]="PPTO Mes";ws["AP3"]="PPTO Mes"
+    ws["N3"]="PPTO Mes";ws["AP3"]="PPTO Mes"
     for i,(row,vals) in enumerate(zip(obj["rows"],values),4):
         for j,v in enumerate(vals,1):
             cell=ws.cell(i,j);cell._style=styles[row["style"]][j-1]
@@ -206,7 +206,7 @@ def file_export(root,obj,period,values):
                 cell.value=v
                 if isinstance(v,str):cell.data_type="s"
             if j in MONEY:cell.number_format='"$"#,##0'
-            if j in PCTS:cell.number_format="0.0%"
+            if j in {12,13,15,16,40,41,43,44}:cell.number_format="0.0%"
         ws.row_dimensions[i].height=max(heights[row["style"]],50)
         if row.get("photo"):
             im=Image(BytesIO(base64.b64decode(row["photo"])));factor=min(76/im.width,64/im.height,1);im.width*=factor;im.height*=factor
@@ -240,25 +240,25 @@ def install(m,auth,layout,e):
         if isinstance(v,(int,float)):return format(v,",.0f")
         return str(v)
     @m.app.get(URL,include_in_schema=False)
-    def page(request:Request,periodo:str="",familia:str="TODAS",tienda:str="TODAS"):
-        u=auth(m,request);p=safe_month(periodo or date.today().strftime("%Y-%m"))
+    def page(request:Request,periodo:str=""):
+        u=auth(m,request);p=safe_month(periodo or "2026-11")
         from reportes_privados_integracion import write_block
         can=not write_block(u)
         obj=load_month(root,p)
         metrics_map,warnings=metrics(dest,p)
-        rows=[r for r in obj["rows"] if (familia=="TODAS" or line(r["v"])==familia) and (tienda=="TODAS" or canonical(r["v"][0])==tienda)]
-        stores=sorted({canonical(r["v"][0]) for r in obj["rows"]})
-        options=''.join(f'<option value="{e(s)}"'+(' selected' if tienda==s else '')+'>'+e(s)+'</option>' for s in ["TODAS"]+stores)
-        fs=''.join(f'<option value="{f}"'+(' selected' if familia==f else '')+'>'+n+'</option>' for f,n in (("TODAS","Ropa y OL"),("ROPA","Ropa"),("OTROS","OL")))
-        params=urlencode(dict(periodo=p,familia=familia,tienda=tienda))
-        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes<input type=month name=periodo value="'+p+'" onchange="this.form.submit()"></label><label>Línea<select name=familia onchange="this.form.submit()">'+fs+'</select></label><label>Tienda<select name=tienda onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
-        body+='<p class=muted>Ventas del mes y del mismo mes anterior anual · presupuesto original por tienda, sin distribuir metas de compañía. — indica información no disponible. '+str(len(rows))+' registros.</p>'
+        rows=obj["rows"]
+        params=urlencode(dict(periodo=p))
+        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes y año<input type=month name=periodo value="'+p+'" required onchange="this.form.submit()"></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
+        body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto original por tienda, sin distribuir metas de compañía. — indica información no disponible. '+str(len(rows))+' registros.</p>'
         if warnings:body+='<p class=notice>'+e(" · ".join(warnings))+'</p>'
         if can:
             body+='<details class=panel'+(' open' if not obj["rows"] else '')+'><summary>Importar escalafón del mes</summary><p>Selecciona el Excel original. Se importan padrón, fotos e indicadores manuales; las ventas y el presupuesto se consultan desde la base central. No se reemplaza un mes existente sin autorización.</p><input type=file id=source accept=".xlsx"><button type=button id=import>Importar Excel</button><label><input type=checkbox id=replace> Autorizar reemplazo del mes</label></details>'
         if not obj["head"]:
             return layout("Escalafón",body+'<p class=notice>Primera carga: importa el formato original del escalafón.</p><p id=status role=status></p>'+JS.replace("__PERIOD__",p))
-        body+='<p id=status role=status></p><style>.es-wrap{overflow:auto;max-height:72vh;background:white}.es-table{border-collapse:separate;border-spacing:0;width:max-content;font-size:12px}.es-table th,.es-table td{min-width:84px;max-width:150px;white-space:normal;text-align:center;vertical-align:middle;padding:5px;border:0;border-right:1px solid #bfc8d4;border-bottom:1px dotted #8996a7}.es-table thead th{position:sticky;z-index:3;background:#d9d9d9;color:#152c51;height:38px}.es-table thead tr:first-child th{top:0;height:29px;background:#fff}.es-table thead tr:nth-child(2) th{top:29px;height:65px}.es-table td:nth-child(1),.es-table th:nth-child(1){min-width:110px}.es-table td:nth-child(2),.es-table th:nth-child(2){min-width:155px}.es-table td:nth-child(5),.es-table th:nth-child(5){min-width:145px}.es-table thead tr:nth-child(2) th:nth-child(-n+9){background:#0b2459;color:white}.es-table thead tr:nth-child(2) th:nth-child(6),.es-table thead tr:nth-child(2) th:nth-child(7){background:#c4a5e3}.es-table td{height:64px;background:white;position:relative}.es-table .weighted{background:#dedede}.es-table .editable:hover{outline:2px solid #18846b;cursor:pointer}.es-table img{height:56px;max-width:76px;object-fit:contain}.es-table .plus{position:absolute;bottom:-8px;left:4px;height:18px;width:24px;padding:0;opacity:0;z-index:2;border:0;border-radius:9px;background:#006c5d!important}.es-table tr:hover .plus,.es-table .plus:focus{opacity:1}.es-table .editable input{width:100%;padding:3px}.es-table .photo-edit{cursor:pointer}.es-table .photo-edit:hover{outline:2px solid #18846b}@media(hover:none){.es-table .plus{opacity:1}}</style><div class=es-wrap><table class=es-table><thead><tr><th colspan=9>PADRÓN</th><th colspan=28>ROPA</th><th colspan=28>OTRAS LÍNEAS</th></tr><tr>'
+        body+='<p id=status role=status></p><style>.es-wrap{overflow:auto;max-height:72vh;background:white}.es-table{border-collapse:separate;border-spacing:0;width:max-content;font-size:12px}.es-table th,.es-table td{min-width:84px;max-width:150px;white-space:normal;text-align:center;vertical-align:middle;padding:5px;border:0;border-right:1px solid #bfc8d4;border-bottom:1px dotted #8996a7}.es-table thead th{position:sticky;z-index:3;background:#d9d9d9;color:#152c51;height:38px}.es-table thead tr:first-child th{top:0;height:29px;background:#fff}.es-table thead tr:nth-child(2) th{top:29px;height:24px;background:#fff}.es-table thead tr:nth-child(3) th{top:53px;height:65px}.es-table td:nth-child(1),.es-table th:nth-child(1){min-width:110px}.es-table td:nth-child(2),.es-table th:nth-child(2){min-width:155px}.es-table td:nth-child(5),.es-table th:nth-child(5){min-width:145px}.es-table thead tr:nth-child(3) th:nth-child(-n+9){background:#0b2459;color:white}.es-table thead tr:nth-child(3) th:nth-child(6),.es-table thead tr:nth-child(3) th:nth-child(7){background:#c4a5e3}.es-table td{height:64px;background:white;position:relative}.es-table .weighted{background:#dedede}.es-table .editable:hover{outline:2px solid #18846b;cursor:pointer}.es-table img{height:56px;max-width:76px;object-fit:contain}.es-table .plus{position:absolute;bottom:-8px;left:4px;height:18px;width:24px;padding:0;opacity:0;z-index:2;border:0;border-radius:9px;background:#006c5d!important}.es-table tr:hover .plus,.es-table .plus:focus{opacity:1}.es-table .editable input{width:100%;padding:3px}.es-table .photo-edit{cursor:pointer}.es-table .photo-edit:hover{outline:2px solid #18846b}@media(hover:none){.es-table .plus{opacity:1}}</style><div class=es-wrap><table class=es-table><thead>'
+        top=obj["head"][0];second=obj["head"][1]
+        body+="<tr>"+"".join("<th>"+e((str(v).strip() if v is not None else "") or ("ROPA" if i==13 else ""))+"</th>" for i,v in enumerate(top))+"</tr>"
+        body+="<tr>"+"".join("<th>"+e(str(len(rows)) if i==4 else (fmt(v,i+1) if v is not None else ""))+"</th>" for i,v in enumerate(second))+"</tr><tr>"
         headers=obj["head"][2]
         body+=''.join('<th>'+e(h or "")+'</th>' for h in headers)+'</tr></thead><tbody>'
         for row in rows:
@@ -350,10 +350,9 @@ def install(m,auth,layout,e):
             snapshot(root/(p+".json"),obj)
         return {"ok":True}
     @m.app.get(URL+"/excel",include_in_schema=False)
-    def export(request:Request,periodo:str,familia:str="TODAS",tienda:str="TODAS"):
+    def export(request:Request,periodo:str):
         auth(m,request);p=safe_month(periodo);obj=load_month(root,p)
         if not obj["head"] or not (root/obj.get("template","estilo.xlsx")).is_file():raise HTTPException(409,"Importa el Excel original")
-        obj["rows"]=[r for r in obj["rows"] if (familia=="TODAS" or line(r["v"])==familia) and (tienda=="TODAS" or canonical(r["v"][0])==tienda)]
         mm,_=metrics(dest,p);values=[calculate(r["v"],mm) for r in obj["rows"]]
         raw=file_export(root,obj,p,values)
         return Response(raw,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="ESCALAFON_ROPA_OL_{p}.xlsx"'})
