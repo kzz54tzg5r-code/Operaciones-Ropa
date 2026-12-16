@@ -723,6 +723,10 @@ def install(m):
                 for item in (data.get("score_by_store") or [])
                 if isinstance(item,dict)
             }
+            route_goals = {
+                str(item.get("store") or "").strip().casefold(): _num(item.get("recorridos_goal"))
+                for item in (data.get("score_by_store") or []) if isinstance(item,dict)
+            }
             all_stores=[item for item in (data.get("stores") or []) if isinstance(item,dict)]
             total_target=_num((data.get("metrics") or {}).get("meta_recorridos"))
             per_store_target=total_target/len(all_stores) if all_stores else 0
@@ -803,22 +807,34 @@ def install(m):
             ensure(18 + head_h + min(len(rows),2)*row_h + 10, "Detalle operativo")
             section(f"Detalle operativo · {period_label()}")
             head()
-            for idx,r in enumerate(rows, start=1):
+            summed = {key: sum(_num(r.get(key)) for r in rows) for key in (
+                "dev_pzs","muertos","probador","cajas","pendiente_anterior",
+                "recorridos","acondicionado","ubicado","pendiente_acondicionar","pendiente_ubicar")}
+            summed["store"] = f"Total ({len(rows)} tiendas)"
+            summed["total_pzs"] = sum(_num(r.get("total_pzs", r.get("ingresos"))) for r in rows)
+            summed["total_para_ubicar"] = sum(_num(r.get("total_para_ubicar", r.get("total_pzs",r.get("ingresos")))) for r in rows)
+            summed_goal = sum(route_goals.get(str(r.get("store") or "").strip().casefold(), per_store_target) for r in rows)
+            total_pa = 100*summed["acondicionado"]/summed["total_pzs"] if summed["total_pzs"] else 0
+            total_pu = 100*summed["ubicado"]/summed["total_para_ubicar"] if summed["total_para_ubicar"] else 0
+            total_pr = 100*summed["recorridos"]/summed_goal if summed_goal else 0
+            total_score = sum(min(100,max(0,v)) for v in (total_pa,total_pu,total_pr))/3
+            for idx,r in enumerate(rows+[summed], start=1):
+                is_total = r is summed
                 if y-row_h < 26:
                     new_page("Detalle operativo")
                     head()
                 total = r.get("total_pzs") if r.get("total_pzs") is not None else r.get("ingresos")
                 total_num=_num(total)
-                pa,pu,pr,score_pct=pct_parts(r)
+                pa,pu,pr,score_pct=(total_pa,total_pu,total_pr,total_score) if is_total else pct_parts(r)
                 # V406: bandas claras y azul suave por renglón, también para Proyecto.
-                set_fill("#FFFFFF" if idx%2 else "#E4EFFD")
+                set_fill("#DCEAFB" if is_total else ("#FFFFFF" if idx%2 else "#E4EFFD"))
                 c.rect(M, y-row_h+2, total_w, row_h, fill=1, stroke=0)
                 # Únicamente Score lleva fondo gris más oscuro.
-                set_fill("#D3D8DF")
+                set_fill("#DCEAFB" if is_total else "#D3D8DF")
                 ci=headers.index("Score\n%")
                 c.rect(xs[ci],y-row_h+2,widths[ci],row_h,fill=1,stroke=0)
                 values = [
-                    f"#{idx}", r.get("store"), n(r.get("dev_pzs")),
+                    "" if is_total else f"#{idx}", r.get("store"), n(r.get("dev_pzs")),
                     n(r.get("muertos")), n(r.get("probador")), n(r.get("cajas")),
                     n(total), n(r.get("recorridos")), n(r.get("acondicionado")),
                     n(r.get("ubicado")),
@@ -841,7 +857,7 @@ def install(m):
                     elif i not in (0,1) and _num(val)==0:
                         tone = "#DC2626"
                     set_fill(tone)
-                    font="Helvetica-Bold" if i in bold_columns else "Helvetica"
+                    font="Helvetica-Bold" if is_total or i in bold_columns else "Helvetica"
                     text_value,size=fitted_cell(val,widths[i],7.6,font)
                     c.setFont(font,size)
                     if i==1:
