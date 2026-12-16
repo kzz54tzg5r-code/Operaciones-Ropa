@@ -6469,14 +6469,13 @@ async def download_operations_monthly_period_pdf(request: Request):
 def download_operations_annual_period_pdf(request: Request, start_month: str, end_month: str, store: str="Compañía"):
     require_user(request)
     from reportlab.lib.pagesizes import A3, landscape
-    from reportlab.platypus import PageBreak
-    from xml.sax.saxutils import escape
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     payload = _operations_month_range_payload(request, start_month, end_month, store)
     months, rows = payload["months"], payload["stores"]
     output = BytesIO()
-    page_size = landscape(A3)
-    doc = SimpleDocTemplate(output, pagesize=page_size, leftMargin=20, rightMargin=20,
-                            topMargin=22, bottomMargin=22, title="Reporte anual por periodo")
+    # Una sola hoja horizontal. A3 como mínimo; ampliar el ancho si el
+    # número de meses o el tamaño de las cifras lo requieren.
+    base_width, base_height = landscape(A3)
     styles = getSampleStyleSheet()
     title = styles["Heading2"].clone("AnnualTitle")
     title.fontName = "Helvetica-Bold"
@@ -6497,15 +6496,19 @@ def download_operations_annual_period_pdf(request: Request, start_month: str, en
     navy, slate = colors.HexColor("#154A7F"), colors.HexColor("#607890")
     yellow, pale = colors.HexColor("#F4D35E"), colors.HexColor("#FFF1B8")
     ink = colors.HexColor("#173B70")
+    values = [count(row.get(key)) for row in rows for key in keys]
+    values.extend(count(item.get(key)) for row in rows for item in row["months"].values() for key in keys)
+    metric_min = max([38.0] + [stringWidth(v, "Helvetica-Bold", 8) + 8 for v in values])
+    store_width = max([105.0] + [stringWidth(str(row["store"]), "Helvetica-Bold", 8) + 12 for row in rows])
+    required_width = 24 + store_width + 48 + 4 * (len(months)+1) * metric_min + 52
+    # Altura suficiente para todas las tiendas, los dos encabezados y la nota.
+    page_size = (max(base_width, required_width), max(base_height, 180 + 20 * max(1, len(rows))))
+    doc = SimpleDocTemplate(output, pagesize=page_size, leftMargin=20, rightMargin=20,
+                            topMargin=22, bottomMargin=22, title="Reporte anual por periodo")
     story = []
-    # Bloques de hasta cinco meses conservan una tipografía legible en A3.
-    # El ranking y el acumulado completo se repiten en cada página.
-    for offset in range(0, len(months), 5):
-        block = months[offset:offset+5]
-        if offset:
-            story.append(PageBreak())
+    for offset, block in [(0, months)]:
         story.append(Paragraph(f"Reporte anual por periodo · {month_label(months[0])} a {month_label(months[-1])}", title))
-        story.append(Paragraph(escape(f"Meses de esta sección: {month_label(block[0])} a {month_label(block[-1])} · Totales del periodo completo"), styles["Normal"]))
+        story.append(Paragraph("Todos los meses consultados · Totales del periodo completo", styles["Normal"]))
         story.append(Spacer(1, 8))
         top = ["#", "Tienda"]
         sub = ["", ""]
@@ -6526,8 +6529,8 @@ def download_operations_annual_period_pdf(request: Request, start_month: str, en
         if not rows:
             data.append(["", "Sin tiendas"] + [""]*(len(top)-2))
         usable = page_size[0] - doc.leftMargin - doc.rightMargin - 12
-        metric_width = min(68, (usable-24-105-48)/(4*(len(block)+1)))
-        widths = [24,105]+[metric_width]*(4*(len(block)+1))+[48]
+        metric_width = max(metric_min, min(68, (usable-24-store_width-48)/(4*(len(block)+1))))
+        widths = [24,store_width]+[metric_width]*(4*(len(block)+1))+[48]
         table = Table(data, colWidths=widths, repeatRows=2, hAlign="CENTER")
         cmds = [
             ("BACKGROUND",(0,0),(-1,1),navy), ("TEXTCOLOR",(0,0),(-1,1),colors.white),
