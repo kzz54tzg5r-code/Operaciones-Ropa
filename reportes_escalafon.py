@@ -68,8 +68,10 @@ def calculate(vals,metrics,head=None,model_counts=None):
         ly,now,budget=metrics.get((canonical(out[0] or ""),fam),(None,None,None))
         w(10,ly);w(11,now);w(14,budget)
         model_key=(canonical(out[0] or ""),fam)
-        if model_counts is not None and model_key in model_counts:
-            for col,value in zip((17,18,21,22),model_counts[model_key]):w(col,value)
+        # Los conteos heredados del Excel inicial no son fuente del mes consultado.
+        # Sin corte validado del mismo mes, dejar las cifras y ponderaciones pendientes.
+        current_models=(model_counts or {}).get(model_key,(None,None,None,None))
+        for col,value in zip((17,18,21,22),current_models):w(col,value)
         # L=K/J, O=K/N-1; equivalentes AN=AM/AL, AQ=AM/AP-1.
         v=ratio(g(11),g(10));w(12,v);w(13,weighted(v))
         v=ratio(g(11),g(14));v=v-1 if v is not None else None
@@ -382,7 +384,9 @@ def install(m,auth,layout,e):
         if obj.get("seed_partial_photos") and any(not row.get("photo") for row in rows):body+='<p class=muted>Plantilla inicial incorporada. Las fotos no recuperadas del Scorecard pueden completarse con clic en la celda.</p>'
         if warnings:body+='<p class=notice>'+e(" · ".join(warnings))+'</p>'
         if model_notes:body+='<p class=muted>'+e(' · '.join(model_notes))+'</p>'
-        else:body+='<p class=muted>Modelos: datos originales del Excel, sin actualización de existencias para este mes.</p>'
+        expected_models={(canonical(row["v"][0] or ""),fam) for row in rows for fam,_ in active_families(row["v"])}
+        missing_models=expected_models-set(model_counts)
+        if missing_models:body+='<p class=notice>'+e("Modelos pendientes para "+p+": "+str(len(missing_models))+" combinaciones tienda/línea sin corte detallado de existencias y venta de 30 días del mes consultado. No se reutilizan datos de octubre ni de otros meses.")+'</p>'
         if can:
             body+=MODELS_PANEL
             body+='<details class=panel'+(' open' if not obj["rows"] else '')+'><summary>Importar escalafón del mes</summary><p>Selecciona el Excel original. Se importan padrón, fotos e indicadores manuales; las ventas y el presupuesto se consultan desde la base central. No se reemplaza un mes existente sin autorización.</p><input type=file id=source accept=".xlsx"><button type=button id=import>Importar Excel</button><label><input type=checkbox id=replace> Autorizar reemplazo del mes</label></details>'
