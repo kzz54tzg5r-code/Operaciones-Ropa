@@ -60,9 +60,9 @@ function totalRow(rows){
  // Consolidar sobre las mismas tiendas del ranking, incluidas las que están
  // después de la décima. Nunca sumar porcentajes ni promedios redondeados.
  const sum=key=>rows.reduce((n,row)=>n+row[key],0);
- const totalPieces=sum('totalPieces'),routeGoal=sum('routeGoal');
+ const totalPieces=sum('totalPieces'),locationBase=sum('locationBase'),routeGoal=sum('routeGoal');
  const acondPieces=sum('acondPieces'),ubicadoPieces=sum('ubicadoPieces'),recorridosPieces=sum('recorridosPieces');
- const acond=ratio(acondPieces,totalPieces),ubicado=ratio(ubicadoPieces,totalPieces),recorridos=ratio(recorridosPieces,routeGoal);
+ const acond=ratio(acondPieces,totalPieces),ubicado=ratio(ubicadoPieces,locationBase),recorridos=ratio(recorridosPieces,routeGoal);
  const collaborators=sum('collaborators'),pieces=sum('productivityPieces'),target=sum('productivityGoal');
  return {
   store:'Total ('+rows.length+(rows.length===1?' tienda)':' tiendas)'),
@@ -80,6 +80,8 @@ function buildSummary(data,digital,requestOverride){
  const req=requestOverride||window.OR448_CENTER_DATA?.request||{};
  const type=norm(req.period_type),period=String(req.period_value||'');
  const selected=norm(req.store);
+ const today=req.today||new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const currentDay=/dia|day/.test(type)&&period===today;
  const allowed=r=>!selected||selected==='compania'||norm(r.store)===selected;
  const monthMatch=period.match(/^(\d{4})[-/](\d{1,2})$/);
  let names=new Set((data?.project_stores||[]).map(x=>norm(typeof x==='string'?x:x?.store||x?.name)).filter(Boolean));
@@ -147,9 +149,12 @@ function buildSummary(data,digital,requestOverride){
   // Una pieza requiere dos operaciones. Usar la base de cada etapa antes
   // de descontar lo realizado y redondear una sola vez por tienda.
   const toLocate=Math.max(0,numeric(r.total_para_ubicar)??total);
-  const workload=total+toLocate;
+  const pendingAcond=Math.max(0,numeric(r.pendiente_acondicionar)??(total-(numeric(r.acondicionado)||0)));
+  const pendingLocate=Math.max(0,numeric(r.pendiente_ubicar)??(toLocate-(numeric(r.ubicado)||0)));
+  // Los pendientes de hoy ya incluyen los ingresos de hoy: no sumarlos de nuevo.
+  const workload=currentDay?pendingAcond+pendingLocate:total+toLocate;
   const acond=numeric(r.pct_acondicionado)??(total?100*(numeric(r.acondicionado)||0)/total:0);
-  const ubicado=numeric(r.pct_ubicado)??(total?100*(numeric(r.ubicado)||0)/total:0);
+  const ubicado=numeric(r.pct_ubicado)??(toLocate?100*(numeric(r.ubicado)||0)/toLocate:0);
   const route=routes.get(key),routeGoal=numeric(route?.recorridos_goal)??storeGoal;
   const recorridos=numeric(route?.recorridos_pct)??ratio(numeric(r.recorridos)||0,routeGoal);
   const score=scoreOf(acond,ubicado,recorridos);
@@ -159,17 +164,17 @@ function buildSummary(data,digital,requestOverride){
   const {requiredCollaborators,additionalCollaborators,staffingDiagnosis,staffingDetail}=staffing(workload,periodGoal,collaborators,productivityPct);
   return {store:String(r.store),acond,ubicado,recorridos,score,collaborators,
     ingresosPieces:['dev_pzs','muertos','cajas','probador'].reduce((n,k)=>n+Math.max(0,numeric(r[k])||0),0),
-    totalPieces:total,routeGoal,productivityPieces:pieces,productivityGoal,
+    totalPieces:total,locationBase:toLocate,routeGoal,productivityPieces:pieces,productivityGoal,
     average:collaborators?pieces/collaborators:null,requiredCollaborators,additionalCollaborators,staffingDiagnosis,
-    staffingDetail:staffingDetail+' Carga de '+fmt(total)+' para habilitar y '+fmt(toLocate)+' para ubicar.',
-    pendingUbicar:Math.max(0,numeric(r.pendiente_ubicar)||0),
+    staffingDetail:staffingDetail+(currentDay?' Pendientes de hoy: '+fmt(pendingAcond)+' para habilitar y '+fmt(pendingLocate)+' para ubicar. Capacidad diaria completa de referencia.':' Carga inicial de '+fmt(total)+' para habilitar y '+fmt(toLocate)+' para ubicar.'),
+    pendingUbicar:pendingLocate,
     acondPieces:numeric(r.acondicionado)||0,
     ubicadoPieces:numeric(r.ubicado)||0,
     recorridosPieces:numeric(r.recorridos)||0,
     productivityPct};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
  const note=periodGoal>0
-  ? 'Plantilla requerida = carga de ambas etapas ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: requeridos menos registrados (+ faltantes, - excedentes). Total: solo faltantes, sin descontar excedentes.'
+  ? 'Plantilla requerida = '+(currentDay?'pendientes de ambas etapas (incluyen ingresos de hoy; capacidad de un día completo)':'carga inicial de ambas etapas')+' ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: requeridos menos registrados (+ faltantes, - excedentes). Total: solo faltantes, sin descontar excedentes.'
   : 'Sin días laborables registrados: validar plantilla. Adicional total: suma de brechas positivas por tienda.';
  return {rows,total:totalRow(rows),note,staffingThreshold,staffingColumns:2};
 }
