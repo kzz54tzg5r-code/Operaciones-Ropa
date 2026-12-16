@@ -238,7 +238,9 @@ def install(m):
                     month_dev_total = 0.0
                     daily_dev_total = 0.0
                     valid_articles = 0
-                    batch = []
+                    # Aggregate by store/day in memory: at most stores × days entries,
+                    # instead of a SQLite UPSERT for every SKU/day movement.
+                    aggregates = {}
                     for values in chain(header_rows[header_index + 1:], row_iter):
                         values = dict(values or {})
                         store = m._normalize_store_value(values.get(store_col, ""))
@@ -255,16 +257,21 @@ def install(m):
                             daily_dev_total += dev
                             if sales <= 0 and dev <= 0 and sales_value <= 0:
                                 continue
-                            batch.append((
-                                store, date_iso, int(year_iso), int(week_iso),
-                                sales, dev, sales_value, price * dev
-                            ))
+                            key = (store, date_iso, int(year_iso), int(week_iso))
+                            slot = aggregates.get(key)
+                            if slot is None:
+                                aggregates[key] = [sales, dev, sales_value, price * dev]
+                            else:
+                                slot[0] += sales
+                                slot[1] += dev
+                                slot[2] += sales_value
+                                slot[3] += price * dev
                             dates_seen.add(date_iso)
-                            if len(batch) >= 5000:
-                                target.executemany(upsert, batch)
-                                batch.clear()
-                    if batch:
-                        target.executemany(upsert, batch)
+                        # Cooperate with interactive requests on the single CPU worker.
+                        if valid_articles % 256 == 0:
+                            time.sleep(0.001)
+                    if aggregates:
+                        target.executemany(upsert, (key + tuple(value) for key, value in aggregates.items()))
                     if valid_articles == 0:
                         raise ValueError(f"{sheet}: no hay artículos válidos; se rechaza el resumen incompleto.")
                     tolerance = max(1.0, month_dev_total * 0.01)
