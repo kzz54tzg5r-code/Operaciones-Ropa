@@ -42,30 +42,76 @@ def snapshot(path,obj):
         with tmp.open("w",encoding="utf-8") as f:json.dump(obj,f,ensure_ascii=False,allow_nan=False)
         os.chmod(tmp,0o600);os.replace(tmp,path)
     finally:tmp.unlink(missing_ok=True)
+def numeric(v):
+    return isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v)
 def ratio(a,b):
-    return a/b if isinstance(a,(int,float)) and isinstance(b,(int,float)) and b else None
+    return a/b if numeric(a) and numeric(b) and b else None
 def weighted(v):
+    # M/P (AO/AR): mismos tramos del archivo original, sin reinterpretarlos.
     return None if v is None else .15 if v>=1 else .10 if v>=.95 else .05 if v>=.90 else .025 if v>=.85 else 0
-def calculate(vals,metrics):
-    out=list(vals)
+def active_families(vals):
     families=[]
-    if out[6] or out[7]:families.append(("ROPA",0))
-    if out[5] or out[8]:families.append(("OTROS",28))
-    if not families:families=[(line(out),0 if line(out)=="ROPA" else 28)]
-    for fam,k in families:
+    if vals[6] or vals[7]:families.append(("ROPA",0))
+    if vals[5] or vals[8]:families.append(("OTROS",28))
+    if not families:families=[(line(vals),0 if line(vals)=="ROPA" else 28)]
+    return families
+def evaluation_weight(head,k):
+    if head and len(head)>1 and len(head[1])>35+k:
+        x=head[1][35+k]
+        if numeric(x):return x
+    return .20
+def calculate(vals,metrics,head=None):
+    out=list(vals)
+    for fam,k in active_families(out):
         def g(n):return out[n+k-1]
         def w(n,v):out[n+k-1]=v
         ly,now,budget=metrics.get((canonical(out[0] or ""),fam),(None,None,None))
         w(10,ly);w(11,now);w(14,budget)
-        for a,b in ((12,13),(15,16)):
-            v=ratio(g(11),g(10 if a==12 else 14));w(a,v);w(b,weighted(v))
+        # L=K/J, O=K/N-1; equivalentes AN=AM/AL, AQ=AM/AP-1.
+        v=ratio(g(11),g(10));w(12,v);w(13,weighted(v))
+        v=ratio(g(11),g(14));v=v-1 if v is not None else None
+        w(15,v);w(16,weighted(v))
         v=ratio(g(18),g(17));w(19,v);w(20,None if v is None else .15 if v==0 else .10 if v<=.01 else .05 if v<=.015 else 0)
         v=ratio(g(22),g(21));w(23,v);w(24,None if v is None else .05 if v<=.30 else .025 if v<=.3999 else .01 if v<=.4999 else 0)
-        a=[g(i) for i in range(25,31) if isinstance(g(i),(int,float))];w(31,sum(a) if a else None)
-        v=g(32);w(33,None if not isinstance(v,(int,float)) else .10 if v<=.025 else .05 if v<=.05 else .025 if v<=.10 else 0)
-        a=[g(i) for i in (34,35) if isinstance(g(i),(int,float))];v=sum(a)/len(a) if a else None
-        w(36,v);w(37,v*.20 if v is not None else None)
+        a=[g(i) for i in range(25,31) if numeric(g(i))];w(31,sum(a) if a else None)
+        v=g(32);w(33,None if not numeric(v) else .10 if v<=.025 else .05 if v<=.05 else .025 if v<=.10 else 0)
+        a=[g(i) for i in (34,35) if numeric(g(i))];v=sum(a)/len(a) if a else None
+        w(36,v);w(37,v*evaluation_weight(head,k) if v is not None else None)
     return out
+def excel_formulas(row,k):
+    """Las 12 fórmulas de cada bloque, con guardas para datos no disponibles.
+    En los huecos de los tramos de descatalogados se usa cero numérico
+    en lugar del FALSO que devuelve el IF original sin rama final.
+    """
+    from openpyxl.utils import get_column_letter
+    def col(n):return get_column_letter(n+k)
+    def c(n):return col(n)+str(row)
+    def ratio_formula(a,b,delta=False):
+        x,y=c(a),c(b)
+        return f'IF(AND(ISNUMBER({x}),ISNUMBER({y}),{y}<>0),{x}/{y}'+('-1' if delta else '')+',"")'
+    def guard(n,expr):
+        x=c(n)
+        return f'IF(ISNUMBER({x}),{expr},"")'
+    def weight(n):
+        x=c(n)
+        return guard(n,f'IF({x}>=100%,15%,IF({x}>=95%,10%,IF({x}>=90%,5%,IF({x}>=85%,2.5%,0%))))')
+    s,w,rot,avg=c(19),c(23),c(32),c(36)
+    sys=f'{c(25)}:{c(30)}';ev=f'{c(34)}:{c(35)}'
+    fs={
+        12:ratio_formula(11,10),
+        13:weight(12),
+        15:ratio_formula(11,14,True),
+        16:weight(15),
+        19:ratio_formula(18,17),
+        20:guard(19,f'IF({s}=0%,15%,IF({s}<=1%,10%,IF({s}<=1.5%,5%,0%)))'),
+        23:ratio_formula(22,21),
+        24:guard(23,f'IF({w}<=30%,5%,IF({w}<=39.99%,2.5%,IF({w}<=49.99%,1%,0%)))'),
+        31:f'IF(COUNT({sys})=0,"",SUM({sys}))',
+        33:guard(32,f'IF({rot}<=2.5%,10%,IF({rot}<=5%,5%,IF({rot}<=10%,2.5%,0%)))'),
+        36:f'IF(COUNT({ev})=0,"",AVERAGE({ev}))',
+        37:guard(36,f'{avg}*{col(36)}$2')
+    }
+    return {n+k:"="+f for n,f in fs.items()}
 def metrics(dest,period):
     out={};warnings=[]
     if not dest.is_file():return out,["Sin base comercial cargada."]
@@ -199,6 +245,7 @@ def file_export(root,obj,period,values):
     heights={r["style"]:ws.row_dimensions[r["style"]].height or 54 for r in obj["rows"]}
     ws.delete_rows(4,max(1,ws.max_row-3))
     ws["N3"]="PPTO Mes";ws["AP3"]="PPTO Mes"
+    for k in (0,28):ws.cell(2,36+k).value=evaluation_weight(obj["head"],k)
     for i,(row,vals) in enumerate(zip(obj["rows"],values),4):
         for j,v in enumerate(vals,1):
             cell=ws.cell(i,j);cell._style=styles[row["style"]][j-1]
@@ -211,15 +258,11 @@ def file_export(root,obj,period,values):
         if row.get("photo"):
             im=Image(BytesIO(base64.b64decode(row["photo"])));factor=min(76/im.width,64/im.height,1);im.width*=factor;im.height*=factor
             ws.add_image(im,"D"+str(i))
-        # Fórmulas comerciales, sin convertir faltantes en cero.
-        for offset in (0,28):
-            if vals[10+offset] is None and vals[9+offset] is None and vals[13+offset] is None:continue
-            def addr(n):return get_column_letter(n+offset)+str(i)
-            for a,b in ((12,10),(15,14)):
-                x=addr(a);v=addr(11);d=addr(b)
-                ws[x]=f'=IF(AND(ISNUMBER({v}),ISNUMBER({d}),{d}<>0),{v}/{d},"")'
-                w=addr(a+1)
-                ws[w]=f'=IF(ISNUMBER({x}),IF({x}>=1,15%,IF({x}>=95%,10%,IF({x}>=90%,5%,IF({x}>=85%,2.5%,0)))),"")'
+        # Mismas 12 fórmulas que la vista web, para ambas líneas.
+        for _,offset in active_families(vals):
+            for col,formula in excel_formulas(i,offset).items():
+                ws.cell(i,col).value=formula
+                ws.cell(i,col).number_format="0.0%"
     ws["E2"]=f"=SUBTOTAL(3,E4:E{max(4,3+len(values))})"
     ws.auto_filter.ref=f"A3:BM{max(4,3+len(values))}"
     ws.freeze_panes="F4"
@@ -343,7 +386,7 @@ def install(m,auth,layout,e):
         headers=obj["head"][2]
         body+=''.join('<th>'+e(h or "")+'</th>' for h in headers)+'</tr></thead><tbody>'
         for row in rows:
-            vals=calculate(row["v"],metrics_map);rid=row["id"];body+='<tr data-id="'+rid+'">'
+            vals=calculate(row["v"],metrics_map,obj["head"]);rid=row["id"];body+='<tr data-id="'+rid+'">'
             for j,v in enumerate(vals,1):
                 cls=("weighted " if j in {13,16,20,24,31,33,37,41,44,48,52,59,61,65} else "")+("editable" if can and j in (1,2,3,5) else "")
                 if j==4:
@@ -434,7 +477,7 @@ def install(m,auth,layout,e):
     def export(request:Request,periodo:str):
         auth(m,request);p=safe_month(periodo);obj=load_month(root,p)
         if not obj["head"] or not (root/obj.get("template","estilo.xlsx")).is_file():raise HTTPException(409,"Importa el Excel original")
-        mm,_=metrics(dest,p);values=[calculate(r["v"],mm) for r in obj["rows"]]
+        mm,_=metrics(dest,p);values=[calculate(r["v"],mm,obj["head"]) for r in obj["rows"]]
         raw=file_export(root,obj,p,values)
         return Response(raw,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="ESCALAFON_ROPA_OL_{p}.xlsx"'})
 JS="""<script>
