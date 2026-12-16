@@ -174,7 +174,7 @@ function buildSummary(data,digital,requestOverride){
     productivityPct};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
  const note=periodGoal>0
-  ? 'Plantilla requerida = '+(currentDay?'pendientes de ambas etapas (incluyen ingresos de hoy; capacidad de un día completo)':'carga inicial de ambas etapas')+' ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: requeridos menos registrados (+ faltantes, - excedentes). Total: solo faltantes, sin descontar excedentes.'
+  ? 'Ingresos nuevos = DEV + Muertos + Cajas + Probador, sin arrastre. '+ 'Plantilla requerida = '+(currentDay?'pendientes de ambas etapas (incluyen ingresos de hoy; capacidad de un día completo)':'carga inicial de ambas etapas')+' ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: requeridos menos registrados (+ faltantes, - excedentes). Total: solo faltantes, sin descontar excedentes.'
   : 'Sin días laborables registrados: validar plantilla. Adicional total: suma de brechas positivas por tienda.';
  return {rows,total:totalRow(rows),note,staffingThreshold,staffingColumns:2};
 }
@@ -218,6 +218,7 @@ function renderTable({rows,total}){
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.ubicadoPieces,r.ubicado));return td;})(),
     (()=>{const td=document.createElement('td');td.append(piecesAndPercent(r.recorridosPieces,r.recorridos));return td;})(),textCell(r.staffingDiagnosis));
   if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
+  tr.cells[5].title='Ingresos nuevos: '+fmt(r.ingresosPieces)+'; carga inicial para acondicionar: '+fmt(r.totalPieces??rows.reduce((n,x)=>n+x.totalPieces,0))+'; para ubicar: '+fmt(r.locationBase??rows.reduce((n,x)=>n+x.locationBase,0));
   if(r.additionalCollaborators>0)tr.cells[4].classList.add('or448-staffing-positive');
   return tr;
  }
