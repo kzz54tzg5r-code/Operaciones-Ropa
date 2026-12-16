@@ -4,6 +4,8 @@ from fastapi.responses import Response
 
 WORKER = r""""use strict";
 const MAX=800000, say=message=>postMessage({type:"progress",message}), fail=m=>{throw Error(m)};
+let readingFile="";
+const fileReadError=e=>["NotReadableError","NotFoundError","SecurityError","NotAllowedError"].includes(e?.name)||/requested file could not be read|permission problems|ERR_UPLOAD_FILE_CHANGED/i.test(String(e?.message||e));
 const norm=x=>String(x??"").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toUpperCase().trim().replace(/\s+/g," ");
 const dim=x=>{let s=norm(x)||"-";if(s.length>200||s.includes("\0"))fail("Dimensión inválida");return s};
 const id=x=>{let s=String(x??"").trim();return !s||s==="-"?"":/^\d+(?:\.0+)?$/.test(s)?s.split(".")[0].replace(/^0+(?=\d)/,""):s};
@@ -78,6 +80,7 @@ async function convert(data,ids){
  const labels=["VENTAS NETA PZS","DEV PZS","VENTA NETA EN $","VENTA COSTO"];
  if(inv&&!dateOk(data.cut))fail("Indica la fecha real de corte");
  for(const file of data.files){
+  readingFile=file.name;
   const b=await book(file);let valid=0;
   for(const name of b.sheets.keys()){
    if(!inv&&data.sheets.length&&!data.sheets.some(s=>norm(s)===norm(name)))continue;
@@ -133,13 +136,13 @@ async function pack(kind,result){
   await emit({fin:true,filas:counts,totales:tot});await flush();await writer.close();const blob=await out;if(blob.size>16*1024*1024)fail("El paquete excede 16 MB. Divide por meses completos.");return {blob,counts,tot,summary:result.summary};
  }catch(e){try{await writer.abort()}catch(_){}try{await out}catch(_){}throw e}
 }
-self.onmessage=async({data})=>{try{
+self.onmessage=async({data})=>{readingFile="";try{
  if(!["ventas","existencias"].includes(data.kind)||!data.files?.length)fail("Selecciona fuente y Excel");
  let ids=Object.fromEntries(["ROPA","OTROS"].map(f=>[f,new Set((data.ids[f]||[]).map(id).filter(Boolean))]));if(!ids.ROPA.size||!ids.OTROS.size)fail("Faltan catálogos Disney de Ropa u OL");
  if(!data.files.every(f=>/\.xlsx$/i.test(f.name)))fail("Solo Excel .xlsx");
  if(data.files.reduce((n,f)=>n+f.size,0)>800*1024*1024)fail("Selecciona menos archivos o divide por meses");
  let result=await convert(data,ids);result.extra.disney_catalogo_revision=data.revision;say("Comprimiendo y verificando totales…");postMessage({type:"done",...await pack(data.kind,result)});
- }catch(e){postMessage({type:"error",message:String(e.message??e)})}};
+ }catch(e){postMessage({type:"error",code:fileReadError(e)?"LOCAL_FILE_READ":"CONVERSION_ERROR",file:readingFile,message:String(e.message??e)})}};
 """
 PANEL = r"""<section class="panel" id="convertidor"><h2>Convertidor Comercial · Excel original</h2>
 <p>Convierte Ventas o Existencias en este navegador, sin instalar programas. El Excel original permanece en tu equipo; solo se envía el paquete agregado cuando autorizas la carga.</p>
@@ -176,15 +179,23 @@ PANEL = r"""<section class="panel" id="convertidor"><h2>Convertidor Comercial ·
  };
  catDownload.onclick=async()=>{try{const j=await loadCatalog();const list=j.catalogos[catFamily.value].ids;if(!list.length)throw Error("No hay catálogo");const url=URL.createObjectURL(new Blob(["ID\r\n"+list.join("\r\n")+"\r\n"],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="Disney_"+catFamily.value+"_IDs_vigente.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}catch(e){catResult.textContent=e.message}};
  function clearPackage(){pkg=null;summary.hidden=true;actions.hidden=true}
+ function localReadError(name){
+  clearPackage();files.value="";
+  status.textContent="No se pudo leer el Excel"+(name?" ("+name+")":"")+". Guarda y cierra Excel, copia el archivo a una carpeta local (por ejemplo Descargas), vuelve a seleccionarlo y pulsa Convertir y validar. Si está en OneDrive, asegúrate de que esté disponible sin conexión. No se modificó la base central.";
+ }
+ const isLocalReadError=e=>["NotReadableError","NotFoundError","SecurityError","NotAllowedError"].includes(e?.name)||/requested file could not be read|permission problems|ERR_UPLOAD_FILE_CHANGED/i.test(String(e?.message||e));
  function sync(){let inv=kind.value==="existencias";$("cv-cut-label").hidden=!inv;cut.required=inv;$("cv-sheets-label").hidden=inv;clearPackage()}
- kind.onchange=sync;files.onchange=clearPackage;cut.onchange=clearPackage;$("cv-sheets").oninput=clearPackage;sync();
+ kind.onchange=sync;files.onchange=()=>{clearPackage();status.textContent=files.files.length?"Excel seleccionado. Guarda y cierra el archivo antes de convertir.":""};cut.onchange=clearPackage;$("cv-sheets").oninput=clearPackage;sync();
  function busy(on){convert.disabled=on;kind.disabled=on;files.disabled=on;catalog.disabled=on;catSave.disabled=on;catDownload.disabled=on;catMode.disabled=on;catFamily.disabled=on;cut.disabled=on;$("cv-sheets").disabled=on;cancel.hidden=!on}
  function stop(){if(worker){worker.terminate();worker=null}busy(false)}
  cancel.onclick=()=>{stop();clearPackage();status.textContent="Conversión cancelada. No se modificó la base."};
- $("cv-form").onsubmit=async e=>{e.preventDefault();clearPackage();busy(true);cancel.hidden=true;try{await loadCatalog()}catch(err){busy(false);status.textContent=err.message;return}busy(false);if(!ids.ROPA?.length||!ids.OTROS?.length){status.textContent="Falta un catálogo central. Actualízalo desde Administración.";return}if(!window.Worker||!window.CompressionStream||!window.DecompressionStream){status.textContent="Usa Chrome o Edge actualizado.";return}if(!files.files.length)return;busy(true);status.textContent="Iniciando lectura local…";try{worker=new Worker("/reportes-comerciales/convertidor/worker.js");worker.onerror=()=>{stop();status.textContent="No se pudo iniciar el convertidor. Actualiza la página."};worker.onmessage=({data})=>{if(data.type==="progress"){status.textContent=data.message;return}stop();if(data.type==="error"){status.textContent=data.message;return}if(data.type!=="done")return;pkg=data.blob;pkgKind=kind.value;const s=data.summary,k=pkgKind==="ventas"?"v":"i",tot=data.tot[k],money=x=>x.toLocaleString("es-MX",{style:"currency",currency:"MXN"}),n=x=>x.toLocaleString("es-MX");let lines=["Fuente: "+pkgKind,"Fechas: "+s.periodos[0]+" a "+s.periodos.at(-1)+" ("+s.periodos.length+" fechas)","Familias: "+s.familias.join(", "),"Filas originales: "+n(s.origen),"Filas agregadas: "+n(data.counts[k]),"Tamaño comprimido: "+n(pkg.size)+" bytes"];
+ $("cv-form").onsubmit=async e=>{e.preventDefault();clearPackage();const selected=Array.from(files.files);if(!selected.length)return;busy(true);cancel.hidden=true;status.textContent="Comprobando acceso local al Excel…";
+ // Leer sólo pequeñas muestras: no duplicar en RAM archivos de hasta 800 MB.
+ for(const f of selected){try{await f.slice(0,4096).arrayBuffer();await f.slice(Math.max(0,f.size-65557)).arrayBuffer()}catch(err){busy(false);localReadError(f.name);return}}
+ try{await loadCatalog()}catch(err){busy(false);status.textContent=err.message;return}busy(false);if(!ids.ROPA?.length||!ids.OTROS?.length){status.textContent="Falta un catálogo central. Actualízalo desde Administración.";return}if(!window.Worker||!window.CompressionStream||!window.DecompressionStream){status.textContent="Usa Chrome o Edge actualizado.";return}if(!files.files.length)return;busy(true);status.textContent="Iniciando lectura local…";try{worker=new Worker("/reportes-comerciales/convertidor/worker.js");worker.onerror=()=>{stop();status.textContent="No se pudo iniciar el convertidor. Actualiza la página."};worker.onmessage=({data})=>{if(data.type==="progress"){status.textContent=data.message;return}stop();if(data.type==="error"){if(data.code==="LOCAL_FILE_READ"||isLocalReadError(data))localReadError(data.file);else status.textContent=data.message;return}if(data.type!=="done")return;pkg=data.blob;pkgKind=kind.value;const s=data.summary,k=pkgKind==="ventas"?"v":"i",tot=data.tot[k],money=x=>x.toLocaleString("es-MX",{style:"currency",currency:"MXN"}),n=x=>x.toLocaleString("es-MX");let lines=["Fuente: "+pkgKind,"Fechas: "+s.periodos[0]+" a "+s.periodos.at(-1)+" ("+s.periodos.length+" fechas)","Familias: "+s.familias.join(", "),"Filas originales: "+n(s.origen),"Filas agregadas: "+n(data.counts[k]),"Tamaño comprimido: "+n(pkg.size)+" bytes"];
  if(k==="v"){const missing=s.costo_no_disponible?.length||0,days=s.dias_ropa?.length||0;lines.push("Piezas netas: "+n(tot[0]),"Devoluciones: "+n(tot[1]),"Venta neta: "+money(tot[2]),missing===days&&days?"Costo: no incluido en Excel":missing?"Costo con dato parcial: "+money(tot[3]):"Costo: "+money(tot[3]),"Diferencias diario vs Total Excel: "+s.diferencias.map(n).join(" / "));if(missing)lines.push("Costo/Utilidad: no incluidos en el Excel para "+n(missing)+" días; no se estimaron.");if(s.diferencias.some(x=>Math.abs(x)>.1))lines.push("Revisa las diferencias antes de incorporar.")}
  else lines.push("Existencia física: "+n(tot[0]),"Tránsito: "+n(tot[1]),"Total: "+n(tot[2]),"Inversión: "+money(tot[3]),"Sugerido 7: "+n(tot[4]),"Registros inválidos: "+n(tot[5]),"OFERTA + OUTLET · EX: "+n(s.oferta[0])+" · SUG 7: "+n(s.oferta[1]));
- summary.textContent=lines.join("\n");summary.hidden=false;actions.hidden=false;$("cv-replace").checked=false;upload.disabled=false;status.textContent="Paquete generado. Revisa los totales antes de incorporarlo."};worker.postMessage({kind:kind.value,files:Array.from(files.files),cut:cut.value,ids,revision:catRevision,sheets:$("cv-sheets").value.split(";").map(x=>x.trim()).filter(Boolean)})}catch(err){stop();status.textContent=err.message}};
+ summary.textContent=lines.join("\n");summary.hidden=false;actions.hidden=false;$("cv-replace").checked=false;upload.disabled=false;status.textContent="Paquete generado. Revisa los totales antes de incorporarlo."};worker.postMessage({kind:kind.value,files:selected,cut:cut.value,ids,revision:catRevision,sheets:$("cv-sheets").value.split(";").map(x=>x.trim()).filter(Boolean)})}catch(err){stop();if(isLocalReadError(err))localReadError(selected.map(f=>f.name).join(", "));else status.textContent=err.message}};
  $("cv-download").onclick=()=>{if(!pkg)return;let url=URL.createObjectURL(pkg),a=document.createElement("a");a.href=url;a.download=(pkgKind==="ventas"?"Ventas":"Existencias")+"_"+new Date().toISOString().slice(0,10)+".jsonl.gz";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)};
  upload.onclick=async()=>{if(!pkg||!confirm("¿Incorporar "+pkgKind+" a la base central? Verifica que el archivo incluya todas las tiendas de cada fecha/familia."))return;upload.disabled=true;busy(true);cancel.hidden=true;status.textContent="Validando e incorporando en Render…";try{const q=new URLSearchParams({fuente:pkgKind,reemplazar:String($("cv-replace").checked)}),r=await fetch("/api/reportes-comerciales/cargar-agregado?"+q,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:pkg});let j;try{j=await r.json()}catch(e){throw Error("Respuesta HTTP "+r.status+" sin confirmación; verifica estado antes de repetir.")}if(!r.ok)throw Error(typeof j.detail==="string"?j.detail:"Carga rechazada");status.textContent="Carga confirmada: "+j.estado+" · Ventas: "+(j.filas?.v??"—")+" · Existencias: "+(j.filas?.i??"—");pkg=null;actions.hidden=true}catch(e){status.textContent=e.message;upload.disabled=false}finally{busy(false)}};
 })();</script>"""
