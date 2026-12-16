@@ -36,7 +36,7 @@ class DailyCarryTest(unittest.TestCase):
             )
             install(module)
             with patch("reportes_dev_enlace.read", return_value={}):
-                result = module.operations(None, period_type="day", period_value="2026-12-15")
+                result = module.operations(None, store="Compañía", period_type="day", period_value="2026-12-15")
                 row = result["stores"][0]
                 self.assertEqual(row["pendiente_anterior"], 50)
                 self.assertEqual(row["pendiente_anterior_ubicar"], 200)
