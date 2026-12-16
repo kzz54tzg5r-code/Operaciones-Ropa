@@ -33,19 +33,31 @@ def install(m):
    const aggregated=['week','month','year'].includes(currentMode);
    // Score de Detalle operativo: promedio de los tres cumplimientos, todos
    // limitados a 100%. Recorridos se toma de la meta real por tienda/período.
-   const routes=new Map((scoreRows||[]).map(r=>[String(r.store||''),Number(r.recorridos_pct)||0]));
+   const routes=new Map((scoreRows||[]).map(r=>[String(r.store||'').trim().toLowerCase(),Number(r.recorridos_pct)||0]));
+   const goals=new Map((scoreRows||[]).map(r=>[String(r.store||'').trim().toLowerCase(),Number(r.recorridos_goal)||0]));
    const bounded=v=>Math.min(100,Math.max(0,Number.isFinite(Number(v))?Number(v):0));
    const values=r=>{
      const t=Number(r.total_pzs??r.ingresos??0);
      const pa=r.pct_acondicionado!=null?Number(r.pct_acondicionado):(t?Number(r.acondicionado||0)/t*100:0);
      const pu=r.pct_ubicado!=null?Number(r.pct_ubicado):(t?Number(r.ubicado||0)/t*100:0);
-     const pr=routes.get(String(r.store||''))||0;
+     const pr=routes.get(String(r.store||'').trim().toLowerCase())||0;
      return {pa,pu,pr,score:(bounded(pa)+bounded(pu)+bounded(pr))/3};
    };
    const rows=[...(stores||[])].sort((a,b)=>values(b).score-values(a).score||String(a.store||'').localeCompare(String(b.store||'')));
+   const sum=k=>rows.reduce((a,r)=>a+n(r[k]),0);
+   const totalA=rows.reduce((a,r)=>a+n(r.total_pzs??r.ingresos),0);
+   const totalU=rows.reduce((a,r)=>a+n(r.total_para_ubicar??r.total_pzs??r.ingresos),0);
+   const routeGoal=rows.reduce((a,r)=>a+(goals.get(String(r.store||'').trim().toLowerCase())||0),0);
+   const ratio=(a,b)=>b>0?a/b*100:0;
+   const pa=ratio(sum('acondicionado'),totalA),pu=ratio(sum('ubicado'),totalU),pr=ratio(sum('recorridos'),routeGoal);
+   const score=(bounded(pa)+bounded(pu)+bounded(pr))/3;
+   const pctCell=v=>`<td><b class="v117-pct ${pc(v)}">${pt(v)}</b></td>`;
+   const numCell=v=>`<td>${fmt(v)}</td>`;
+   const footer=rows.length?`<tfoot class="or-detail-total"><tr><td></td><td><b>Total (${rows.length} tiendas)</b></td>${['dev_pzs','muertos','probador','cajas'].map(k=>numCell(sum(k))).join('')}${aggregated?'':numCell(sum('pendiente_anterior'))}${numCell(totalA)}${numCell(sum('recorridos'))}${numCell(sum('acondicionado'))}${numCell(sum('ubicado'))}${pctCell(pa)}${pctCell(aggregated?pr:pu)}${numCell(sum('pendiente_acondicionar'))}${numCell(sum('pendiente_ubicar'))}${pctCell(score)}</tr></tfoot>`:'';
+   const explanation=aggregated?'':`<p class="report-note">Ingresos nuevos: ${fmt(sum('dev_pzs')+sum('muertos')+sum('probador')+sum('cajas'))} pzas. · Pend. Ant. (acond.): ${fmt(sum('pendiente_anterior'))} · Carga para acondicionar: ${fmt(totalA)} · Carga para ubicar: ${fmt(totalU)}. Las dos bases de trabajo son independientes.</p>`;
    return `<div class="tablewrap"><table class="table ops-zero-table"><thead><tr>
    <th>Ranking</th><th>Tienda</th><th>Dev pzs</th><th>Muertos</th><th>Probador</th><th>Cajas</th>${aggregated?'':'<th>Pend. Ant.</th>'}<th>Total pzs</th><th>Recorridos realizados</th><th>Acondicionado</th><th>Ubicado</th><th>% Acondicionado</th><th>${aggregated?'% Recorridos':'% Ubicado'}</th><th>Pendiente de acondicionar</th><th>Pendiente de ubicar</th><th>Score %</th>
-   </tr></thead><tbody>${rows.map((r,i)=>{const t=Number(r.total_pzs??r.ingresos??0),{pa,pu,pr,score}=values(r);return `<tr class="${r.is_project?'project-row':''}"><td><b>#${i+1}</b></td><td><b>${r.store}</b></td><td>${zero(r.dev_pzs)}</td><td>${zero(r.muertos)}</td><td>${zero(r.probador)}</td><td>${zero(r.cajas)}</td>${aggregated?'':`<td>${zero(r.pendiente_anterior||0)}</td>`}<td><b>${fmt(t)}</b></td><td>${zero(r.recorridos)}</td><td>${zero(r.acondicionado)}</td><td>${zero(r.ubicado)}</td><td><b class="v117-pct ${pc(pa)}">${pt(pa)}</b></td><td><b class="v117-pct ${pc(aggregated?pr:pu)}">${pt(aggregated?pr:pu)}</b></td><td>${fmt(r.pendiente_acondicionar)}</td><td>${fmt(r.pendiente_ubicar)}</td><td><b class="v117-pct ${pc(score)}">${pt(score)}</b></td></tr>`}).join('')}</tbody></table></div>`;
+   </tr></thead><tbody>${rows.map((r,i)=>{const t=Number(r.total_pzs??r.ingresos??0),{pa,pu,pr,score}=values(r);return `<tr class="${r.is_project?'project-row':''}"><td><b>#${i+1}</b></td><td><b>${r.store}</b></td><td>${zero(r.dev_pzs)}</td><td>${zero(r.muertos)}</td><td>${zero(r.probador)}</td><td>${zero(r.cajas)}</td>${aggregated?'':`<td title="Pendiente inicial para ubicar: ${fmt(r.pendiente_anterior_ubicar??r.pendiente_anterior??0)}">${zero(r.pendiente_anterior||0)}</td>`}<td><b>${fmt(t)}</b></td><td>${zero(r.recorridos)}</td><td>${zero(r.acondicionado)}</td><td>${zero(r.ubicado)}</td><td><b class="v117-pct ${pc(pa)}">${pt(pa)}</b></td><td title="Base para ubicar: ${fmt(r.total_para_ubicar??t)}"><b class="v117-pct ${pc(aggregated?pr:pu)}">${pt(aggregated?pr:pu)}</b></td><td>${fmt(r.pendiente_acondicionar)}</td><td>${fmt(r.pendiente_ubicar)}</td><td><b class="v117-pct ${pc(score)}">${pt(score)}</b></td></tr>`}).join('')}</tbody>${footer}</table>${explanation}</div>`;
  };
  const oldRender=renderOperativoView;
  renderOperativoView=async function(name,force=false){
