@@ -226,9 +226,89 @@ def file_export(root,obj,period,values):
     ws.print_area=f"A1:BM{max(4,3+len(values))}"
     buf=BytesIO();wb.save(buf);wb.close()
     return buf.getvalue()
+
+def initialize_november(root):
+    """Carga inicial privada y de una sola vez. Nunca reemplaza un cierre existente."""
+    import logging
+    log=logging.getLogger("uvicorn.error")
+    target=root/"2026-11.json"
+    raw=os.environ.get("RC_ESCALAFON_NOV2026_SEED","")
+    if target.is_file() or not raw:return
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font,PatternFill,Border,Side,Alignment
+        from openpyxl.utils import get_column_letter
+        import reportes_scorecard_fotos as score
+        data=json.loads(raw)
+        head=data["head"];rows=data["rows"]
+        if len(head)!=3 or len(rows)!=80 or any(len(r)!=COUNT for r in head) or head[2][0]!="TIENDA" or any(len(r["v"])!=COUNT or not r["v"][0] or not r["v"][1] for r in rows):
+            raise ValueError("Estructura inicial inválida")
+        root.mkdir(mode=0o700,parents=True,exist_ok=True)
+        if target.exists():return
+        # Reutilizar sólo fotografías inequívocas: misma identidad, puesto y tienda.
+        photos={}
+        for tipo,role in (("ropa","Gerente"),("ropa","Supervisor"),("ol","Supervisor")):
+            try:
+                known=score.identities(root.parent/"scorecard",tipo,"2026-11",role)
+                images=score.load(root.parent/"scorecard",tipo,"2026-11",role)
+                for store,person in known.items():
+                    payroll=str(person.get("nomina","")).strip()
+                    name=score.norm(person.get("nombre",""))
+                    if payroll and name and images.get(store):
+                        photos[(canonical(store),payroll,name)]=images[store]
+            except (sqlite3.Error,OSError,ValueError):
+                pass
+        for i,row in enumerate(rows,4):
+            row["style"]=i;row["id"]=uuid4().hex;v=row["v"]
+            key=(canonical(v[0]),str(v[2] or "").strip(),score.norm(v[4] or ""))
+            row["photo"]=base64.b64encode(photos[key]).decode("ascii") if key in photos else ""
+            v[3]=None
+        # Formato reconstruido a partir de los encabezados, dimensiones y colores de la hoja original.
+        wb=Workbook();ws=wb.active;ws.title=SHEET
+        widths={1:15.33203125,2:22.5546875,3:9,4:12.109375,5:14.44140625,6:13.5546875,7:10.33203125,8:6.6640625,9:6.5546875,10:14.5546875,11:14.5546875,14:15.88671875,38:15.109375,39:17,42:17,48:14.109375}
+        weights={13,16,20,24,31,33,37,41,44,48,52,59,61,65}
+        ratio_cols={12,15,19,23,36,40,43,47,51,64}
+        dotted=Side(style="dotted",color="808080")
+        thin=Side(style="thin",color="808080")
+        for j in range(1,COUNT+1):
+            ws.column_dimensions[get_column_letter(j)].width=widths.get(j,11.44140625)
+        for i in range(1,84):
+            ws.row_dimensions[i].height={1:23.25,2:41.25,3:65.25}.get(i,50.1)
+            for j in range(1,COUNT+1):
+                c=ws.cell(i,j);bg="FFFFFF";fg="000000"
+                if i<=3:
+                    c.value=head[i-1][j-1]
+                    if isinstance(c.value,str):c.data_type="s"
+                if i==3:
+                    bg="002060" if j<=9 else "D9D9D9" if j<=37 else "F2F2F2"
+                    if j in (6,7):bg="CFAFE7"
+                    if j<=9:fg="FFFFFF"
+                elif i>=4:
+                    if j in weights:bg="D9D9D9"
+                    elif j in ratio_cols:bg="F2F2F2"
+                    if j in (8,9) and rows[i-4]["v"][j-1]:bg="002060";fg="FFFFFF"
+                c.font=Font(name="Calibri Light",size=10,bold=i==1 and j>=10,color=fg)
+                c.fill=PatternFill("solid",fgColor=bg)
+                c.alignment=Alignment(horizontal="center",vertical="center",wrap_text=True)
+                if i>=3:c.border=Border(left=thin,right=thin,top=dotted,bottom=dotted)
+                if i==1 and j>=10:c.border=Border(top=thin,bottom=thin,left=thin if j in (10,38) else Side(),right=thin if j in (37,65) else Side())
+                if j in MONEY and i>=4:c.number_format='"$"#,##0'
+                elif j in PCTS and i>=4:c.number_format="0.0%"
+        ws.auto_filter.ref="A3:BM83";ws.freeze_panes="F4"
+        template=root/"estilo-2026-11.xlsx"
+        tmp=root/("estilo-"+uuid4().hex+".xlsx")
+        try:
+            wb.save(tmp);os.chmod(tmp,0o600);os.replace(tmp,template)
+        finally:wb.close();tmp.unlink(missing_ok=True)
+        snapshot(target,dict(head=head,rows=rows,template=template.name,initial_source="ESCALAFON ROPA Y OL NOVIEMBRE.xlsx",seed_partial_photos=True))
+        log.info("RC_ESCALAFON_INICIAL: OK filas=%d columnas=%d fotos_confirmadas=%d",len(rows),COUNT,sum(bool(r["photo"]) for r in rows))
+    except (ValueError,TypeError,KeyError,OSError,IndexError,sqlite3.Error):
+        log.error("RC_ESCALAFON_INICIAL: carga no aplicada; cierre existente conservado")
+
 def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"escalafon"
     dest=root.parent/"agregado.sqlite"
+    initialize_november(root)
     def write(request):
         auth(m,request,True)
         if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
@@ -250,6 +330,7 @@ def install(m,auth,layout,e):
         params=urlencode(dict(periodo=p))
         body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes y año<input type=month name=periodo value="'+p+'" required onchange="this.form.submit()"></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
         body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto original por tienda, sin distribuir metas de compañía. — indica información no disponible. '+str(len(rows))+' registros.</p>'
+        if obj.get("seed_partial_photos") and any(not row.get("photo") for row in rows):body+='<p class=muted>Plantilla inicial incorporada. Las fotos no recuperadas del Scorecard pueden completarse con clic en la celda.</p>'
         if warnings:body+='<p class=notice>'+e(" · ".join(warnings))+'</p>'
         if can:
             body+='<details class=panel'+(' open' if not obj["rows"] else '')+'><summary>Importar escalafón del mes</summary><p>Selecciona el Excel original. Se importan padrón, fotos e indicadores manuales; las ventas y el presupuesto se consultan desde la base central. No se reemplaza un mes existente sin autorización.</p><input type=file id=source accept=".xlsx"><button type=button id=import>Importar Excel</button><label><input type=checkbox id=replace> Autorizar reemplazo del mes</label></details>'
@@ -264,13 +345,13 @@ def install(m,auth,layout,e):
         for row in rows:
             vals=calculate(row["v"],metrics_map);rid=row["id"];body+='<tr data-id="'+rid+'">'
             for j,v in enumerate(vals,1):
-                cls=("weighted " if j in {13,16,20,24,33,37,41,44,48,52,61,65} else "")+("editable" if can and j in (1,2,3,5) else "")
+                cls=("weighted " if j in {13,16,20,24,31,33,37,41,44,48,52,59,61,65} else "")+("editable" if can and j in (1,2,3,5) else "")
                 if j==4:
                     pic=('<img loading=lazy src="'+API+'/foto?periodo='+p+'&id='+rid+'" alt="Foto">') if row.get("photo") else "Sin foto"
                     body+='<td class="'+("photo-edit" if can else "")+'" data-col="4">'+pic+'</td>'
                 else:
                     plus='<button class=plus type=button title="Agregar fila debajo" aria-label="Agregar fila debajo">+</button>' if can and j==1 else ""
-                    body+='<td class="'+cls+'" data-col="'+str(j)+'">'+e(fmt(v,j))+plus+'</td>'
+                    body+='<td class="'+cls+'" data-col="'+str(j)+'"'+(' style="background:#002060;color:white"' if j in (8,9) and v else '')+'>'+e(fmt(v,j))+plus+'</td>'
             body+='</tr>'
         body+='</tbody></table></div>'
         if can:body+='<button type=button id=add>Agregar colaborador</button>'
