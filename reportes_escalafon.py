@@ -60,13 +60,16 @@ def evaluation_weight(head,k):
         x=head[1][35+k]
         if numeric(x):return x
     return .20
-def calculate(vals,metrics,head=None):
+def calculate(vals,metrics,head=None,model_counts=None):
     out=list(vals)
     for fam,k in active_families(out):
         def g(n):return out[n+k-1]
         def w(n,v):out[n+k-1]=v
         ly,now,budget=metrics.get((canonical(out[0] or ""),fam),(None,None,None))
         w(10,ly);w(11,now);w(14,budget)
+        model_key=(canonical(out[0] or ""),fam)
+        if model_counts is not None and model_key in model_counts:
+            for col,value in zip((17,18,21,22),model_counts[model_key]):w(col,value)
         # L=K/J, O=K/N-1; equivalentes AN=AM/AL, AQ=AM/AP-1.
         v=ratio(g(11),g(10));w(12,v);w(13,weighted(v))
         v=ratio(g(11),g(14));v=v-1 if v is not None else None
@@ -352,6 +355,8 @@ def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"escalafon"
     dest=root.parent/"agregado.sqlite"
     initialize_november(root)
+    from reportes_escalafon_modelos import install as install_models,load as load_models,PANEL as MODELS_PANEL
+    install_models(m,auth,root,snapshot)
     def write(request):
         auth(m,request,True)
         if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
@@ -369,24 +374,28 @@ def install(m,auth,layout,e):
         can=not write_block(u)
         obj=load_month(root,p)
         metrics_map,warnings=metrics(dest,p)
+        model_counts,model_notes=load_models(root,p)
         rows=obj["rows"]
         params=urlencode(dict(periodo=p))
         body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes y año<input type=month name=periodo value="'+p+'" required onchange="this.form.submit()"></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
         body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto original por tienda, sin distribuir metas de compañía. — indica información no disponible. '+str(len(rows))+' registros.</p>'
         if obj.get("seed_partial_photos") and any(not row.get("photo") for row in rows):body+='<p class=muted>Plantilla inicial incorporada. Las fotos no recuperadas del Scorecard pueden completarse con clic en la celda.</p>'
         if warnings:body+='<p class=notice>'+e(" · ".join(warnings))+'</p>'
+        if model_notes:body+='<p class=muted>'+e(' · '.join(model_notes))+'</p>'
+        else:body+='<p class=muted>Modelos: datos originales del Excel, sin actualización de existencias para este mes.</p>'
         if can:
+            body+=MODELS_PANEL
             body+='<details class=panel'+(' open' if not obj["rows"] else '')+'><summary>Importar escalafón del mes</summary><p>Selecciona el Excel original. Se importan padrón, fotos e indicadores manuales; las ventas y el presupuesto se consultan desde la base central. No se reemplaza un mes existente sin autorización.</p><input type=file id=source accept=".xlsx"><button type=button id=import>Importar Excel</button><label><input type=checkbox id=replace> Autorizar reemplazo del mes</label></details>'
         if not obj["head"]:
             return layout("Escalafón",body+'<p class=notice>Primera carga: importa el formato original del escalafón.</p><p id=status role=status></p>'+JS.replace("__PERIOD__",p))
         body+='<p id=status role=status></p><style>.es-wrap{overflow:auto;max-height:72vh;background:white}.es-table{border-collapse:separate;border-spacing:0;width:max-content;font-size:12px}.es-table th,.es-table td{min-width:84px;max-width:150px;white-space:normal;text-align:center;vertical-align:middle;padding:5px;border:0;border-right:1px solid #bfc8d4;border-bottom:1px dotted #8996a7}.es-table thead th{position:sticky;z-index:3;background:#d9d9d9;color:#152c51;height:38px}.es-table thead tr:first-child th{top:0;height:29px;background:#fff}.es-table thead tr:nth-child(2) th{top:29px;height:24px;background:#fff}.es-table thead tr:nth-child(3) th{top:53px;height:65px}.es-table td:nth-child(1),.es-table th:nth-child(1){min-width:110px}.es-table td:nth-child(2),.es-table th:nth-child(2){min-width:155px}.es-table td:nth-child(5),.es-table th:nth-child(5){min-width:145px}.es-table thead tr:nth-child(3) th:nth-child(-n+9){background:#0b2459;color:white}.es-table thead tr:nth-child(3) th:nth-child(6),.es-table thead tr:nth-child(3) th:nth-child(7){background:#c4a5e3}.es-table td{height:64px;background:white;position:relative}.es-table .weighted{background:#dedede}.es-table .editable:hover{outline:2px solid #18846b;cursor:pointer}.es-table img{height:56px;max-width:76px;object-fit:contain}.es-table .plus{position:absolute;bottom:-8px;left:4px;height:18px;width:24px;padding:0;opacity:0;z-index:2;border:0;border-radius:9px;background:#006c5d!important}.es-table tr:hover .plus,.es-table .plus:focus{opacity:1}.es-table .editable input{width:100%;padding:3px}.es-table .photo-edit{cursor:pointer}.es-table .photo-edit:hover{outline:2px solid #18846b}@media(hover:none){.es-table .plus{opacity:1}}</style><div class=es-wrap><table class=es-table><thead>'
         top=obj["head"][0];second=obj["head"][1]
         body+="<tr>"+"".join("<th>"+e((str(v).strip() if v is not None else "") or ("ROPA" if i==13 else ""))+"</th>" for i,v in enumerate(top))+"</tr>"
-        body+="<tr>"+"".join("<th>"+e(str(len(rows)) if i==4 else (fmt(v,i+1) if v is not None else ""))+"</th>" for i,v in enumerate(second))+"</tr><tr>"
+        body+="<tr>"+"".join("<th>"+e(str(len(rows)) if i==4 else (str(int(v)) if i+1 in {*range(25,31),*range(53,59)} and numeric(v) and v>=1 else (fmt(v,i+1) if v is not None else "")))+"</th>" for i,v in enumerate(second))+"</tr><tr>"
         headers=obj["head"][2]
         body+=''.join('<th>'+e(h or "")+'</th>' for h in headers)+'</tr></thead><tbody>'
         for row in rows:
-            vals=calculate(row["v"],metrics_map,obj["head"]);rid=row["id"];body+='<tr data-id="'+rid+'">'
+            vals=calculate(row["v"],metrics_map,obj["head"],model_counts);rid=row["id"];body+='<tr data-id="'+rid+'">'
             for j,v in enumerate(vals,1):
                 cls=("weighted " if j in {13,16,20,24,31,33,37,41,44,48,52,59,61,65} else "")+("editable" if can and j in (1,2,3,5) else "")
                 if j==4:
@@ -477,7 +486,7 @@ def install(m,auth,layout,e):
     def export(request:Request,periodo:str):
         auth(m,request);p=safe_month(periodo);obj=load_month(root,p)
         if not obj["head"] or not (root/obj.get("template","estilo.xlsx")).is_file():raise HTTPException(409,"Importa el Excel original")
-        mm,_=metrics(dest,p);values=[calculate(r["v"],mm,obj["head"]) for r in obj["rows"]]
+        mm,_=metrics(dest,p);model_counts,_=load_models(root,p);values=[calculate(r["v"],mm,obj["head"],model_counts) for r in obj["rows"]]
         raw=file_export(root,obj,p,values)
         return Response(raw,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="ESCALAFON_ROPA_OL_{p}.xlsx"'})
 JS="""<script>
