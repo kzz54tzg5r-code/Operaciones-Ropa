@@ -339,12 +339,15 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
     if(current!==expected)sel.innerHTML=opts.map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('');
     sel.value=mode;
   }
+  const metaPending=new Map();
   async function loadMeta(force=false){
     const operation=operationModuleActive();
     const endpoint=operation?'/api/operation/meta':'/api/operations/meta';
     if(!force&&metaCache&&metaCacheKey===endpoint&&Date.now()-metaAt<60000)return metaCache;
+    if(metaPending.has(endpoint))return metaPending.get(endpoint);
+    const work=(async()=>{
     try{
-      const res=await fetch(endpoint,{credentials:'same-origin',cache:'no-store'});
+      const res=await fetch(endpoint,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});
       if(!res.ok)throw new Error('HTTP '+res.status);
       const raw=await res.json();
       const d=raw||{};
@@ -364,6 +367,9 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
       console.error('[V266] metadata',endpoint,err);
       return (metaCacheKey===endpoint?metaCache:null)||{};
     }
+    })();
+    metaPending.set(endpoint,work);
+    try{return await work;}finally{if(metaPending.get(endpoint)===work)metaPending.delete(endpoint);}
   }
   function lastClosedMexicoDate(){
     // Fecha de cierre = ayer, en la zona de operación, no la del servidor UTC.
@@ -376,20 +382,7 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
     const newestFirst=arr=>[...new Set(arr.map(String).filter(Boolean))].sort().reverse();
     if(mode==='day'){
       const actual=newestFirst(meta.available_dates||meta.dates||[]);
-      // Incluir hasta siete días de cierre aún ausentes, distinguidos como
-      // "sin datos" en el desplegable, sin atribuirles movimientos.
-      if(!actual.length)return actual;
-      const cutoff=lastClosedMexicoDate();
-      const newest=actual[0];
-      if(/^\d{4}-\d{2}-\d{2}$/.test(newest)&&newest<cutoff){
-        const cursor=new Date(newest+'T12:00:00Z');
-        for(let i=0;i<7;i++){
-          cursor.setUTCDate(cursor.getUTCDate()+1);
-          const day=cursor.toISOString().slice(0,10);
-          if(day>cutoff)break;
-          actual.push(day);
-        }
-      }
+      // Consultar sólo cierres publicados; no seleccionar fechas futuras sin datos.
       return newestFirst(actual);
     }
     if(mode==='week')return newestFirst(meta.available_weeks||meta.weeks||[]);
