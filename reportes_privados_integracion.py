@@ -318,6 +318,8 @@ def install(m,legacy_imports=False):
     install_scorecard(m,actor,html,e,allow_import=legacy_imports)
     from reportes_scorecard_automatico import install as install_scorecard_auto
     install_scorecard_auto(m,actor,html,e)
+    from reportes_escalafon import install as install_escalafon
+    install_escalafon(m,actor,html,e)
     from reportes_compradores_mensual import install as install_comprador_mensual
     install_comprador_mensual(m,actor,html,e)
     @m.app.get("/menu",include_in_schema=False)
@@ -345,7 +347,7 @@ def install(m,legacy_imports=False):
                 inicio,fin=year_range(inicio,fin)
                 if tienda not in GROUPS:tienda="TODAS"
             except ValueError as ex:raise HTTPException(422,str(ex))
-        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(reporte=k)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a></nav>'
+        nav=access_panel(u)+'<nav><a class=btn href="/?area=operativo">Operativo</a>'+''.join(f'<a class="btn {"primary" if k==reporte else ""}" href="/reportes-comerciales?{e(urlencode(dict(reporte=k)))}">{e(n)}</a>' for k,n in REPORTS.items())+'<a class="btn" href="/reportes-comerciales/comprador-mensual?tipo=vero">INFO VERO</a><a class="btn" href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn" href="/reportes-comerciales/escalafon">Escalafón</a></nav>'
         if reporte in ("disney","proyecciones"):
             nav+='<nav aria-label="Línea">'+''.join(f'<a class="btn {"primary" if familia==f else ""}" href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=f,tienda="TODAS",corte=corte,vista=0)))}">{label}</a>' for f,label in (("ROPA","Ropa"),("OTROS","OL")))+'</nav>'
         if not dest.is_file():
