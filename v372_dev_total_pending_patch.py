@@ -94,8 +94,6 @@ def _prev_sunday_week_balance(old, args, kwargs, kind, period, bridge=None):
         from datetime import date, timedelta
         from copy import deepcopy
         target = date.fromisoformat(str(period)[:10]) if kind=="day" else date.fromisocalendar(int(str(period)[:4]),int(str(period).split("-W")[1]),1)
-        if kind=="day" and target.weekday()!=0:
-            return {}
         monday=target-timedelta(days=target.weekday())
         sunday=monday-timedelta(days=1)
         iso=sunday.isocalendar()
@@ -122,6 +120,16 @@ def _prev_sunday_week_balance(old, args, kwargs, kind, period, bridge=None):
     except Exception as exc:
         print(f"[V372-CARRY] cierre dominical no disponible: {type(exc).__name__}: {exc}",flush=True)
         return {}
+
+
+def _daily_closing(result):
+    return {
+        _key(row.get("store")): {
+            "acondicionar": max(_number(row.get("pendiente_acondicionar")), 0.0),
+            "ubicar": max(_number(row.get("pendiente_ubicar")), 0.0),
+        }
+        for row in result.get("stores", []) if row.get("store")
+    }
 
 
 def _allocate_sunday_work(result, source, balance, kind, period, canon=None):
@@ -257,22 +265,16 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
         row["total_pzs"] = total
         row["ingresos"] = total
         row["pendiente_acondicionar"] = max(total - acondicionado, 0.0)
-        # La cola de Ubicado puede ser mayor a la de Acondicionado.
-        # El lunes conserva el cierre dominical de cada etapa por separado.
+        # Cada día conserva dos colas independientes del cierre anterior.
+        # Si sólo queda por ubicar, esa pieza no vuelve a requerir acondicionado.
         ubic_base=total
-        if kind=="day" and str(period or "")[:10]:
-            try:
-                from datetime import date
-                if date.fromisoformat(str(period)[:10]).weekday()==0:
-                    ubic_base=total-max(_number(row.get("pendiente_anterior")),0)+max(_number(row.get("pendiente_anterior_ubicar")),0)
-            except (ValueError,TypeError):
-                pass
-        # La plantilla se dimensiona sobre la carga inicial de cada actividad.
-        # El lunes esta base puede diferir del total para acondicionar.
+        if kind=="day" and row.get("pendiente_anterior_ubicar") is not None:
+            ubic_base=total-max(_number(row.get("pendiente_anterior")),0)+max(_number(row.get("pendiente_anterior_ubicar")),0)
+        # Periodos largos siguen midiendo el volumen de entradas del periodo.
         row["total_para_ubicar"] = max(ubic_base, 0.0)
         row["pendiente_ubicar"] = max(ubic_base - ubicado, 0.0)
         row["pct_acondicionado"] = acondicionado / total * 100 if total else 0.0
-        row["pct_ubicado"] = ubicado / total * 100 if total else 0.0
+        row["pct_ubicado"] = ubicado / ubic_base * 100 if ubic_base > 0 else 0.0
         # Campo heredado separado: permite conservar análisis circuito.
         row["pct_ubicado_acondicionado"] = ubicado / acondicionado * 100 if acondicionado else 0.0
     store_rows.sort(key=lambda r: (-_number(r.get("total_pzs")), str(r.get("store") or "")))
@@ -286,7 +288,9 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
     metrics["cambios"] = metrics["dev_pzs"]
     base = metrics["total_pzs"]
     metrics["pct_acondicionado"] = metrics["acondicionado"] / base * 100 if base else 0.0
-    metrics["pct_ubicado"] = metrics["ubicado"] / base * 100 if base else 0.0
+    metrics["total_para_ubicar"] = total("total_para_ubicar")
+    ubic_base = metrics["total_para_ubicar"]
+    metrics["pct_ubicado"] = metrics["ubicado"] / ubic_base * 100 if ubic_base else 0.0
     metrics["pct_ubicado_acondicionado"] = (
         metrics["ubicado"] / metrics["acondicionado"] * 100 if metrics["acondicionado"] else 0.0
     )
@@ -336,6 +340,72 @@ def install(m):
     if getattr(m, "_V372_DEV_CALCULATIONS", False):
         return
     old = m.operations
+    from collections import OrderedDict
+    from threading import Lock
+    from datetime import date, timedelta
+    from pathlib import Path
+    daily_cache = OrderedDict()
+    daily_lock = Lock()
+
+    def revision():
+        commercial_db = Path(m.DATA_ROOT) / "reportes_comerciales_independiente" / "agregado.sqlite"
+        def stamp(path):
+            try:
+                stat = path.stat()
+                return (stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                return None
+        return (m._ops_source_stamp(), stamp(commercial_db), stamp(Path(str(commercial_db)+"-wal")))
+
+    def cached_balance(key):
+        with daily_lock:
+            value = daily_cache.get(key)
+            if value is not None:
+                daily_cache.move_to_end(key)
+            return value
+
+    def remember(key, value):
+        with daily_lock:
+            daily_cache[key] = value
+            daily_cache.move_to_end(key)
+            while len(daily_cache) > 256:
+                daily_cache.popitem(last=False)
+
+    def daily_opening(args, kwargs, period, result, bridge, fifo, canon, cache_scope):
+        if "period_type" not in kwargs or "period_value" not in kwargs:
+            return {}
+        try:
+            target = date.fromisoformat(period)
+        except (TypeError, ValueError):
+            return {}
+        monday = target-timedelta(days=target.weekday())
+        # Reuse previously reconciled daily closures. Cache is scoped by source
+        # revision, user/store, filters and the exact authorized stores.
+        previous = target-timedelta(days=1)
+        cached = cached_balance((cache_scope, previous.isoformat())) if target != monday else None
+        if cached is not None:
+            return cached
+        balance = _prev_sunday_week_balance(old,args,kwargs,"day",period,bridge)
+        for offset in range(target.weekday()):
+            day = (monday+timedelta(days=offset)).isoformat()
+            key = (cache_scope, day)
+            cached = cached_balance(key)
+            if cached is not None:
+                balance = cached
+                continue
+            query = dict(kwargs)
+            query.update(period_type="day",period_value=day,start_date="",end_date="",compact=True)
+            from copy import deepcopy
+            earlier = deepcopy(old(*args,**query))
+            if not isinstance(earlier,dict) or not isinstance(earlier.get("stores"),list):
+                # Do not invent a closure if the underlying query failed.
+                return {}
+            _allocate_sunday_work(earlier,{},balance,"day",day,canon)
+            earlier = reconcile_result(earlier,fifo,"day",day,"","",canon,bridge("day",day,"","",earlier))
+            balance = _daily_closing(earlier)
+            if cache_scope[0] == revision():
+                remember(key,balance)
+        return balance
 
     @wraps(old)
     def operations_fixed(*args, **kwargs):
@@ -399,10 +469,26 @@ def install(m):
             if legacy_fifo is None:legacy_fifo=fifo or m._get_recovery_fifo_rows(m.load_ops()) or ()
             return read_commercial(m,k,p,a,z,out,legacy_fifo)
         commercial=bridge(kind,period,start,end,result) if supported and selected else {}
-        balance=_prev_sunday_week_balance(old,args,kwargs,kind,period,bridge)
+        cache_scope = None
+        if kind == "day" and period and not start and not end:
+            try:
+                actor = m.require_user(args[0] if args else kwargs["request"])
+                cache_scope = (revision(),str(actor.get("username") or ""),str(actor.get("role") or ""),
+                    str(actor.get("store") or ""),tuple(str(params.get(k) or "") for k in ("store","area","activity","project_only")),
+                    tuple(sorted(_key(r.get("store")) for r in result.get("stores",[]) if r.get("store"))))
+                balance = daily_opening(args,kwargs,period,result,bridge,legacy_fifo or fifo,canon,cache_scope)
+            except Exception as exc:
+                # Fall back to the published per-stage opening without editing data.
+                print(f"[V372-CARRY] cierre diario no disponible: {type(exc).__name__}: {exc}",flush=True)
+                balance = {}
+        else:
+            balance = _prev_sunday_week_balance(old,args,kwargs,kind,period,bridge)
         if balance:
-            result=_allocate_sunday_work(result,m.load_ops(),balance,kind,period,canon)
-        return reconcile_result(result, fifo, kind, period, start, end, canon,commercial)
+            result=_allocate_sunday_work(result,m.load_ops() if kind=="week" else {},balance,kind,period,canon)
+        result = reconcile_result(result, fifo, kind, period, start, end, canon,commercial)
+        if cache_scope is not None and balance and cache_scope[0] == revision():
+            remember((cache_scope,period),_daily_closing(result))
+        return result
     m.operations = operations_fixed
     # V153 calls m.operations at request time for both main and project-scope.
     m._V372_DEV_CALCULATIONS = True
