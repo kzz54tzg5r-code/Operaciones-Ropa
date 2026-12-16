@@ -25,6 +25,11 @@ function mount(root){
  const rows=sourceRows(table),get=label=>rows.find(r=>norm(r.label).startsWith(norm(label)));
  const ac=get('% ACONDICIONADO'),ub=get('% UBICADO'),routes=get('RECORRIDOS REALIZADOS');
  const received=get('TOTAL GENERAL'),pendingAc=get('PENDIENTE DE ACONDICIONAR'),pendingUb=get('PENDIENTE DE UBICAR');
+ const originRows=['DEV PZS','MUERTOS','PROBADOR','CAJAS'].map(get);
+ const newIncome=originRows.every(r=>r&&numeric(amount(r))!==null)?originRows.reduce((sum,r)=>sum+numeric(amount(r)),0):null;
+ const newIncomeLabel=newIncome===null?amount(received):newIncome.toLocaleString('es-MX');
+ const opening=get('PENDIENTE ANTERIOR');
+ const workloadNote=opening?'Pendiente anterior de acond.: '+amount(opening)+' pzas. · Carga para acond.: '+amount(received)+' pzas.':'Carga para acond.: '+amount(received)+' pzas.';
  const shell=el('div','ocl-shell'),lanes=el('div','ocl-lanes'),drawer=el('section','ocl-drawer'),original=el('div','ocl-original');
  shell.dataset.design='three-lanes';drawer.hidden=true;drawer.id='centerLaneDetail';drawer.setAttribute('aria-label','Detalle del indicador');
  const buttons={};
@@ -45,13 +50,14 @@ function mount(root){
  }
  function detailButton(id){const b=el('button','ocl-detail-button','Ver detalle');b.type='button';b.setAttribute('aria-expanded','false');b.setAttribute('aria-controls',drawer.id);b.setAttribute('aria-label','Ver detalle de '+({received:'ingresos',conditioned:'acondicionado',located:'ubicado',routes:'recorridos'})[id]);b.addEventListener('click',()=>open(id,true));buttons[id]=b;return b;}
  const specs=[
-  {id:'received',title:'Ingresado',caption:'Mercancía ingresada en el periodo',label:'Ingresos',value:amount(received),icon:'box'},
+  {id:'received',title:'Ingresado',caption:'Mercancía nueva del periodo',label:'Ingresos nuevos',value:newIncomeLabel,extra:workloadNote,icon:'box'},
   {id:'conditioned',title:'En proceso',caption:'Acondicionamiento de mercancía',label:'Acondicionado',value:amount(ac),pct:ac?.cells[1]||value(ac),pending:amount(pendingAc),pendingLabel:'por acondicionar',icon:'target'},
   {id:'located',title:'En piso',caption:'Mercancía ubicada en tienda',label:'Ubicado',value:amount(ub),pct:ub?.cells[1]||value(ub),pending:amount(pendingUb),pendingLabel:'por ubicar',icon:'store'}
  ];
  specs.forEach(s=>{
   const card=el('section','ocl-lane ocl-'+s.id),head=el('header','ocl-lane-head'),heading=el('div');heading.append(el('h3',null,s.title),el('p','ocl-caption',s.caption));head.append(icon(s.icon),heading);card.append(head);
   const body=el('div','ocl-lane-metric'),quantity=el('div','ocl-quantity');quantity.append(el('b','ocl-number',s.value),el('span','ocl-unit','pzas'));body.append(el('span','ocl-label',s.label),quantity);
+  if(s.extra)body.append(el('p','ocl-caption',s.extra));
   if(s.pct){const percentage=el('div','ocl-percent');percentage.append(el('b',null,s.pct),el('span',null,'Avance del periodo'));body.append(percentage,meter(s.pct));}
   if(s.pending){const pending=el('div','ocl-pending');pending.append(el('b',null,s.pending+' pzas'),el('span',null,s.pendingLabel));body.append(pending);}
   card.append(body,detailButton(s.id));lanes.append(card);
