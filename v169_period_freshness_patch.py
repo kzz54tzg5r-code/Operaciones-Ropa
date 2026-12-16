@@ -149,7 +149,7 @@ def install(m):
 (function(){
 if(window.__V169_PERIOD)return;window.__V169_PERIOD=true;
 const q=s=>document.querySelector(s);
-let lastStamp=null,busy=false;
+let lastStamp=null,busy=false,lastCheck=0;
 
 function maxOption(select){
   if(!select)return '';
@@ -166,10 +166,11 @@ function coverageHost(){
   return el;
 }
 async function syncCoverage(force=false){
-  if(busy||!q('#operativoPeriodBar'))return;
-  busy=true;
+  if(busy||!q('#page-operativo.active')||!q('#operativoPeriodBar')||document.hidden)return;
+  if(!force&&Date.now()-lastCheck<15000)return;
+  busy=true;lastCheck=Date.now();
   try{
-    const r=await fetch('/api/operations/coverage-v169',{credentials:'same-origin',cache:'no-store'});
+    const r=await fetch('/api/operations/coverage-v169',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
     if(!r.ok)return;
     const d=await r.json();
     const host=coverageHost(),sel=q('#operPeriodSelect'),mode=q('#operPeriodMode')?.value||window.OPER_PERIOD?.type||'';
@@ -215,9 +216,9 @@ async function applyFreshMeta(cov,jumpLatest){
   }catch(e){console.warn('[V169] refresh',e)}
 }
 document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>syncCoverage(false),900)});
-document.addEventListener('click',e=>{if(e.target.closest?.('[data-main="operativo"],#operativoNav,#refresh,#operPeriodApply'))setTimeout(()=>syncCoverage(false),350)},true);
+document.addEventListener('click',e=>{if(e.target.closest?.('#refresh'))setTimeout(()=>syncCoverage(true),350);else if(e.target.closest?.('[data-main="operativo"],#operativoNav,#operPeriodApply'))setTimeout(()=>syncCoverage(false),350)},true);
 document.addEventListener('change',e=>{if(e.target?.matches?.('#operPeriodMode,#operPeriodSelect'))setTimeout(()=>syncCoverage(false),80)},true);
-setInterval(()=>{if(document.visibilityState==='visible')syncCoverage(false)},30000);
+setInterval(()=>{if(document.visibilityState==='visible')syncCoverage(false)},60000);
 console.info('[V169] refresco automático de cobertura operativa instalado.');
 })();
 </script>'''
