@@ -94,12 +94,12 @@ async function renderMonthly(p,data){
   const item={month,...window.OR448_BUILD_SUMMARY(payload,digital,request)};items.push(item);
   loading.textContent='Preparando '+month+'…';
   const section=document.createElement('section');section.className='cm-range-month';
-  const heading=document.createElement('h4');heading.textContent=shortMonth(item.month);section.append(heading);
+  const heading=document.createElement('h4');heading.textContent=shortMonth(item.month)+(item.total?' · Total ingresado: '+Number(item.total.ingresosPieces??0).toLocaleString('es-MX')+' pzas.':'');section.append(heading);
   const wrap=document.createElement('div');wrap.className='cm-range-table-wrap';
   const t=document.createElement('table');t.className='cm-range-full-table';
-  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nadicionales','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Ingresos\n(pzas.)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla'];
+  const headers=['#','Tienda','Score %','Colabs.\ncon productividad','Colabs.\nadicionales','Total ingresado\n(pzas.)','Pendiente\npor ubicar','Pzas. prom.\nx colaborador','Productividad\nvs. meta (%)','Acond.','Ubicado','Recorridos','Diagnóstico plantilla'];
   const thead=document.createElement('thead'),hr=document.createElement('tr');
-  headers.forEach(x=>{const th=document.createElement('th');th.textContent=x;hr.append(th);});thead.append(hr);t.append(thead);
+  headers.forEach((x,i)=>{const th=document.createElement('th');th.textContent=x;if(i===5)th.className='cm-monthly-ingresos';hr.append(th);});thead.append(hr);t.append(thead);
   const body=document.createElement('tbody');
   const add=(tr,value,cls='')=>{const td=document.createElement('td');td.textContent=value; if(cls)td.className=cls;tr.append(td);};
   const percent=(v)=>v==null?'—':Number(v).toFixed(1)+'%';
@@ -109,9 +109,9 @@ async function renderMonthly(p,data){
    const tr=document.createElement('tr');
    add(tr,rank);add(tr,r.store);
    add(tr,percent(r.score),r.score==null?'':r.score>=80?'good':r.score>=60?'medium':'low');
-   add(tr,count(r.collaborators));add(tr,r.additionalCollaborators>0?'+'+count(r.additionalCollaborators):count(r.additionalCollaborators),r.additionalCollaborators>0?'good':'');add(tr,count(r.pendingUbicar));add(tr,count(r.average));
+   add(tr,count(r.collaborators));add(tr,r.additionalCollaborators>0?'+'+count(r.additionalCollaborators):count(r.additionalCollaborators),r.additionalCollaborators>0?'good':'');add(tr,count(r.ingresosPieces),'cm-monthly-ingresos');add(tr,count(r.pendingUbicar));add(tr,count(r.average));
    add(tr,percent(r.productivityPct),r.productivityPct==null?'':r.productivityPct>=100?'good':r.productivityPct>=80?'medium':'low');
-   add(tr,count(r.ingresosPieces));pair(tr,r.acondPieces,r.acond);
+   pair(tr,r.acondPieces,r.acond);
    pair(tr,r.ubicadoPieces,r.ubicado);
    pair(tr,r.recorridosPieces,r.recorridos);add(tr,r.staffingDiagnosis||'—');
    if(r.staffingDetail)tr.cells[4].title=r.staffingDetail;
@@ -154,8 +154,8 @@ function renderAnnual(p,data){
  if(!rows.length){const line=document.createElement('tr'),td=document.createElement('td');td.colSpan=2+data.months.length*4+5;td.textContent='Sin tiendas disponibles para el periodo.';line.append(td);body.append(line);}
  t.append(body);wrap.append(t);p.append(wrap);
  const actions=document.createElement('div');actions.className='cm-range-downloads';
- const download=document.createElement('button');download.type='button';download.textContent='Descargar solo este reporte';
- download.addEventListener('click',()=>{const params=new URLSearchParams({start_month:data.months[0],end_month:data.months[data.months.length-1],store:q('#operStoreSelect')?.value||'Compañía'});window.location.href='/api/operations/monthly-period.csv?'+params;});
+ const download=document.createElement('button');download.type='button';download.textContent='Descargar PDF anual';
+ download.addEventListener('click',async()=>{download.disabled=true;download.textContent='Generando PDF...';try{const params=new URLSearchParams({start_month:data.months[0],end_month:data.months[data.months.length-1],store:data.store||q('#operStoreSelect')?.value||'Compañía'});const response=await fetch('/api/operations/annual-period.pdf?'+params,{credentials:'same-origin'});if(!response.ok)throw Error('No se pudo generar el PDF anual (HTTP '+response.status+').');const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='Reporte_anual_'+data.months[0]+'_a_'+data.months.at(-1)+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){alert(e.message);}finally{download.disabled=false;download.textContent='Descargar PDF anual';}});
  actions.append(download);p.append(actions);
 }
 const css=document.createElement('style');css.textContent=`
