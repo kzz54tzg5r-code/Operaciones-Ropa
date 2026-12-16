@@ -5,7 +5,6 @@ from calendar import monthrange
 from contextlib import closing
 from copy import copy
 from datetime import date
-from html import escape
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlencode
@@ -23,11 +22,8 @@ LIMIT=25*1024*1024
 LOCK=threading.RLock()
 SHEET="ROPA Y OTRAS LINEAS"
 COUNT=65
-PCTS={12,13,15,16,19,20,23,24,*range(25,38),40,41,42,43,46,47,50,51,54,55,*range(56,66)}
-# Los índices son de Excel (1..65).
-PCTS={12,13,15,16,19,20,23,24,*range(25,38),40,41,43,44,46,47,50,51,54,55,*range(56,66)}
-# AL/AM son ventas, AP es presupuesto; AN/AO/AQ/AR son porcentajes.
-PCTS={12,13,15,16,19,20,23,24,*range(25,38),40,41,42+0,43,46,47,50,51,54,55,*range(56,66)}-{38,39,42,48,49,52,53}
+PCTS_BASE={12,13,15,16,19,20,23,24,*range(25,38)}
+PCTS=PCTS_BASE|{n+28 for n in PCTS_BASE}
 MONEY={10,11,14,38,39,42}
 # Bloques idénticos desplazados 28 columnas.
 CALC={12,13,15,16,19,20,23,24,31,33,36,37}
@@ -198,7 +194,7 @@ def file_export(root,obj,period,values):
     from openpyxl import load_workbook
     from openpyxl.drawing.image import Image
     from openpyxl.utils import get_column_letter
-    wb=load_workbook(root/"estilo.xlsx");ws=wb.active
+    wb=load_workbook(root/obj.get("template","estilo.xlsx"));ws=wb.active
     styles={r["style"]:[copy(ws.cell(r["style"],j)._style) for j in range(1,COUNT+1)] for r in obj["rows"]}
     heights={r["style"]:ws.row_dimensions[r["style"]].height or 54 for r in obj["rows"]}
     ws.delete_rows(4,max(1,ws.max_row-3))
@@ -217,7 +213,7 @@ def file_export(root,obj,period,values):
             ws.add_image(im,"D"+str(i))
         # Fórmulas comerciales, sin convertir faltantes en cero.
         for offset in (0,28):
-            if vals[10+offset] is None:continue
+            if vals[10+offset] is None and vals[9+offset] is None and vals[13+offset] is None:continue
             def addr(n):return get_column_letter(n+offset)+str(i)
             for a,b in ((12,10),(15,14)):
                 x=addr(a);v=addr(11);d=addr(b)
@@ -238,6 +234,7 @@ def install(m,auth,layout,e):
         if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
     def fmt(v,j):
         if v is None:return "—"
+        if j==3:return str(v)
         if j in MONEY and isinstance(v,(int,float)):return "$"+format(v,",.0f")
         if j in PCTS and isinstance(v,(int,float)):return format(v,".1%")
         if isinstance(v,(int,float)):return format(v,",.0f")
@@ -306,7 +303,8 @@ def install(m,auth,layout,e):
                     if target.is_file() and not reemplazar:raise HTTPException(409,"Mes existente. Autoriza el reemplazo.")
                     obj=read_template(tmp,sty)
                     # Un único formato estable. Para una nueva carga se usa el formato ya instalado.
-                    if not (root/"estilo.xlsx").is_file():os.replace(sty,root/"estilo.xlsx")
+                    obj["template"]="estilo-"+p+".xlsx"
+                    os.replace(sty,root/obj["template"])
                     snapshot(target,obj)
                     return {"filas":len(obj["rows"]),"fotos":sum(bool(r["photo"]) for r in obj["rows"])}
             return await run_in_threadpool(finish)
@@ -354,7 +352,7 @@ def install(m,auth,layout,e):
     @m.app.get(URL+"/excel",include_in_schema=False)
     def export(request:Request,periodo:str,familia:str="TODAS",tienda:str="TODAS"):
         auth(m,request);p=safe_month(periodo);obj=load_month(root,p)
-        if not obj["head"] or not (root/"estilo.xlsx").is_file():raise HTTPException(409,"Importa el Excel original")
+        if not obj["head"] or not (root/obj.get("template","estilo.xlsx")).is_file():raise HTTPException(409,"Importa el Excel original")
         obj["rows"]=[r for r in obj["rows"] if (familia=="TODAS" or line(r["v"])==familia) and (tienda=="TODAS" or canonical(r["v"][0])==tienda)]
         mm,_=metrics(dest,p);values=[calculate(r["v"],mm) for r in obj["rows"]]
         raw=file_export(root,obj,p,values)
