@@ -165,7 +165,7 @@
       heads.push(newHead);
     }
     header.replaceChildren(...order.map(i=>heads[i]));
-    for(const body of table.tBodies){
+    for(const body of [...table.tBodies,...(table.tFoot?[table.tFoot]:[])]){
       for(const row of body.rows){
         const cells=Array.from(row.cells);
         if(cells.length!==original.length)continue;
@@ -241,7 +241,7 @@
     heads[14].textContent='Ubicar';
     heads[15].textContent='Score %';
     row.replaceChildren(...order.map(i=>heads[i]));
-    for(const body of table.tBodies){
+    for(const body of [...table.tBodies,...(table.tFoot?[table.tFoot]:[])]){
       for(const tr of body.rows){
         const cells=Array.from(tr.cells);
         if(cells.length!==16)continue;
@@ -266,7 +266,7 @@
     add(3,'% x Indicador','or-detail-separator');
     add(1,'Score','or-detail-separator');
     table.tHead.insertBefore(grouped,row);
-    for(const body of table.tBodies){
+    for(const body of [...table.tBodies,...(table.tFoot?[table.tFoot]:[])]){
       for(const tr of body.rows){
         if(tr.cells.length!==16)continue;
         const cells=Array.from(tr.cells);
@@ -354,7 +354,7 @@
     cols[12].textContent='% Ubicado';
     cols[15].textContent='Score %';
     header.replaceChildren(...order.map(i=>cols[i]));
-    for(const tbody of table.tBodies){
+    for(const tbody of [...table.tBodies,...(table.tFoot?[table.tFoot]:[])]){
       for(const tr of tbody.rows){
         const cells=Array.from(tr.cells);
         if(cells.length!==16)continue;
@@ -586,4 +586,11 @@
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
   else init();
+})();
+
+/* Total del detalle: mismo diseño y columnas que las filas del periodo. */
+(function(){
+ const style=document.createElement('style');
+ style.textContent='#page-operativo table.ops-zero-table tfoot.or-detail-total td{background:#dceafb!important;color:#173b73;font-weight:800!important;border-top:2px solid #154a7f!important;text-align:center!important;}#page-operativo table.ops-zero-table tfoot.or-detail-total td:nth-child(2){text-align:left!important;}#page-operativo table.ops-zero-table tfoot.or-detail-total td.or-daily-boundary,#page-operativo table.ops-zero-table tfoot.or-detail-total td.or-detail-separator{border-left:2px dashed #e53935!important;}';
+ document.head.appendChild(style);
 })();
