@@ -81,7 +81,7 @@ def _pending_opening_for_period(row, kind, period, start="", end=""):
     return opening
 
 
-def _prev_sunday_week_balance(old, args, kwargs, kind, period, bridge=None):
+def _prev_sunday_week_balance(old, args, kwargs, kind, period, bridge=None, fifo=()):
     """Devuelve pendientes de cierre de la semana ISO anterior, por tienda.
 
     El cierre se obtiene de las mismas fuentes y alcance que Centro Operativo;
@@ -108,7 +108,7 @@ def _prev_sunday_week_balance(old, args, kwargs, kind, period, bridge=None):
         earlier=deepcopy(old(*args,**query))
         if not isinstance(earlier,dict):
             return {}
-        prior=reconcile_result(earlier,kind="week",period=previous_week,commercial_dev=bridge("week",previous_week,"","",earlier) if bridge else None)
+        prior=reconcile_result(earlier,fifo,kind="week",period=previous_week,commercial_dev=bridge("week",previous_week,"","",earlier) if bridge else None)
         return {
             _key(row.get("store")):{
                 "acondicionar":max(_number(row.get("pendiente_acondicionar")),0),
@@ -385,7 +385,7 @@ def install(m):
         cached = cached_balance((cache_scope, previous.isoformat())) if target != monday else None
         if cached is not None:
             return cached
-        balance = _prev_sunday_week_balance(old,args,kwargs,"day",period,bridge)
+        balance = _prev_sunday_week_balance(old,args,kwargs,"day",period,bridge,fifo)
         for offset in range(target.weekday()):
             day = (monday+timedelta(days=offset)).isoformat()
             key = (cache_scope, day)
@@ -482,7 +482,7 @@ def install(m):
                 print(f"[V372-CARRY] cierre diario no disponible: {type(exc).__name__}: {exc}",flush=True)
                 balance = {}
         else:
-            balance = _prev_sunday_week_balance(old,args,kwargs,kind,period,bridge)
+            balance = _prev_sunday_week_balance(old,args,kwargs,kind,period,bridge,legacy_fifo or fifo)
         if balance:
             result=_allocate_sunday_work(result,m.load_ops() if kind=="week" else {},balance,kind,period,canon)
         result = reconcile_result(result, fifo, kind, period, start, end, canon,commercial)
