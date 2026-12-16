@@ -6366,7 +6366,7 @@ async def download_operations_monthly_period_pdf(request: Request):
             if isinstance(additional, (int, float)) and additional > 0:
                 additional_text = f'<font color="#007348"><b>+{additional_text}</b></font>'
             cells[4] = additional_text
-            cells.insert(8, number(row.get("ingresosPieces")))
+            cells.insert(5, number(row.get("ingresosPieces")))
             cells.append(escape(str(row.get("staffingDiagnosis") or "—")))
         return [Paragraph(cell, style) for cell in cells]
 
@@ -6377,7 +6377,7 @@ async def download_operations_monthly_period_pdf(request: Request):
     widths_ratio = [3, 12, 6, 8, 8, 8, 8, 8, 13, 13, 13]
     usable = page_size[0] - doc.leftMargin - doc.rightMargin - 24
     widths = [usable * x / sum(widths_ratio) for x in widths_ratio]
-    staffing_widths_ratio = [3, 10, 6, 8, 7, 7, 7, 8, 7, 11, 11, 10, 9]
+    staffing_widths_ratio = [3, 10, 6, 8, 7, 7, 7, 7, 8, 11, 11, 10, 9]
     staffing_widths = [usable * x / sum(staffing_widths_ratio) for x in staffing_widths_ratio]
     month_names = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
                    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -6395,7 +6395,7 @@ async def download_operations_monthly_period_pdf(request: Request):
         staffing_columns = item.get("staffingColumns") == 2
         if staffing_columns:
             month_headers[4] = "Colabs.<br/>adicionales"
-            month_headers.insert(8, "Ingresos<br/>(pzas.)")
+            month_headers.insert(5, "Total ingresado<br/>(pzas.)")
             month_headers.append("Diagnóstico<br/>plantilla")
         elif "staffingThreshold" in item:
             month_headers[4] = "Colabs.<br/>adicionales<br/>requeridos"
@@ -6430,7 +6430,9 @@ async def download_operations_monthly_period_pdf(request: Request):
             ]))
         if not rows:
             table.setStyle(TableStyle([("SPAN", (0, 1), (-1, 1))]))
-        heading = Paragraph(f"Resumen por tiendas · {month}", title_style)
+        income_total = total.get("ingresosPieces") if has_total else None
+        income_title = f" · Total ingresado: {number(income_total)} pzas." if income_total is not None else ""
+        heading = Paragraph(f"Resumen por tiendas · {month}{income_title}", title_style)
         # Medir y paginar cada bloque completo según el espacio restante.
         block = ([Spacer(1, 9)] if index else []) + [heading, Spacer(1, 5), table]
         if has_total and item.get("note"):
@@ -6440,6 +6442,110 @@ async def download_operations_monthly_period_pdf(request: Request):
     filename = f"Resumen_tiendas_{month_items[0].get('month','inicio')}_a_{month_items[-1].get('month','fin')}.pdf"
     return Response(content=output.getvalue(), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/operations/annual-period.pdf")
+def download_operations_annual_period_pdf(request: Request, start_month: str, end_month: str, store: str="Compañía"):
+    require_user(request)
+    from reportlab.lib.pagesizes import A3, landscape
+    from reportlab.platypus import PageBreak
+    from xml.sax.saxutils import escape
+    payload = _operations_month_range_payload(request, start_month, end_month, store)
+    months, rows = payload["months"], payload["stores"]
+    output = BytesIO()
+    page_size = landscape(A3)
+    doc = SimpleDocTemplate(output, pagesize=page_size, leftMargin=20, rightMargin=20,
+                            topMargin=22, bottomMargin=22, title="Reporte anual por periodo")
+    styles = getSampleStyleSheet()
+    title = styles["Heading2"].clone("AnnualTitle")
+    title.fontName = "Helvetica-Bold"
+    title.fontSize = 14
+    title.leading = 17
+    title.textColor = colors.HexColor("#173B73")
+    title.alignment = 1
+    month_names = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+                   "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
+    def month_label(m):
+        return f"{month_names[int(m[5:7])-1]} {m[2:4]}"
+    def count(v):
+        return "—" if v is None else f"{math.floor(float(v)+0.5):,}"
+    def percent(v):
+        return "—" if v is None else f"{float(v):.1f}%"
+    keys = ("ingresos_pieces", "acond_pieces", "ubicado_pieces", "recorridos_pieces")
+    labels = ("Ingresos\\n(pzas.)", "Acond.\\n(pzas.)", "Ubicado\\n(pzas.)", "Recorridos\\n(#)")
+    navy, slate = colors.HexColor("#154A7F"), colors.HexColor("#607890")
+    yellow, pale = colors.HexColor("#F4D35E"), colors.HexColor("#FFF1B8")
+    ink = colors.HexColor("#173B70")
+    story = []
+    # Bloques de hasta cinco meses conservan una tipografía legible en A3.
+    # El ranking y el acumulado completo se repiten en cada página.
+    for offset in range(0, len(months), 5):
+        block = months[offset:offset+5]
+        if offset:
+            story.append(PageBreak())
+        story.append(Paragraph(f"Reporte anual por periodo · {month_label(months[0])} a {month_label(months[-1])}", title))
+        story.append(Paragraph(escape(f"Meses de esta sección: {month_label(block[0])} a {month_label(block[-1])} · Totales del periodo completo"), styles["Normal"]))
+        story.append(Spacer(1, 8))
+        top = ["#", "Tienda"]
+        sub = ["", ""]
+        for month in block:
+            top.extend([month_label(month), "", "", ""])
+            sub.extend(labels)
+        top.extend(["Totales", "", "", "", "Score %"])
+        sub.extend([*labels, ""])
+        data = [top, sub]
+        for row in rows:
+            cells = [str(row["rank"]), str(row["store"])]
+            for month in block:
+                item = row["months"].get(month, {})
+                cells.extend(count(item.get(key)) for key in keys)
+            cells.extend(count(row.get(key)) for key in keys)
+            cells.append(percent(row.get("score")))
+            data.append(cells)
+        if not rows:
+            data.append(["", "Sin tiendas"] + [""]*(len(top)-2))
+        usable = page_size[0] - doc.leftMargin - doc.rightMargin - 12
+        metric_width = min(68, (usable-24-105-48)/(4*(len(block)+1)))
+        widths = [24,105]+[metric_width]*(4*(len(block)+1))+[48]
+        table = Table(data, colWidths=widths, repeatRows=2, hAlign="CENTER")
+        cmds = [
+            ("BACKGROUND",(0,0),(-1,1),navy), ("TEXTCOLOR",(0,0),(-1,1),colors.white),
+            ("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"), ("FONTNAME",(0,2),(-1,-1),"Helvetica"),
+            ("FONTSIZE",(0,0),(-1,-1),8), ("LEADING",(0,0),(-1,-1),10),
+            ("ALIGN",(0,0),(-1,-1),"CENTER"), ("VALIGN",(0,0),(-1,-1),"MIDDLE"),
+            ("TOPPADDING",(0,0),(-1,-1),5), ("BOTTOMPADDING",(0,0),(-1,-1),5),
+            ("LEFTPADDING",(0,0),(-1,-1),2), ("RIGHTPADDING",(0,0),(-1,-1),2),
+            ("ROWBACKGROUNDS",(0,2),(-1,-1),[colors.white,colors.HexColor("#EEF4FB")]),
+            ("TEXTCOLOR",(0,2),(-1,-1),ink),
+            ("LINEBELOW",(0,1),(-1,1),0.8,navy),
+            ("GRID",(0,2),(-1,-1),0.2,colors.HexColor("#D7E0EA")),
+            ("SPAN",(0,0),(0,1)), ("SPAN",(1,0),(1,1)), ("SPAN",(-1,0),(-1,1)),
+            ("BACKGROUND",(1,2),(1,-1),colors.HexColor("#EDF4FB")),
+            ("FONTNAME",(1,2),(1,-1),"Helvetica-Bold"), ("ALIGN",(1,2),(1,-1),"LEFT"),
+            ("LINEAFTER",(1,0),(1,-1),1.0,colors.HexColor("#7890A8")),
+        ]
+        for i in range(len(block)+1):
+            col = 2 + 4*i
+            is_total = i == len(block)
+            tone = navy if is_total or (offset+i)%2==0 else slate
+            cmds.extend([
+                ("SPAN",(col,0),(col+3,0)), ("BACKGROUND",(col,0),(col+3,1),tone),
+                ("BACKGROUND",(col,1),(col,1),yellow), ("TEXTCOLOR",(col,1),(col,1),ink),
+                ("LINEAFTER",(col+3,0),(col+3,-1),1.0,colors.HexColor("#7890A8")),
+            ])
+            if is_total:
+                cmds.extend([("BACKGROUND",(col,2),(-1,-1),colors.HexColor("#E5EFFA")),
+                             ("FONTNAME",(col,2),(-1,-1),"Helvetica-Bold")])
+            cmds.extend([("BACKGROUND",(col,2),(col,-1),pale),
+                         ("FONTNAME",(col,2),(col,-1),"Helvetica-Bold")])
+        table.setStyle(TableStyle(cmds))
+        story.append(table)
+        story.append(Spacer(1,8))
+        story.append(Paragraph("Ingresos = DEV + Muertos + Cajas + Probador. Ranking por piezas acondicionadas + ubicadas; — indica mes sin registro en la tienda.", styles["Normal"]))
+    doc.build(story)
+    filename = f"Reporte_anual_Cambios_Muertos_{months[0]}_a_{months[-1]}.pdf"
+    return Response(content=output.getvalue(), media_type="application/pdf",
+                    headers={"Content-Disposition":f'attachment; filename="{filename}"'})
 
 
 @app.get("/api/operations/monthly-period.csv")
