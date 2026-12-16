@@ -34,18 +34,20 @@ def center_card_metrics(data):
             summary[field] = 0.0
         return summary
 
-    incoming = conditioned = located = pending_condition = pending_location = 0.0
+    incoming = location_base = conditioned = located = pending_condition = pending_location = 0.0
     for row in stores:
         if not isinstance(row, dict):
             continue
         amount = _quantity(row.get("total_pzs", row.get("ingresos", 0)))
         ac = min(_quantity(row.get("acondicionado")), amount)
-        ub = min(_quantity(row.get("ubicado")), amount)
+        to_locate = _quantity(row.get("total_para_ubicar", amount))
+        ub = min(_quantity(row.get("ubicado")), to_locate)
         incoming += amount
+        location_base += to_locate
         conditioned += ac
         located += ub
         pending_condition += max(amount - ac, 0.0)
-        pending_location += max(amount - ub, 0.0)
+        pending_location += max(to_locate - ub, 0.0)
 
     summary["total_pzs"] = incoming
     summary["ingresos"] = incoming
@@ -54,6 +56,7 @@ def center_card_metrics(data):
     summary["pendiente_acondicionar"] = pending_condition
     summary["pendiente_ubicar"] = pending_location
     summary["pct_acondicionado"] = conditioned / incoming * 100.0 if incoming else 0.0
-    summary["pct_ubicado"] = located / incoming * 100.0 if incoming else 0.0
+    summary["total_para_ubicar"] = location_base
+    summary["pct_ubicado"] = located / location_base * 100.0 if location_base else 0.0
     summary["pct_procesado"] = summary["pct_ubicado"]
     return summary
