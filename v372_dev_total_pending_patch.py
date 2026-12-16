@@ -469,20 +469,23 @@ def install(m):
             if legacy_fifo is None:legacy_fifo=fifo or m._get_recovery_fifo_rows(m.load_ops()) or ()
             return read_commercial(m,k,p,a,z,out,legacy_fifo)
         commercial=bridge(kind,period,start,end,result) if supported and selected else {}
+        # Normalizar filtros también cuando una exportación llama por posición.
+        prior_args = args[:1]
+        prior_kwargs = dict(params)
         cache_scope = None
-        if kind == "day" and period and not start and not end:
+        if kind == "day" and period and (not start or start <= period) and (not end or end >= period):
             try:
                 actor = m.require_user(args[0] if args else kwargs["request"])
                 cache_scope = (revision(),str(actor.get("username") or ""),str(actor.get("role") or ""),
                     str(actor.get("store") or ""),tuple(str(params.get(k) or "") for k in ("store","area","activity","project_only")),
                     tuple(sorted(_key(r.get("store")) for r in result.get("stores",[]) if r.get("store"))))
-                balance = daily_opening(args,kwargs,period,result,bridge,legacy_fifo or fifo,canon,cache_scope)
+                balance = daily_opening(prior_args,prior_kwargs,period,result,bridge,legacy_fifo or fifo,canon,cache_scope)
             except Exception as exc:
                 # Fall back to the published per-stage opening without editing data.
                 print(f"[V372-CARRY] cierre diario no disponible: {type(exc).__name__}: {exc}",flush=True)
                 balance = {}
         else:
-            balance = _prev_sunday_week_balance(old,args,kwargs,kind,period,bridge,legacy_fifo or fifo)
+            balance = _prev_sunday_week_balance(old,prior_args,prior_kwargs,kind,period,bridge,legacy_fifo or fifo)
         if balance:
             result=_allocate_sunday_work(result,m.load_ops() if kind=="week" else {},balance,kind,period,canon)
         result = reconcile_result(result, fifo, kind, period, start, end, canon,commercial)
