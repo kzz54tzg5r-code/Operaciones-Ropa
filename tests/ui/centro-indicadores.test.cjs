@@ -21,7 +21,7 @@ test('sin productividad medible se muestra toda la brecha y se valida plantilla'
   const {rows, total} = build({stores}, null, day);
   assert.ok(rows.every(r=>r.additionalCollaborators===r.requiredCollaborators && r.productivityPct===null && r.staffingDiagnosis==='Validar plantilla'));
   assert.equal(total.additionalCollaborators, 7);
-  assert.equal(total.pendingUbicar, 785);
+  assert.equal(total.pendingUbicar, 1177);
   assert.equal(total.collaborators, 0);
 });
 
@@ -162,4 +162,17 @@ test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () 
  ]},null,day);
  assert.equal(rows.find(r=>r.store==='A').ingresosPieces,370);
  assert.equal(total.ingresosPieces,510);
+ });
+
+ test('día actual usa saldo al cierre, histórico y periodos largos conservan la carga inicial', () => {
+ const data={stores:[{store:'Arco Norte',total_pzs:1558,total_para_ubicar:1558,acondicionado:1115,ubicado:860,pendiente_acondicionar:443,pendiente_ubicar:698}],productivity:[{store:'Arco Norte',name:'X',pieces:988},{store:'Arco Norte',name:'Y',pieces:988}]};
+ const historical=build(data,null,{...day,today:'2026-12-16'}).rows[0];
+ const current=build(data,null,{...day,today:'2026-12-15'}).rows[0];
+ assert.equal(historical.requiredCollaborators,4);
+ assert.equal(historical.additionalCollaborators,2);
+ assert.equal(current.requiredCollaborators,2);
+ assert.equal(current.additionalCollaborators,0);
+ const independent=build({stores:[{store:'A',total_pzs:100,total_para_ubicar:400,acondicionado:100,ubicado:200}]},null,{...day,today:'2026-12-16'});
+ assert.equal(independent.rows[0].ubicado,50);
+ assert.equal(independent.total.ubicado,50);
  });
