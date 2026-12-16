@@ -435,7 +435,7 @@ function paint(el,data,digital,message){
   });foot.append(more);
  }
  el.append(foot);
- renderPeriodTools(el,window.OR448_CENTER_DATA?.request||{});
+ // Los reportes por rango se gestionan exclusivamente desde cm_monthly_range_v1.js.
 }
 function queue(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;setup()});}
 function init(){
