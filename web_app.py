@@ -6359,34 +6359,42 @@ async def download_operations_monthly_period_pdf(request: Request):
         except (TypeError, ValueError):
             return '<font color="#617082">—</font>'
 
-    def report_line(row, rank, style, staffing_columns=False):
+    # La plantilla requerida es un dato de cálculo, nunca una columna del PDF.
+    def additional_value(row, legacy_additional=False):
+        if "additionalCollaborators" in row:
+            return row["additionalCollaborators"]
+        if legacy_additional:
+            return row.get("requiredCollaborators")
+        required, collaborators = row.get("requiredCollaborators"), row.get("collaborators")
+        if isinstance(required, (int, float)) and isinstance(collaborators, (int, float)):
+            return required - collaborators
+        return None
+
+    def report_line(row, rank, style, legacy_additional=False):
+        additional = additional_value(row, legacy_additional)
+        additional_text = number(additional)
+        if isinstance(additional, (int, float)) and additional > 0:
+            additional_text = f'<font color="#007348"><b>+{additional_text}</b></font>'
         cells = [
             rank, f'<b>{escape(str(row.get("store") or ""))}</b>', pct_text(row.get("score")),
-            number(row.get("collaborators")), number(row.get("requiredCollaborators")),
+            number(row.get("collaborators")), additional_text,
+            f'<b>{number(row.get("ingresosPieces"))}</b>',
             number(row.get("pendingUbicar")), number(row.get("average")),
             pct_text(row.get("productivityPct"), 100, 80),
         ]
         for key in ("acond", "ubicado", "recorridos"):
             cells.append(f'{number(row.get(key + "Pieces"))} · {pct_text(row.get(key))}')
-        if staffing_columns:
-            additional = row.get("additionalCollaborators")
-            additional_text = number(additional)
-            if isinstance(additional, (int, float)) and additional > 0:
-                additional_text = f'<font color="#007348"><b>+{additional_text}</b></font>'
-            cells[4] = additional_text
-            cells.insert(5, f'<b>{number(row.get("ingresosPieces"))}</b>')
-            cells.append(escape(str(row.get("staffingDiagnosis") or "—")))
+        cells.append(escape(str(row.get("staffingDiagnosis") or "—")))
         return [Paragraph(cell, style) for cell in cells]
 
     headers = ["#", "Tienda", "Score %", "Colabs.<br/>con<br/>productividad",
-               "Colabs.<br/>requeridos", "Pendiente<br/>por<br/>ubicar", "Pzas. prom.<br/>x<br/>Colaborador",
+               "Colabs.<br/>adicionales", "Total ingresado<br/>(pzas.)",
+               "Pendiente<br/>por ubicar", "Pzas. prom.<br/>x<br/>Colaborador",
                "Productividad<br/>vs. meta (%)", "Acondicionado<br/>(pzas. · %)",
-               "Ubicado<br/>(pzas. · %)", "Recorridos<br/>(núm. · %)"]
-    widths_ratio = [3, 12, 6, 8, 8, 8, 8, 8, 13, 13, 13]
+               "Ubicado<br/>(pzas. · %)", "Recorridos<br/>(núm. · %)", "Diagnóstico<br/>plantilla"]
     usable = page_size[0] - doc.leftMargin - doc.rightMargin - 24
+    widths_ratio = [3, 10, 6, 8, 7, 7, 7, 7, 8, 11, 11, 10, 9]
     widths = [usable * x / sum(widths_ratio) for x in widths_ratio]
-    staffing_widths_ratio = [3, 10, 6, 8, 7, 7, 7, 7, 8, 11, 11, 10, 9]
-    staffing_widths = [usable * x / sum(staffing_widths_ratio) for x in staffing_widths_ratio]
     month_names = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
                    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")
     story = []
@@ -6398,27 +6406,25 @@ async def download_operations_monthly_period_pdf(request: Request):
             month_key = f"{month_names[int(month_number) - 1]} {year[-2:]}"
         month = escape(month_key)
         rows = item.get("rows") if isinstance(item, dict) else []
-        # Las pestañas abiertas antes del cambio todavía envían la plantilla total.
-        month_headers = headers.copy()
-        staffing_columns = item.get("staffingColumns") == 2
-        if staffing_columns:
-            month_headers[4] = "Colabs.<br/>adicionales"
-            month_headers.insert(5, "Total ingresado<br/>(pzas.)")
-            month_headers.append("Diagnóstico<br/>plantilla")
-        elif "staffingThreshold" in item:
-            month_headers[4] = "Colabs.<br/>adicionales<br/>requeridos"
-        table_data = [[Paragraph(hd, income_head if staffing_columns and i == 5 else head_style)
+        # Las versiones anteriores pueden enviar la brecha bajo un nombre antiguo.
+        # La estructura visible es siempre idéntica, aun con una pestaña en caché.
+        legacy_additional = "staffingThreshold" in item and item.get("staffingColumns") != 2
+        month_headers = headers
+        table_data = [[Paragraph(hd, income_head if i == 5 else head_style)
                        for i, hd in enumerate(month_headers)]]
         for rank, row in enumerate(rows or [], 1):
-            table_data.append(report_line(row, str(rank), small, staffing_columns))
-        # Usar el mismo consolidado que la pantalla, fuera del ranking.
+            table_data.append(report_line(row, str(rank), small, legacy_additional))
         total = item.get("total")
         has_total = bool(rows) and isinstance(total, dict)
         if has_total:
-            table_data.append(report_line(total, "", total_style, staffing_columns))
+            total = dict(total)
+            gaps = [additional_value(row, legacy_additional) for row in rows]
+            total["additionalCollaborators"] = (sum(max(0, gap) for gap in gaps)
+                if all(isinstance(gap, (int, float)) for gap in gaps) else None)
+            table_data.append(report_line(total, "", total_style, legacy_additional))
         if not rows:
             table_data.append([Paragraph("Sin tiendas disponibles para este mes.", small)] + [""] * (len(month_headers)-1))
-        table = Table(table_data, colWidths=staffing_widths if staffing_columns else widths, repeatRows=1, splitByRow=0, hAlign="CENTER")
+        table = Table(table_data, colWidths=widths, repeatRows=1, splitByRow=0, hAlign="CENTER")
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#154A7F")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -6441,10 +6447,10 @@ async def download_operations_monthly_period_pdf(request: Request):
         palette = []
         for col in range(len(month_headers)):
             tone = "#154A7F" if col % 2 == 0 else "#607890"
-            if staffing_columns and col == 5:
+            if col == 5:
                 tone = "#F4D35E"
             palette.append(("BACKGROUND", (col, 0), (col, 0), colors.HexColor(tone)))
-        if staffing_columns and rows:
+        if rows:
             palette.append(("BACKGROUND", (5, 1), (5, -1), colors.HexColor("#FFF1B8")))
             if has_total:
                 palette.append(("BACKGROUND", (5, -1), (5, -1), colors.HexColor("#F4D35E")))
