@@ -6472,7 +6472,7 @@ def download_operations_annual_period_pdf(request: Request, start_month: str, en
     def percent(v):
         return "—" if v is None else f"{float(v):.1f}%"
     keys = ("ingresos_pieces", "acond_pieces", "ubicado_pieces", "recorridos_pieces")
-    labels = ("Ingresos\n(pzas.)", "Acond.\n(pzas.)", "Ubicado\n(pzas.)", "Recorridos\n(#)")
+    labels = ("Ingresos\n(pzas.)", "Acond.\n(pzas.)", "Ubicado\n(pzas.)", "Recorr.\n(#)")
     navy, slate = colors.HexColor("#154A7F"), colors.HexColor("#607890")
     yellow, pale = colors.HexColor("#F4D35E"), colors.HexColor("#FFF1B8")
     ink = colors.HexColor("#173B70")
