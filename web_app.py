@@ -6325,6 +6325,7 @@ async def download_operations_monthly_period_pdf(request: Request):
     small.fontName = "Helvetica"
     small.fontSize = 8
     small.leading = 9.5
+    small.textColor = colors.HexColor("#173B70")
     total_style = small.clone("MonthlyTotal")
     total_style.fontName = "Helvetica-Bold"
     total_style.textColor = colors.HexColor("#123B73")
@@ -6334,6 +6335,13 @@ async def download_operations_monthly_period_pdf(request: Request):
     head_style.fontSize = 7.4
     head_style.leading = 8.5
     head_style.textColor = colors.white
+    income_head = head_style.clone("MonthlyIncomeHeader")
+    income_head.textColor = colors.HexColor("#173B70")
+    note_style = small.clone("MonthlyNote")
+    note_style.fontSize = 7
+    note_style.leading = 8.5
+    note_style.alignment = 0
+    note_style.textColor = colors.HexColor("#536B85")
 
     def number(value):
         if value is None:
@@ -6353,7 +6361,7 @@ async def download_operations_monthly_period_pdf(request: Request):
 
     def report_line(row, rank, style, staffing_columns=False):
         cells = [
-            rank, escape(str(row.get("store") or "")), pct_text(row.get("score")),
+            rank, f'<b>{escape(str(row.get("store") or ""))}</b>', pct_text(row.get("score")),
             number(row.get("collaborators")), number(row.get("requiredCollaborators")),
             number(row.get("pendingUbicar")), number(row.get("average")),
             pct_text(row.get("productivityPct"), 100, 80),
@@ -6366,7 +6374,7 @@ async def download_operations_monthly_period_pdf(request: Request):
             if isinstance(additional, (int, float)) and additional > 0:
                 additional_text = f'<font color="#007348"><b>+{additional_text}</b></font>'
             cells[4] = additional_text
-            cells.insert(5, number(row.get("ingresosPieces")))
+            cells.insert(5, f'<b>{number(row.get("ingresosPieces"))}</b>')
             cells.append(escape(str(row.get("staffingDiagnosis") or "—")))
         return [Paragraph(cell, style) for cell in cells]
 
@@ -6399,7 +6407,8 @@ async def download_operations_monthly_period_pdf(request: Request):
             month_headers.append("Diagnóstico<br/>plantilla")
         elif "staffingThreshold" in item:
             month_headers[4] = "Colabs.<br/>adicionales<br/>requeridos"
-        table_data = [[Paragraph(hd, head_style) for hd in month_headers]]
+        table_data = [[Paragraph(hd, income_head if staffing_columns and i == 5 else head_style)
+                       for i, hd in enumerate(month_headers)]]
         for rank, row in enumerate(rows or [], 1):
             table_data.append(report_line(row, str(rank), small, staffing_columns))
         # Usar el mismo consolidado que la pantalla, fuera del ranking.
@@ -6428,6 +6437,18 @@ async def download_operations_monthly_period_pdf(request: Request):
                 ("TOPPADDING", (0, -1), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, -1), (-1, -1), 5),
             ]))
+        # Mantener la paleta de la pantalla, después del estilo de totales.
+        palette = []
+        for col in range(len(month_headers)):
+            tone = "#154A7F" if col % 2 == 0 else "#607890"
+            if staffing_columns and col == 5:
+                tone = "#F4D35E"
+            palette.append(("BACKGROUND", (col, 0), (col, 0), colors.HexColor(tone)))
+        if staffing_columns and rows:
+            palette.append(("BACKGROUND", (5, 1), (5, -1), colors.HexColor("#FFF1B8")))
+            if has_total:
+                palette.append(("BACKGROUND", (5, -1), (5, -1), colors.HexColor("#F4D35E")))
+        table.setStyle(TableStyle(palette))
         if not rows:
             table.setStyle(TableStyle([("SPAN", (0, 1), (-1, 1))]))
         income_total = total.get("ingresosPieces") if has_total else None
@@ -6436,7 +6457,7 @@ async def download_operations_monthly_period_pdf(request: Request):
         # Medir y paginar cada bloque completo según el espacio restante.
         block = ([Spacer(1, 9)] if index else []) + [heading, Spacer(1, 5), table]
         if has_total and item.get("note"):
-            block.extend([Spacer(1, 6), Paragraph(escape(str(item["note"])[:250]), small)])
+            block.extend([Spacer(1, 6), Paragraph(escape(str(item["note"])[:500]), note_style)])
         story.append(KeepTogether(block))
     doc.build(story)
     filename = f"Resumen_tiendas_{month_items[0].get('month','inicio')}_a_{month_items[-1].get('month','fin')}.pdf"
@@ -6522,7 +6543,8 @@ def download_operations_annual_period_pdf(request: Request, start_month: str, en
             ("SPAN",(0,0),(0,1)), ("SPAN",(1,0),(1,1)), ("SPAN",(-1,0),(-1,1)),
             ("BACKGROUND",(1,2),(1,-1),colors.HexColor("#EDF4FB")),
             ("FONTNAME",(1,2),(1,-1),"Helvetica-Bold"), ("ALIGN",(1,2),(1,-1),"LEFT"),
-            ("LINEAFTER",(1,0),(1,-1),1.0,colors.HexColor("#7890A8")),
+            ("LINEAFTER",(1,0),(1,1),1.2,colors.HexColor("#DCE8F5")),
+            ("LINEAFTER",(1,2),(1,-1),1.0,colors.HexColor("#7890A8")),
         ]
         for i in range(len(block)+1):
             col = 2 + 4*i
@@ -6531,10 +6553,11 @@ def download_operations_annual_period_pdf(request: Request, start_month: str, en
             cmds.extend([
                 ("SPAN",(col,0),(col+3,0)), ("BACKGROUND",(col,0),(col+3,1),tone),
                 ("BACKGROUND",(col,1),(col,1),yellow), ("TEXTCOLOR",(col,1),(col,1),ink),
-                ("LINEAFTER",(col+3,0),(col+3,-1),1.0,colors.HexColor("#7890A8")),
+                ("LINEAFTER",(col+3,0),(col+3,1),1.2,colors.HexColor("#DCE8F5")),
+                ("LINEAFTER",(col+3,2),(col+3,-1),1.0,colors.HexColor("#7890A8")),
             ])
             if is_total:
-                cmds.extend([("BACKGROUND",(col,2),(-1,-1),colors.HexColor("#E5EFFA")),
+                cmds.extend([("BACKGROUND",(col,2),(-1,-1),colors.HexColor("#F0F5FB")),
                              ("FONTNAME",(col,2),(-1,-1),"Helvetica-Bold")])
             cmds.extend([("BACKGROUND",(col,2),(col,-1),pale),
                          ("FONTNAME",(col,2),(col,-1),"Helvetica-Bold")])
