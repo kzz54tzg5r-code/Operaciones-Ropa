@@ -6,7 +6,7 @@ from datetime import date
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlencode
-import json,math,re,sqlite3,shutil,unicodedata
+import gzip,json,math,re,sqlite3,shutil,unicodedata
 from fastapi import Request,HTTPException
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
@@ -202,19 +202,19 @@ def install(m,auth,layout,e):
         month_opts=''.join(f'<option value="{n}"'+(' selected' if n==mes else '')+'>'+e(label)+'</option>' for n,label in [*MONTHS.items(),(0,"Todos los meses")])
         options=''.join('<option value="'+e(x)+'"'+(' selected' if x==subcat else '')+'>'+e("Perfumes / Fragancia" if x=="FRAGANCIA" else x)+'</option>' for x in opts)
         params=e(urlencode(dict(mes=mes,subcat=subcat)))
-        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><label>Mes<select name=mes onchange="this.form.submit()">'+month_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a></form>'
+        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><label>Mes<select name=mes onchange="this.form.submit()">'+month_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a>'+('<button type=button id=cob-open aria-expanded=false aria-controls=cob-load>Agregar archivos</button>' if not write_block(u) else '')+'</form>'
         body+='<p class=muted>Otras Líneas · Marca Price · Disney agrupado, Looney Tunes independiente · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}</style>'
-        for month,rows,total,note in blocks:
-            body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e)
         if not write_block(u):
-            body+='<details class=panel'+(' open' if not scope else '')+'><summary><b>Cargar histórico por subcategoría y Marca Price</b></summary><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. Los días completamente vacíos o sin movimiento de OL no se consideran cargados. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
+            body+='<section class=panel id=cob-load hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>Agregar archivos · Generador histórico</h2><button type=button id=cob-close>Cerrar</button></div><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. Los días completamente vacíos o sin movimiento de OL no se consideran cargados. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
             for n,label in MONTHS.items():
                 body+='<tr><td>'+label+'</td>'
                 for k,y in (("i",2025),("i",2026),("v",2025),("v",2026)):
                     ds=sorted(d for kind,d in scope if kind==k and d.startswith(f"{y}-{n:02d}-"))
                     body+='<td>'+e((ds[0] if k=="i" else str(len(ds))+" / "+str(monthrange(y,n)[1])+" días") if ds else "Pendiente")+'</td>'
                 body+='</tr>'
-            body+='</table></div>'+PANEL+'</details>'
+            body+='</table></div>'+PANEL+'</section><style>#cob-load[hidden],#cob-load [hidden]{display:none!important}</style>'
+        for month,rows,total,note in blocks:
+            body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e)
         return layout("Reporte de Cobijas",body)
     @m.app.get(URL+"/archivo",include_in_schema=False)
     def export(request:Request,mes:int=9,subcat:str=DEFAULT,formato:str="xlsx"):
@@ -234,13 +234,30 @@ def install(m,auth,layout,e):
         async for chunk in request.stream():
             raw.extend(chunk)
             if len(raw)>MAX:raise HTTPException(413,"Paquete máximo 12 MB; divide por meses")
-        try:return await run_in_threadpool(save,path,json.loads(raw),reemplazar)
-        except (ValueError,TypeError,KeyError,IndexError,sqlite3.Error) as ex:raise HTTPException(422,str(ex)[:200])
+        def unpack_save():
+            if raw[:2]==b"\x1f\x8b":
+                with gzip.GzipFile(fileobj=BytesIO(raw)) as f:payload=f.read(MAX+1)
+                if len(payload)>MAX:raise ValueError("Paquete expandido supera 12 MB; divide por meses")
+                data=json.loads(payload)
+                if data.get("schema")!="PS_COBIJAS_1":raise ValueError("Paquete no corresponde al generador de Cobijas")
+            else:data=json.loads(raw)
+            return save(path,data,reemplazar)
+        try:return await run_in_threadpool(unpack_save)
+        except (ValueError,TypeError,KeyError,IndexError,sqlite3.Error,OSError,EOFError) as ex:raise HTTPException(422,str(ex)[:200])
 from contextlib import contextmanager
 @contextmanager
 def _empty():yield None
-PANEL=r"""<form id=cob-form class=filters><label>Fuente<select id=cob-kind><option value=i>Existencias de inicio de mes</option><option value=v>Ventas diarias 2025 / 2026</option></select></label><label>Excel originales<input type=file id=cob-files accept=".xlsx" multiple required></label><div id=cob-dates></div><label><input type=checkbox id=cob-replace> Autorizar reemplazar fechas ya cargadas</label><button>Validar e incorporar</button></form><p id=cob-status role=status></p><script>
-(()=>{const f=document.getElementById('cob-form'),kind=document.getElementById('cob-kind'),files=document.getElementById('cob-files'),dates=document.getElementById('cob-dates'),status=document.getElementById('cob-status');function render(){dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-09-01';d.max='2026-12-07';d.required=true;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;f.onsubmit=e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;status.textContent='Leyendo archivos…';const worker=new Worker('/api/reportes-comerciales/cobijas/worker');const done=()=>{worker.terminate();b.disabled=false};worker.onerror=()=>{status.textContent='No se pudo iniciar el convertidor';done()};worker.onmessage=async({data:d})=>{if(d.type==='progress'){status.textContent=d.message;return}try{if(d.type==='error')throw Error(d.message);const r=await fetch('/api/reportes-comerciales/cobijas/cargar?reemplazar='+document.getElementById('cob-replace').checked,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d.result)});const j=await r.json();if(!r.ok)throw Error(j.detail||'Carga rechazada');status.textContent=j.fechas+' fechas incorporadas';location.reload()}catch(ex){status.textContent=ex.message}finally{done()}};worker.postMessage({kind:kind.value,files:[...files.files],cuts:[...dates.querySelectorAll('input')].map(x=>x.value)})}})();
+PANEL=r"""<h3>1. Generar paquete</h3><p class=muted>El generador convierte los Excel en tu navegador y conserva únicamente el histórico agrupado por subcategoría y Marca Price. Los originales no se suben al servidor.</p><form id=cob-form class=filters><label>Fuente<select id=cob-kind><option value=i>Existencias de inicio de mes</option><option value=v>Ventas diarias 2025 / 2026</option></select></label><label>Excel originales<input type=file id=cob-files accept=".xlsx" multiple required></label><div id=cob-dates></div><button>Convertir y validar</button></form><p id=cob-status role=status aria-live=polite></p><section id=cob-ready hidden><h3>2. Paquete generado</h3><p id=cob-summary></p><button type=button id=cob-download>Descargar paquete (.json.gz)</button></section><hr><h3>3. Incorporar a la base histórica</h3><div class=filters><label>Seleccionar paquete generado<input type=file id=cob-package accept=".gz,.json.gz,application/gzip"></label><label style="display:flex;align-items:center;gap:5px"><input type=checkbox id=cob-replace> Autorizar reemplazar fechas ya cargadas</label><button type=button id=cob-upload>Incorporar información</button></div><p class=muted>También puedes incorporar directamente el paquete recién generado, sin descargarlo. Los paquetes de este reporte no sustituyen las bases centrales de ventas y existencias.</p><p id=cob-upload-status role=status aria-live=polite></p><script>
+(()=>{const $=id=>document.getElementById(id),f=$('cob-form'),kind=$('cob-kind'),files=$('cob-files'),dates=$('cob-dates'),status=$('cob-status'),panel=$('cob-load'),open=$('cob-open'),close=$('cob-close'),ready=$('cob-ready'),pack=$('cob-package'),upload=$('cob-upload');let generated=null,busy=false;
+if(!f||!open)return;
+function show(on){panel.hidden=!on;open.setAttribute('aria-expanded',String(on));if(on)panel.scrollIntoView({block:'nearest'});else open.focus()}
+open.onclick=()=>show(panel.hidden);close.onclick=()=>show(false);
+function reset(){generated=null;ready.hidden=true;$('cob-summary').textContent='';pack.value=''}
+function render(){reset();dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-09-01';d.max='2026-12-07';d.required=true;d.onchange=reset;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;
+f.onsubmit=e=>{e.preventDefault();if(busy)return;reset();const b=f.querySelector('button');b.disabled=true;busy=true;upload.disabled=true;status.textContent='Leyendo y validando Excel…';const worker=new Worker('/api/reportes-comerciales/cobijas/worker');const done=()=>{worker.terminate();b.disabled=false;upload.disabled=false;busy=false};worker.onerror=()=>{status.textContent='No se pudo iniciar el generador';done()};worker.onmessage=async({data:d})=>{if(d.type==='progress'){status.textContent=d.message;return}try{if(d.type==='error')throw Error(d.message);const obj={schema:'PS_COBIJAS_1',...d.result},json=new Blob([JSON.stringify(obj)],{type:'application/json'});if(json.size>12*1024*1024)throw Error('Paquete expandido superior a 12 MB; divide por meses');const blob=await new Response(json.stream().pipeThrough(new CompressionStream('gzip'))).blob();const ds=Object.keys(obj.scope).sort();generated={blob,name:'COBIJAS_'+(obj.kind==='i'?'EXISTENCIAS':'VENTAS')+'_'+ds[0]+'_a_'+ds.at(-1)+'.json.gz'};status.textContent='Paquete validado y listo para incorporar.';$('cob-summary').textContent=ds.length+' fechas · '+obj.rows.length.toLocaleString('es-MX')+' registros agrupados · '+(blob.size/1024).toFixed(1)+' KB';ready.hidden=false}catch(ex){status.textContent=ex.message}finally{done()}};worker.postMessage({kind:kind.value,files:[...files.files],cuts:[...dates.querySelectorAll('input')].map(x=>x.value)})};
+$('cob-download').onclick=()=>{if(!generated)return;const url=URL.createObjectURL(generated.blob),a=document.createElement('a');a.href=url;a.download=generated.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+upload.onclick=async()=>{if(busy)return;const file=pack.files[0]||generated?.blob,st=$('cob-upload-status');if(!file){st.textContent='Genera un paquete o selecciona uno descargado.';return}if(file.size>12*1024*1024){st.textContent='Paquete máximo 12 MB.';return}upload.disabled=true;busy=true;st.textContent='Incorporando histórico…';try{const r=await fetch('/api/reportes-comerciales/cobijas/cargar?reemplazar='+$('cob-replace').checked,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});const j=await r.json();if(!r.ok)throw Error(j.detail||'Carga rechazada');st.textContent=j.fechas+' fechas incorporadas';location.reload()}catch(ex){st.textContent=ex.message}finally{upload.disabled=false;busy=false}};
+})();
 </script>"""
 JS=r"""
 const brandPrice=x=>{let s=norm(x);if(s.includes("DISNEY"))return "DISNEY";if(/LOONEY\s*[- ]?\s*TUNES/.test(s))return "LOONEY TUNES";return ["","-","—","S/M","SIN MARCA"].includes(s)?"SIN MARCA PRICE":s};
