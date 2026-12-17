@@ -311,14 +311,15 @@ def period_pdf(blocks,sub,detail=False):
         m,rows,total,note=blocks[0]
         sections=[(MONTHS[m],[MONTHS[m]],list(range(1,10)),rows,total,False)]
     else:
-        sections=period_sections(blocks,detail,months_per_block=1)
+        sections=period_sections(blocks,detail,months_per_block=2)
     def widths(keys):
-        return [108]+([64,64,64,81,81,63] if len(keys)==6 else [42,42,43,42,42,43,60,60,43])
-    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);styles=getSampleStyleSheet()
-    cell=ParagraphStyle("CobijaMarca",parent=styles["Normal"],fontSize=8,leading=9.5)
-    note_style=ParagraphStyle("CobijaNota",parent=styles["Normal"],fontSize=7.5,leading=9,spaceAfter=2)
+        return [82]+([72,72,65,94,94,71] if len(keys)==6 else [22,22,24,22,22,24,36,36,26]*2 if len(keys)==18 else [45,45,46,45,45,46,75,75,46])
+    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=16,rightMargin=16,topMargin=20,bottomMargin=20);styles=getSampleStyleSheet()
+    cell=ParagraphStyle("CobijaMarca",parent=styles["Normal"],fontSize=6.5,leading=8)
+    note_style=ParagraphStyle("CobijaNota",parent=styles["Normal"],fontSize=7.2,leading=8.5,spaceAfter=1)
     title=f"Reporte de Cobijas · {sub} · {MONTHS[blocks[0][0]]}"+(f" a {MONTHS[blocks[-1][0]]}" if len(blocks)>1 else "")+" · 2025 vs 2026"
-    story=[Paragraph(escape(title),styles["Heading2"])]
+    title_style=ParagraphStyle("CobijaTitulo",parent=styles["Heading2"],fontSize=10.5,leading=12.5,spaceAfter=4)
+    story=[Paragraph(escape(title),title_style)]
     if len(blocks)>1:story.append(Paragraph("Total periodo: ventas acumuladas de los meses disponibles; variación sólo con cobertura comparable.",note_style))
     story.append(Spacer(1,6))
     for title,labels,keys,rows,total,summary in sections:
@@ -331,18 +332,21 @@ def period_pdf(blocks,sub,detail=False):
         data[2]+=[HEAD[k] for k in keys]
         for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),cell),*[fmt(v,k) for k,v in zip(keys,r[1:])]])
         col_widths=widths(keys)
+        paired=len(keys)==18
+        base=6.2 if paired else 7.5
         t=Table(data,colWidths=col_widths,repeatRows=3,hAlign="LEFT")
-        style=spans+[("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2),("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#274B73" if summary else "#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),8),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
+        style=spans+[("LEFTPADDING",(0,0),(-1,-1),1),("RIGHTPADDING",(0,0),(-1,-1),1),("TOPPADDING",(0,0),(-1,-1),2),("BOTTOMPADDING",(0,0),(-1,-1),2),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#274B73" if summary else "#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),base),("LEADING",(0,0),(-1,-1),8.5 if paired else 10),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
+        if paired:style.append(("LINEBEFORE",(10,0),(10,-1),.8,colors.HexColor("#A5B9D0")))
         for i,r in enumerate(rows+[total],3):
             if r[0]=="LICENCIAS":style.append(("BACKGROUND",(0,i),(-1,i),colors.HexColor("#E4EDF8")))
             for j,(k,v) in enumerate(zip(keys,r[1:]),1):
                 font="Helvetica-Bold" if r is total else "Helvetica"
-                measured=stringWidth(fmt(v,k),font,8)
-                if measured>col_widths[j]-4:style.append(("FONTSIZE",(j,i),(j,i),8*(col_widths[j]-4)/measured))
+                measured=stringWidth(fmt(v,k),font,base)
+                if measured>col_widths[j]-2:style.append(("FONTSIZE",(j,i),(j,i),base*(col_widths[j]-2)/measured))
                 if k in (3,6,9) and v is not None and v!=0:style.append(("TEXTCOLOR",(j,i),(j,i),colors.HexColor("#008044" if v>0 else "#C00000")))
         t.setStyle(TableStyle(style))
-        if len(rows)<=15:story.append(KeepTogether([t,Spacer(1,9)]))
-        else:story.extend([t,Spacer(1,9)])
+        if len(rows)<=15:story.append(KeepTogether([t,Spacer(1,7)]))
+        else:story.extend([t,Spacer(1,7)])
     for m,_,_,note in blocks:story.append(Paragraph(escape(MONTHS[m]+": "+note),note_style))
     doc.build(story);return out.getvalue()
 
