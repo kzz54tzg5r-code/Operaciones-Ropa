@@ -311,11 +311,20 @@ async function incorporate(file,replace,summary=''){
  try{sessionStorage.setItem('cobijas-import-success',message)}catch(_){}
  location.reload();
 }
-f.onsubmit=e=>{
+f.onsubmit=async e=>{
  e.preventDefault();if(busy)return;reset();
  const payload={kind:kind.value,files:[...files.files],cuts:[...dates.querySelectorAll('input')].map(x=>x.value)},replace=rep.checked;
  if(replace&&!confirm('¿Autorizar la sustitución de fechas coincidentes de esta fuente?'))return;
  lock(true);status.textContent='Leyendo y validando Excel…';
+ // Los archivos pequeños se copian a memoria antes de enviarlos al worker.
+ // Los libros grandes conservan lectura por bloques, sin multiplicar memoria.
+ try{
+  if(payload.files.reduce((n,f)=>n+f.size,0)<=32*1024*1024){
+   const local=[];
+   for(const file of payload.files){status.textContent='Leyendo '+file.name+'…';try{local.push(new File([await file.arrayBuffer()],file.name,{type:file.type,lastModified:file.lastModified}))}catch(_){throw Error('No se pudo leer '+file.name+'. Guarda una copia local en Descargas, cierra Excel y vuelve a seleccionarla. No se incorporó información.')}}
+   payload.files=local;
+  }
+ }catch(ex){status.textContent=ex.message;lock(false);return}
  let worker;try{worker=new Worker('/api/reportes-comerciales/cobijas/worker')}catch(ex){status.textContent=ex.message;lock(false);return}
  const done=()=>{worker.terminate();lock(false)};
  worker.onerror=()=>{status.textContent='No se pudo ejecutar el generador';done()};
@@ -362,7 +371,7 @@ self.onmessage=async({data})=>{try{
  if(files.reduce((n,f)=>n+f.size,0)>800*1024*1024)fail("Divide la carga en archivos de hasta 800 MB en total");
  const agg=new Map(),scope={},seenDates=new Set();let skippedEmpty=0;
  for(let fi=0;fi<files.length;fi++){
-  const file=files[fi],cut=cuts[fi];if(inv&&(!historical(cut)||Number(cut.slice(-2))>7))fail("Asigna corte real de inicio de mes (1 a 7) a "+file.name);
+  const file=files[fi],cut=cuts[fi];readingFile=file.name;if(inv&&(!historical(cut)||Number(cut.slice(-2))>7))fail("Asigna corte real de inicio de mes (1 a 7) a "+file.name);
   const b=await book(file);let recognized=false,hasOL=false;
   for(const name of b.sheets.keys()){
    const it=b.rows(name),first=await it.next();if(first.done)continue;let h1=first.value[1],hdr=h1;
@@ -374,6 +383,9 @@ self.onmessage=async({data})=>{try{
     for(const [day,cs] of days){let p=cs.filter(c=>norm(hdr[c])==="VENTAS NETA PZS"),z=cs.filter(c=>norm(hdr[c])==="VENTA NETA EN $");if(p.length!==1||z.length!==1)fail("Faltan ventas netas diarias del "+day);columns.push([day,p[0],z[0]])}
     if(!columns.length){await it.return();continue}
    }
+   const required=[["Familia",inv?["FAMILIA"]:["FAMILIARLN"]],["Subcategoría",["SUBCATEGORIA"]],["MarcaPrice",["MARCAPRICE"]],["ID Art",["IDART","ID_ART"]],["Tienda",["TIENDA"]]];
+   const missing=required.filter(([,names])=>!Object.values(hdr).some(v=>names.includes(norm(v).replace(/\s/g,"")))).map(([label])=>label);
+   if(missing.length)fail(file.name+" / "+name+": formato resumido o incompleto. Faltan: "+missing.join(", ")+". Selecciona el Excel detallado de Otras Líneas; no se incorporó información.");
    const family=alias(hdr,inv?["FAMILIA"]:["FAMILIARLN"]),sub=alias(hdr,["SUBCATEGORIA"]),brand=alias(hdr,["MARCAPRICE"]),art=alias(hdr,inv?["ID_ART","IDART"]:["IDART","ID_ART"]),shop=alias(hdr,["TIENDA"]);
    recognized=true;let count=0,ol=false,activeDays=new Set();
    for await(const [nr,r] of it){
@@ -393,5 +405,5 @@ self.onmessage=async({data})=>{try{
   if(!recognized||!hasOL)fail("No se encontró detalle de Otras Líneas en "+file.name);
  }
  const rows=[...agg].map(([k,v])=>[...JSON.parse(k),...v]);if(!rows.length)fail("Sin movimientos o existencias OL");postMessage({type:"done",result:{kind,scope,rows},skippedEmpty});
-}catch(e){postMessage({type:"error",message:String(e.message||e)})}};
+}catch(e){postMessage({type:"error",message:fileReadError(e)?"No se pudo leer "+(readingFile||"el Excel")+". Guarda una copia local en Descargas, cierra Excel y vuelve a seleccionar el archivo. No se incorporó información.":String(e.message||e)})}};
 """
