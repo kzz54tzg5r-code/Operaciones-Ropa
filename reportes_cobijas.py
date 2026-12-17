@@ -103,9 +103,15 @@ def loaded_files(scope,e):
     return body+'</tbody></table></div></details>'
 def var(a,b):return b/a-1 if a not in (None,0) and b is not None else None
 def group(db,kind,start,end,sub):
-    return {b:(p,z) for b,p,z in db.execute("SELECT brand,SUM(pieces),SUM(pesos) FROM amounts WHERE kind=? AND day BETWEEN ? AND ? AND subcat=? GROUP BY brand",(kind,start,end,sub))}
+    result={}
+    for b,p,z in db.execute("SELECT brand,SUM(pieces),SUM(pesos) FROM amounts WHERE kind=? AND day BETWEEN ? AND ? AND subcat=? GROUP BY brand",(kind,start,end,sub)):
+        # Reagrupar al consultar: no modificar ni duplicar las cargas existentes.
+        b="SKYHOME" if norm(b)=="SIN MARCA PRICE" else b
+        old=result.get(b,(0,0))
+        result[b]=(old[0]+p,old[1]+z)
+    return result
 # Agrupación comercial solicitada; conserva Marca Price original en el histórico.
-LICENSES=frozenset(("DISNEY","BARBIE","BLUEY","BT21","DEMON SLAYER","HOT WHEELS","INSIDE OUT 2","LOVE TO LOUNGE","MICKEY MOUSE","PEANUTS","SNOOPY","PIXAR","PRINCESAS","SANRIO","SPIDERMAN","SPIDER MAN","STITCH","THE GRINCH","THE NIGHTMARE BEFORE CHRISTMAS","THE POWERPUFF GIRLS","WINNIE THE POOH"))
+LICENSES=frozenset(("DISNEY","BARBIE","BLUEY","BT21","DEMON SLAYER","HOT WHEELS","INSIDE OUT 2","MICKEY MOUSE","PEANUTS","SNOOPY","PIXAR","PRINCESAS","SANRIO","SPIDERMAN","SPIDER MAN","STITCH","THE GRINCH","THE NIGHTMARE BEFORE CHRISTMAS","THE POWERPUFF GIRLS","WINNIE THE POOH"))
 def is_license(b):
     key=norm(b).replace("-"," ")
     return key in LICENSES or "DISNEY" in key
@@ -248,24 +254,31 @@ def pdf(blocks,sub):
 def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente";path=root/"cobijas"/"historico.sqlite";central=root/"agregado.sqlite"
     from reportes_privados_integracion import write_block
-    def query(month,sub,detail=False):
-        if month not in (0,*MONTHS):raise HTTPException(422,"Mes inválido")
+    def selected_months(month,until=0):
+        if month not in (0,*MONTHS) or until not in (0,*MONTHS):raise HTTPException(422,"Periodo inválido")
+        if month==0:return list(MONTHS)
+        end=until if until>=month else month
+        return list(range(month,end+1))
+    def query(month,sub,detail=False,until=0):
+        period=selected_months(month,until)
         sub=subcategory(sub)
         with closing(connect(path)) if path.is_file() else _empty() as db:
             opts=all_options(db,central)
             if sub not in opts:raise HTTPException(422,"Subcategoría inválida")
-            blocks=[(n,*month_data(db,n,sub,detail)) for n in (MONTHS if month==0 else [month])]
+            blocks=[(n,*month_data(db,n,sub,detail)) for n in period]
             scope={(k,d):src for k,d,src in db.execute("SELECT kind,day,source FROM scope")} if db else {}
         return opts,blocks,scope
     @m.app.get(URL,include_in_schema=False)
-    def page(request:Request,mes:int=9,subcat:str=DEFAULT,detalle:bool=False):
-        u=auth(m,request);opts,blocks,scope=query(mes,subcat,detalle);subcat=subcategory(subcat)
-        month_opts=''.join(f'<option value="{n}"'+(' selected' if n==mes else '')+'>'+e(label)+'</option>' for n,label in [*MONTHS.items(),(0,"Todos los meses")])
+    def page(request:Request,mes:int=9,subcat:str=DEFAULT,detalle:bool=False,hasta:int=0):
+        u=auth(m,request);opts,blocks,scope=query(mes,subcat,detalle,hasta);subcat=subcategory(subcat)
+        hasta=hasta if mes and hasta>mes else 0
+        month_opts=''.join(f'<option value="{n}"'+(' selected' if n==mes else '')+'>'+e(label)+'</option>' for n,label in [*MONTHS.items(),(0,"Septiembre a diciembre")])
+        until_opts='<option value="0">Mismo mes</option>'+''.join(f'<option value="{n}"'+(' selected' if n==hasta else '')+'>'+e(label)+'</option>' for n,label in MONTHS.items() if n>mes and mes)
         options=''.join('<option value="'+e(x)+'"'+(' selected' if x==subcat else '')+'>'+e("Perfumes / Fragancia" if x=="FRAGANCIA" else x)+'</option>' for x in opts)
-        params=e(urlencode(dict(mes=mes,subcat=subcat,detalle=int(detalle))))
-        detail_url=URL+'?'+e(urlencode(dict(mes=mes,subcat=subcat,detalle=int(not detalle))))
-        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><input type=hidden name=detalle value="'+str(int(detalle))+'"><label>Mes<select name=mes onchange="this.form.submit()">'+month_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a>'+('<button type=button id=cob-open aria-expanded=false aria-controls=cob-load>Agregar archivos</button>' if not write_block(u) else '')+'</form>'
-        body+='<p class=muted>Otras Líneas · Marca Price · Licencias agrupadas, Looney Tunes independiente · Detalle por Marca Price (las cargas previas conservaron Disney agrupado) · Orden por venta $ 2026 (2025 si no está cargada; existencia si aún no hay ventas) · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}.cob-table .license-group td{background:#e4edf8;font-weight:700}.cob-table .license-child td:first-child{padding-left:28px;color:#365477}.license-toggle{display:inline-block;margin-left:8px;color:#174d83;font-size:12px;text-decoration:underline}</style>'
+        params=e(urlencode(dict(mes=mes,hasta=hasta,subcat=subcat,detalle=int(detalle))))
+        detail_url=URL+'?'+e(urlencode(dict(mes=mes,hasta=hasta,subcat=subcat,detalle=int(not detalle))))
+        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><input type=hidden name=detalle value="'+str(int(detalle))+'"><label>Desde<select name=mes onchange="if(Number(this.value)===0 || Number(this.form.hasta.value)&lt;Number(this.value))this.form.hasta.value=0;this.form.submit()">'+month_opts+'</select></label><label>Hasta<select name=hasta onchange="this.form.submit()"'+(' disabled' if not mes else '')+'>'+until_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a>'+('<button type=button id=cob-open aria-expanded=false aria-controls=cob-load>Agregar archivos</button>' if not write_block(u) else '')+'</form>'
+        body+='<p class=muted>Otras Líneas · Marca Price · Licencias agrupadas; Love to Lounge y Looney Tunes independientes; Sin Marca Price incluido en Skyhome · Detalle por Marca Price (las cargas previas conservaron Disney agrupado) · Orden por venta $ 2026 (2025 si no está cargada; existencia si aún no hay ventas) · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}.cob-table .license-group td{background:#e4edf8;font-weight:700}.cob-table .license-child td:first-child{padding-left:28px;color:#365477}.license-toggle{display:inline-block;margin-left:8px;color:#174d83;font-size:12px;text-decoration:underline}</style>'
         if not write_block(u):
             body+='<section class=panel id=cob-load hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>Agregar archivos · Generador histórico</h2><button type=button id=cob-close>Cerrar</button></div><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. Los días completamente vacíos o sin movimiento de OL no se consideran cargados. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
             for n,label in MONTHS.items():
@@ -275,14 +288,16 @@ def install(m,auth,layout,e):
                     body+='<td>'+e((ds[0] if k=="i" else str(len(ds))+" / "+str(monthrange(y,n)[1])+" días") if ds else "Pendiente")+'</td>'
                 body+='</tr>'
             body+='</table></div>'+loaded_files(scope,e)+PANEL+'</section><style>#cob-load[hidden],#cob-load [hidden]{display:none!important}</style>'
+        if len(blocks)>1:body+='<h2>Periodo: '+MONTHS[blocks[0][0]]+' a '+MONTHS[blocks[-1][0]]+'</h2><p class=muted>Comparativo mensual. Las existencias iniciales se muestran por corte y no se suman entre meses.</p>'
         for month,rows,total,note in blocks:
             body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e,detail_url,detalle)
         return layout("Reporte de Cobijas",body)
     @m.app.get(URL+"/archivo",include_in_schema=False)
-    def export(request:Request,mes:int=9,subcat:str=DEFAULT,formato:str="xlsx",detalle:bool=False):
-        auth(m,request);_,blocks,_=query(mes,subcat,detalle)
+    def export(request:Request,mes:int=9,subcat:str=DEFAULT,formato:str="xlsx",detalle:bool=False,hasta:int=0):
+        auth(m,request);_,blocks,_=query(mes,subcat,detalle,hasta)
         if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
-        name=f"REPORTE_COBIJAS_{mes or 'TODOS'}_2025_2026.{formato}"
+        period=str(blocks[0][0]).zfill(2) if len(blocks)==1 else f"{blocks[0][0]:02d}_A_{blocks[-1][0]:02d}"
+        name=f"REPORTE_COBIJAS_{period}_2025_2026.{formato}"
         raw=(excel if formato=="xlsx" else pdf)(blocks,subcategory(subcat))
         return Response(raw,media_type="application/pdf" if formato=="pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="{name}"'})
     @m.app.get(API+"/worker",include_in_schema=False)
