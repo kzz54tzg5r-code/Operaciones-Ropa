@@ -69,6 +69,38 @@ def save(path,data,replace):
         db.executemany("INSERT INTO amounts VALUES(?,?,?,?,?,?)",[(kind,*k,*v) for k,v in clean.items()])
         db.commit()
     return {"fechas":len(scope),"filas":len(clean)}
+def remove_loaded(path,data):
+    """Eliminar exclusivamente el conjunto de fechas de una fuente y mes."""
+    kind=data["kind"];source=data["source"];days=data["days"]
+    if kind not in ("i","v") or not isinstance(source,str) or not source or len(source)>500 or not isinstance(days,list) or not 1<=len(days)<=31 or not all(isinstance(d,str) for d in days):raise ValueError("Selección inválida")
+    for d in days:valid_day(d)
+    if len(set(days))!=len(days) or len({d[:7] for d in days})!=1:raise ValueError("Selecciona un único mes")
+    if not path.is_file():raise ValueError("No hay archivos cargados")
+    month=days[0][:7]
+    with closing(connect(path,True)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        current={d for d, in db.execute("SELECT day FROM scope WHERE kind=? AND source=? AND day LIKE ?",(kind,source,month+"-%"))}
+        if current!=set(days):raise ValueError("La carga cambió desde tu consulta. Actualiza el reporte antes de eliminar.")
+        removed=0
+        for d in days:
+            removed+=db.execute("DELETE FROM amounts WHERE kind=? AND day=?",(kind,d)).rowcount
+            db.execute("DELETE FROM scope WHERE kind=? AND day=? AND source=?",(kind,d,source))
+        db.commit()
+    return {"fechas":len(days),"filas":removed}
+def loaded_files(scope,e):
+    groups={}
+    for (kind,day),source in scope.items():
+        groups.setdefault((kind,day[:7],source),[]).append(day)
+    body='<details style="margin:12px 0"><summary><b>Administrar / eliminar archivos cargados ('+str(len(groups))+')</b></summary><p class=muted>Elimina únicamente la información de una fuente y mes. Si un Excel contiene varios meses, los demás se conservan. No se modifican las bases centrales ni el archivo original.</p>'
+    if not groups:return body+'<p>No hay archivos incorporados.</p></details>'
+    body+='<div class=scroll><table><thead><tr><th>Fuente</th><th>Periodo</th><th>Archivo / hoja</th><th>Fecha(s) incorporadas</th><th>Acción</th></tr></thead><tbody>'
+    for (kind,month,source),days in sorted(groups.items(),key=lambda x:(x[0][1],x[0][0],x[0][2])):
+        days=sorted(days)
+        label="Existencias" if kind=="i" else "Ventas"
+        dates=days[0] if len(days)==1 else days[0]+" a "+days[-1]+" · "+str(len(days))+" días"
+        payload=e(json.dumps(dict(kind=kind,source=source,days=days),ensure_ascii=False))
+        body+='<tr><td>'+label+'</td><td>'+e(month)+'</td><td>'+e(source)+'</td><td>'+e(dates)+'</td><td><button type=button class="cob-delete" data-load="'+payload+'" style="background:#fff;color:#a11b1b;border:1px solid #c98b8b">Eliminar</button></td></tr>'
+    return body+'</tbody></table></div></details>'
 def var(a,b):return b/a-1 if a not in (None,0) and b is not None else None
 def group(db,kind,start,end,sub):
     return {b:(p,z) for b,p,z in db.execute("SELECT brand,SUM(pieces),SUM(pesos) FROM amounts WHERE kind=? AND day BETWEEN ? AND ? AND subcat=? GROUP BY brand",(kind,start,end,sub))}
@@ -212,7 +244,7 @@ def install(m,auth,layout,e):
                     ds=sorted(d for kind,d in scope if kind==k and d.startswith(f"{y}-{n:02d}-"))
                     body+='<td>'+e((ds[0] if k=="i" else str(len(ds))+" / "+str(monthrange(y,n)[1])+" días") if ds else "Pendiente")+'</td>'
                 body+='</tr>'
-            body+='</table></div>'+PANEL+'</section><style>#cob-load[hidden],#cob-load [hidden]{display:none!important}</style>'
+            body+='</table></div>'+loaded_files(scope,e)+PANEL+'</section><style>#cob-load[hidden],#cob-load [hidden]{display:none!important}</style>'
         for month,rows,total,note in blocks:
             body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e)
         return layout("Reporte de Cobijas",body)
@@ -244,6 +276,16 @@ def install(m,auth,layout,e):
             return save(path,data,reemplazar)
         try:return await run_in_threadpool(unpack_save)
         except (ValueError,TypeError,KeyError,IndexError,sqlite3.Error,OSError,EOFError) as ex:raise HTTPException(422,str(ex)[:200])
+    @m.app.post(API+"/eliminar")
+    async def delete_loaded(request:Request):
+        auth(m,request,True)
+        if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
+        raw=bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw)>16384:raise HTTPException(413,"Selección demasiado grande")
+        try:return await run_in_threadpool(remove_loaded,path,json.loads(raw))
+        except (ValueError,TypeError,KeyError,sqlite3.Error) as ex:raise HTTPException(422,str(ex)[:200])
 from contextlib import contextmanager
 @contextmanager
 def _empty():yield None
@@ -254,7 +296,7 @@ function show(on){panel.hidden=!on;open.setAttribute('aria-expanded',String(on))
 open.onclick=()=>show(panel.hidden);close.onclick=()=>show(false);
 try{const previous=sessionStorage.getItem('cobijas-import-success');if(previous){sessionStorage.removeItem('cobijas-import-success');panel.hidden=false;open.setAttribute('aria-expanded','true');status.textContent=previous;status.style.color='#008044'}}catch(_){}
 function reset(){generated=null;retry.hidden=true;status.style.color='';status.textContent=''}
-function lock(on){busy=on;for(const el of f.querySelectorAll('input,select,button'))el.disabled=on;pack.disabled=on;upload.disabled=on;retry.disabled=on}
+function lock(on){busy=on;for(const el of f.querySelectorAll('input,select,button'))el.disabled=on;pack.disabled=on;upload.disabled=on;retry.disabled=on;document.querySelectorAll(".cob-delete").forEach(b=>b.disabled=on)}
 function render(){reset();dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-09-01';d.max='2026-12-07';d.required=true;d.onchange=reset;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;
 async function incorporate(file,replace,summary=''){
  if(!file)throw Error('Selecciona un archivo válido.');
@@ -290,6 +332,22 @@ f.onsubmit=e=>{
  };
  worker.postMessage(payload);
 };
+document.querySelectorAll('.cob-delete').forEach(button=>button.onclick=async()=>{
+ if(busy)return;
+ const data=JSON.parse(button.dataset.load),label=data.kind==='i'?'Existencias':'Ventas';
+ if(!confirm('¿Eliminar '+label+' de '+data.days[0].slice(0,7)+'?\nArchivo: '+data.source+'\nFechas: '+data.days.length+'\n\nSe eliminarán los datos de esas fechas para todas las subcategorías de este reporte. Los otros meses y las bases centrales se conservan.'))return;
+ lock(true);status.style.color='';status.textContent='Eliminando fechas seleccionadas…';
+ try{
+  const res=await fetch('/api/reportes-comerciales/cobijas/eliminar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  let j;try{j=await res.json()}catch(_){throw Error('No hubo confirmación. Actualiza el control de archivos antes de intentar nuevamente.')}
+  if(!res.ok)throw Error(typeof j.detail==='string'?j.detail:'No se pudo eliminar');
+  if(!Number.isInteger(j.fechas)||!Number.isInteger(j.filas))throw Error('Respuesta sin confirmación de eliminación.');
+  const msg='Archivo eliminado del histórico: '+j.fechas+' fechas · '+j.filas.toLocaleString('es-MX')+' registros.';
+  status.textContent=msg;status.style.color='#008044';
+  try{sessionStorage.setItem('cobijas-import-success',msg)}catch(_){}
+  location.reload();
+ }catch(ex){status.textContent=ex.message;status.style.color='#a11b1b'}finally{lock(false)}
+});
 retry.onclick=async()=>{if(busy||!generated)return;const replace=rep.checked;if(replace&&!confirm('¿Autorizar la sustitución de fechas coincidentes?'))return;lock(true);try{await incorporate(generated.blob,replace,generated.summary)}catch(ex){status.textContent=ex.message}finally{lock(false)}};
 upload.onclick=async()=>{if(busy)return;const file=pack.files[0],replace=rep.checked;if(!file){status.textContent='Selecciona el paquete histórico.';return}if(replace&&!confirm('¿Autorizar la sustitución de fechas coincidentes?'))return;lock(true);try{await incorporate(file,replace)}catch(ex){status.textContent=ex.message}finally{lock(false)}};
 })();
