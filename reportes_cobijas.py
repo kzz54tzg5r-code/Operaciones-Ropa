@@ -212,10 +212,22 @@ def section_groups(labels,summary):
     return [(label,("Venta Pzs.","Venta $") if summary else ("Exist. Pzs.","Venta Pzs.","Venta $")) for label in labels]
 def period_html(blocks,e,detail_url,detail):
     s='<p class=muted>'+e(PERIOD_NOTE)+'</p><details style="margin:4px 0 8px"><summary>Fechas de corte y cobertura de ventas</summary>'+''.join('<p class=muted>'+e(MONTHS[m]+': '+note)+'</p>' for m,_,_,note in blocks)+'</details>'
-    s+='<style>.cob-wide{overflow:auto;max-height:65vh;margin:3px 0 16px}.cob-wide table{border-collapse:separate;border-spacing:0;width:100%;min-width:0;font-size:11px;line-height:1.2;table-layout:fixed}.cob-wide th,.cob-wide td{padding:4px 4px!important;border-right:1px solid #c6d0de;border-bottom:1px solid #c6d0de;white-space:nowrap;font-size:11px;line-height:1.2}.cob-wide th{height:24px;box-sizing:border-box;background:#17365D;color:white;position:sticky;z-index:3;text-align:center}.cob-wide thead tr:nth-child(1) th{top:0}.cob-wide thead tr:nth-child(2) th{top:24px}.cob-wide thead tr:nth-child(3) th{top:48px}.cob-wide .brandcol{position:sticky;left:0;width:145px;min-width:145px;max-width:145px;white-space:normal;overflow-wrap:anywhere;text-align:left;z-index:2;background:#fff}.cob-wide th.brandcol{z-index:5;background:#17365D}.cob-wide td:not(.brandcol){text-align:right;font-variant-numeric:tabular-nums}.cob-wide .boundary{border-left:2px solid #71859c}.cob-wide .periodhead{background:#274b73}.cob-wide .periodcell{background:#edf2f7;font-weight:600}.cob-wide .total td{background:#dce6f1;font-weight:700}.cob-wide .license-group td{background:#e4edf8;font-weight:700}.cob-wide .license-child td.brandcol{padding-left:9px!important;color:#365477}.cob-wide .license-toggle{font-size:10px;margin-left:3px}.cob-wide .up{color:#008044}.cob-wide .down{color:#c00000}.cob-wide.cob-summary{max-width:100%}.cob-wide.cob-summary table{width:100%}</style>'
+    s+='<style>.cob-wide{overflow:auto;max-height:65vh;margin:3px 0 16px}.cob-wide table{border-collapse:separate;border-spacing:0;width:100%;min-width:0;font-size:11px;line-height:1.2;table-layout:fixed}.cob-wide th,.cob-wide td{padding:4px 4px!important;border-right:1px solid #c6d0de;border-bottom:1px solid #c6d0de;white-space:nowrap;font-size:11px;line-height:1.2}.cob-wide th{height:24px;box-sizing:border-box;background:#17365D;color:white;position:sticky;z-index:3;text-align:center}.cob-wide thead tr:nth-child(1) th{top:0}.cob-wide thead tr:nth-child(2) th{top:24px}.cob-wide thead tr:nth-child(3) th{top:48px}.cob-wide .brandcol{position:sticky;left:0;white-space:normal;overflow-wrap:anywhere;text-align:left;z-index:2;background:#fff}.cob-wide th.brandcol{z-index:5;background:#17365D}.cob-wide td:not(.brandcol){text-align:right;font-variant-numeric:tabular-nums}.cob-wide .boundary{border-left:2px solid #71859c}.cob-wide .periodhead{background:#274b73}.cob-wide .periodcell{background:#edf2f7;font-weight:600}.cob-wide .total td{background:#dce6f1;font-weight:700}.cob-wide .license-group td{background:#e4edf8;font-weight:700}.cob-wide .license-child td.brandcol{padding-left:9px!important;color:#365477}.cob-wide .license-toggle{font-size:10px;margin-left:3px}.cob-wide .up{color:#008044}.cob-wide .down{color:#c00000}.cob-wide.cob-summary{max-width:100%}</style>'
     for title,labels,keys,rows,total,summary in period_sections(blocks,detail):
-        groups=section_groups(labels,summary);widths=[70 if k in (7,8) else 51 if k in (3,6,9) else 49 for k in keys]
-        s+='<div class="cob-wide'+(' cob-summary' if summary else '')+'"><table style="min-width:'+str(145+sum(widths))+'px"><colgroup><col style="width:145px">'+''.join('<col style="width:'+str(w)+'px">' for w in widths)+'</colgroup><thead><tr><th class=brandcol rowspan=3>Marca Price</th>'
+        groups=section_groups(labels,summary)
+        brand_width=145
+        month_widths=[70 if k in (7,8) else 51 if k in (3,6,9) else 49 for k in range(1,10)]
+        month_width=sum(month_widths)
+        full_width=brand_width+2*month_width
+        widths=[month_widths[k-1] for k in keys]
+        if summary:
+            # El total ocupa exactamente Marca Price + el ancho de un mes.
+            sales_width=sum(widths)
+            widths=[w*month_width/sales_width for w in widths]
+        table_width=brand_width+sum(widths)
+        percent=100*table_width/full_width
+        col_widths=[brand_width,*widths]
+        s+='<div class="cob-wide'+(' cob-summary' if summary else '')+'"><table style="width:'+f'{percent:.8f}'+'%;min-width:'+str(round(table_width))+'px"><colgroup>'+''.join('<col style="width:'+f'{100*w/table_width:.8f}'+'%">' for w in col_widths)+'</colgroup><thead><tr><th class=brandcol rowspan=3>Marca Price</th>'
         for label,metrics in groups:s+='<th colspan="'+str(3*len(metrics))+'" class="boundary '+('periodhead' if summary else '')+'">'+e(label)+'</th>'
         s+='</tr><tr>'
         for label,metrics in groups:
