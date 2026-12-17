@@ -106,15 +106,15 @@ def group(db,kind,start,end,sub):
     result={}
     for b,p,z in db.execute("SELECT brand,SUM(pieces),SUM(pesos) FROM amounts WHERE kind=? AND day BETWEEN ? AND ? AND subcat=? GROUP BY brand",(kind,start,end,sub)):
         # Reagrupar al consultar: no modificar ni duplicar las cargas existentes.
-        b="SKYHOME" if norm(b)=="SIN MARCA PRICE" else b
+        b="SKYHOME" if norm(b) in ("SIN MARCA PRICE","COLAP","COLAB","SKY HOME") else b
         old=result.get(b,(0,0))
         result[b]=(old[0]+p,old[1]+z)
     return result
 # Agrupación comercial solicitada; conserva Marca Price original en el histórico.
-LICENSES=frozenset(("DISNEY","BARBIE","BLUEY","BT21","DEMON SLAYER","HOT WHEELS","INSIDE OUT 2","MICKEY MOUSE","PEANUTS","SNOOPY","PIXAR","PRINCESAS","SANRIO","SPIDERMAN","SPIDER MAN","STITCH","THE GRINCH","THE NIGHTMARE BEFORE CHRISTMAS","THE POWERPUFF GIRLS","WINNIE THE POOH"))
+LICENSES=frozenset(("DISNEY","BARBIE","BLUEY","BT21","DEMON SLAYER","HOT WHEELS","INSIDE OUT 2","MICKEY MOUSE","PEANUTS","SNOOPY","PIXAR","PRINCESAS","SANRIO","SPIDERMAN","SPIDER MAN","SONIC","STITCH","THE GRINCH","THE NIGHTMARE BEFORE CHRISTMAS","THE POWERPUFF GIRLS","WINNIE THE POOH"))
 def is_license(b):
     key=norm(b).replace("-"," ")
-    return key in LICENSES or "DISNEY" in key
+    return key in LICENSES or "DISNEY" in key or key.startswith("SONIC ")
 def sales_order(row):
     # Orden por venta neta en pesos 2026, o 2025 si el año actual aún no está cargado.
     value=row[8] if row[8] is not None else row[7]
@@ -200,8 +200,8 @@ def period_labels(blocks):
 def period_html(blocks,e,detail_url,detail):
     rows,total=period_matrix(blocks,detail);labels=period_labels(blocks)
     s='<p class=muted>'+e(PERIOD_NOTE)+'</p><details style="margin:4px 0 8px"><summary>Fechas de corte y cobertura de ventas</summary>'+''.join('<p class=muted>'+e(MONTHS[m]+': '+note)+'</p>' for m,_,_,note in blocks)+'</details>'
-    s+='<style>.cob-wide{overflow:auto;max-height:66vh;margin:6px 0 12px}.cob-wide table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:11px;table-layout:fixed}.cob-wide th,.cob-wide td{padding:4px 6px;border-right:1px solid #c6d0de;border-bottom:1px solid #c6d0de;white-space:nowrap}.cob-wide th{height:25px;box-sizing:border-box;background:#17365D;color:white;position:sticky;z-index:3;text-align:center}.cob-wide thead tr:nth-child(1) th{top:0}.cob-wide thead tr:nth-child(2) th{top:25px}.cob-wide thead tr:nth-child(3) th{top:50px}.cob-wide .brandcol{position:sticky;left:0;min-width:175px;max-width:225px;white-space:normal;text-align:left;z-index:2;background:#fff}.cob-wide th.brandcol{z-index:5;background:#17365D}.cob-wide td:not(.brandcol){min-width:70px;text-align:right;font-variant-numeric:tabular-nums}.cob-wide .boundary{border-left:2px solid #71859c}.cob-wide .periodhead{background:#274b73}.cob-wide .periodcell{background:#edf2f7;font-weight:600}.cob-wide .total td{background:#dce6f1;font-weight:700}.cob-wide .license-group td{background:#e4edf8;font-weight:700}.cob-wide .license-child td.brandcol{padding-left:20px;color:#365477}.cob-wide .up{color:#008044}.cob-wide .down{color:#c00000}</style>'
-    s+='<div class=cob-wide><table><thead><tr><th class=brandcol rowspan=3>Marca Price</th>'+''.join('<th colspan=9 class="boundary '+('periodhead' if i==len(labels)-1 else '')+'">'+e(label)+'</th>' for i,label in enumerate(labels))+'</tr><tr>'
+    s+='<style>.cob-wide{overflow:auto;max-height:68vh;margin:3px 0 8px}.cob-wide table{border-collapse:separate;border-spacing:0;width:max-content;min-width:0;font-size:10px;line-height:1.15;table-layout:fixed}.cob-wide th,.cob-wide td{padding:2px 3px!important;border-right:1px solid #c6d0de;border-bottom:1px solid #c6d0de;white-space:nowrap;font-size:10px;line-height:1.15}.cob-wide th{height:20px;box-sizing:border-box;background:#17365D;color:white;position:sticky;z-index:3;text-align:center}.cob-wide thead tr:nth-child(1) th{top:0}.cob-wide thead tr:nth-child(2) th{top:20px}.cob-wide thead tr:nth-child(3) th{top:40px}.cob-wide .brandcol{position:sticky;left:0;width:132px;min-width:132px;max-width:132px;white-space:normal;overflow-wrap:anywhere;text-align:left;z-index:2;background:#fff}.cob-wide th.brandcol{z-index:5;background:#17365D}.cob-wide td:not(.brandcol){min-width:0;text-align:right;font-variant-numeric:tabular-nums}.cob-wide .boundary{border-left:2px solid #71859c}.cob-wide .periodhead{background:#274b73}.cob-wide .periodcell{background:#edf2f7;font-weight:600}.cob-wide .total td{background:#dce6f1;font-weight:700}.cob-wide .license-group td{background:#e4edf8;font-weight:700}.cob-wide .license-child td.brandcol{padding-left:9px!important;color:#365477}.cob-wide .license-toggle{font-size:9px;margin-left:3px}.cob-wide .up{color:#008044}.cob-wide .down{color:#c00000}</style>'
+    s+='<div class=cob-wide><table><colgroup><col style="width:132px">'+''.join('<col style="width:'+str(w)+'px">' for _ in labels for w in (43,43,49,43,43,49,65,65,49))+'</colgroup><thead><tr><th class=brandcol rowspan=3>Marca Price</th>'+''.join('<th colspan=9 class="boundary '+('periodhead' if i==len(labels)-1 else '')+'">'+e(label)+'</th>' for i,label in enumerate(labels))+'</tr><tr>'
     for i in range(len(labels)):
         for j,label in enumerate(("Exist. inicial" if i==len(labels)-1 else "Exist. Pzs.","Venta Pzs.","Venta $")):
             s+='<th colspan=3 class="'+('boundary ' if j==0 else '')+('periodhead' if i==len(labels)-1 else '')+'">'+label+'</th>'
@@ -255,12 +255,12 @@ def period_excel(blocks,sub,detail=False):
         if r[0].startswith("    ↳ "):ws.row_dimensions[i].outlineLevel=1
     for j in range(2,last+1):
         k=(j-2)%9+1;c=get_column_letter(j)
-        ws.column_dimensions[c].width=14 if k in (7,8) else 10
+        ws.column_dimensions[c].width=12 if k in (7,8) else 8 if k in (3,6,9) else 7
         if k in (3,6,9):
             rg=f"{c}6:{c}{6+len(rows)}"
             ws.conditional_formatting.add(rg,CellIsRule(operator="greaterThan",formula=["0"],font=Font(color="008044")))
             ws.conditional_formatting.add(rg,CellIsRule(operator="lessThan",formula=["0"],font=Font(color="C00000")))
-    ws.column_dimensions["A"].width=30;ws.freeze_panes="B6";ws.sheet_view.showGridLines=False;ws.row_dimensions[2].height=26
+    ws.column_dimensions["A"].width=22;ws.freeze_panes="B6";ws.sheet_view.showGridLines=False;ws.row_dimensions[2].height=26
     ws.print_title_rows="1:5";ws.print_title_cols="A:A";ws.sheet_properties.pageSetUpPr.fitToPage=True;ws.page_setup.orientation="landscape";ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0
     notes=wb.create_sheet("Cortes y cobertura");notes.append(["Mes","Fechas y cobertura"])
     for m,_,_,note in blocks:notes.append([MONTHS[m],note])
@@ -272,7 +272,7 @@ def period_pdf(blocks,sub,detail=False):
     from reportlab.lib.styles import getSampleStyleSheet
     from xml.sax.saxutils import escape
     rows,total=period_matrix(blocks,detail);labels=period_labels(blocks)
-    widths=[165]+[w for _ in labels for w in (58,58,51,58,58,51,75,75,51)]
+    widths=[135]+[w for _ in labels for w in (43,43,44,43,43,44,67,67,44)]
     out=BytesIO();doc=SimpleDocTemplate(out,pagesize=(sum(widths)+48,595),leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);styles=getSampleStyleSheet()
     story=[Paragraph(escape(f"Reporte de Cobijas · {sub} · {labels[0]} a {labels[-2]} · 2025 vs 2026"),styles["Heading2"]),Paragraph(escape(PERIOD_NOTE),styles["Normal"]),Spacer(1,8)]
     data=[["Marca Price"],[""],[""]]
@@ -285,7 +285,7 @@ def period_pdf(blocks,sub,detail=False):
         spans.extend([("SPAN",(j,0),(j+8,0)),*[("SPAN",(j+k,1),(j+k+2,1)) for k in (0,3,6)]])
     for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),styles["Normal"]),*[fmt(v,j%9+1) for j,v in enumerate(r[1:])]])
     t=Table(data,colWidths=widths,repeatRows=3)
-    style=spans+[("BACKGROUND",(0,0),(-1,2),colors.HexColor("#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),8),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(-9,3),(-1,-1),colors.HexColor("#EDF2F7")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
+    style=spans+[("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2),("TOPPADDING",(0,0),(-1,-1),2),("BOTTOMPADDING",(0,0),(-1,-1),2),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),8),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(-9,3),(-1,-1),colors.HexColor("#EDF2F7")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
     for i,r in enumerate(rows+[total],3):
         if r[0]=="LICENCIAS":style.append(("BACKGROUND",(0,i),(-1,i),colors.HexColor("#E4EDF8")))
         for j,v in enumerate(r[1:],1):
@@ -406,7 +406,7 @@ def install(m,auth,layout,e):
         params=e(urlencode(dict(mes=mes,hasta=hasta,subcat=subcat,detalle=int(detalle))))
         detail_url=URL+'?'+e(urlencode(dict(mes=mes,hasta=hasta,subcat=subcat,detalle=int(not detalle))))
         body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><input type=hidden name=detalle value="'+str(int(detalle))+'"><label>Desde<select name=mes onchange="if(Number(this.value)===0 || Number(this.form.hasta.value)&lt;Number(this.value))this.form.hasta.value=0;this.form.submit()">'+month_opts+'</select></label><label>Hasta<select name=hasta onchange="this.form.submit()"'+(' disabled' if not mes else '')+'>'+until_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a>'+('<button type=button id=cob-open aria-expanded=false aria-controls=cob-load>Agregar archivos</button>' if not write_block(u) else '')+'</form>'
-        body+='<p class=muted>Otras Líneas · Marca Price · Licencias agrupadas; Love to Lounge y Looney Tunes independientes; Sin Marca Price incluido en Skyhome · Detalle por Marca Price (las cargas previas conservaron Disney agrupado) · Orden por venta $ 2026 (2025 si no está cargada; existencia si aún no hay ventas) · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}.cob-table .license-group td{background:#e4edf8;font-weight:700}.cob-table .license-child td:first-child{padding-left:28px;color:#365477}.license-toggle{display:inline-block;margin-left:8px;color:#174d83;font-size:12px;text-decoration:underline}</style>'
+        body+='<p class=muted>Otras Líneas · Marca Price · Licencias agrupadas; Love to Lounge y Looney Tunes independientes; COLAP y Sin Marca Price incluidos en Skyhome; Sonic en Licencias · Detalle por Marca Price (las cargas previas conservaron Disney agrupado) · Orden por venta $ 2026 (2025 si no está cargada; existencia si aún no hay ventas) · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}.cob-table .license-group td{background:#e4edf8;font-weight:700}.cob-table .license-child td:first-child{padding-left:28px;color:#365477}.license-toggle{display:inline-block;margin-left:8px;color:#174d83;font-size:12px;text-decoration:underline}</style>'
         if not write_block(u):
             body+='<section class=panel id=cob-load hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>Agregar archivos · Generador histórico</h2><button type=button id=cob-close>Cerrar</button></div><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. Los días completamente vacíos o sin movimiento de OL no se consideran cargados. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
             for n,label in MONTHS.items():
