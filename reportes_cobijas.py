@@ -23,7 +23,7 @@ def norm(x):
     return " ".join(unicodedata.normalize("NFKD",str(x or "")).encode("ascii","ignore").decode().upper().split())
 def subcategory(x):
     s=norm(x)
-    if re.search(r"\b(COBIJAS?|COBERTORES?|COLCHAS?)\b",s):return DEFAULT
+    if re.fullmatch(r"(?:COBIJAS?|COBERTORES?|COLCHAS?)(?:\s*[/,\-]\s*(?:COBIJAS?|COBERTORES?|COLCHAS?))*",s):return DEFAULT
     if s in ("PERFUME","PERFUMES","PERFUMERIA","SET DE PERFUMERIA"):return "FRAGANCIA"
     return SUBS.get(s,s or "SIN SUBCATEGORIA")
 def brand(x):
@@ -116,7 +116,7 @@ def all_options(db,central):
 def fmt(v,j):
     if v is None:return "—"
     if j in (3,6,9):return f"{v:.1%}"
-    if j in (7,8):return f"\${v:,.0f}"
+    if j in (7,8):return f"${v:,.0f}"
     return f"{v:,.0f}"
 def table_html(rows,total,note,e):
     s='<p class=muted>'+e(note)+'</p><div class=cob-scroll><table class=cob-table><thead><tr><th rowspan=2>Marca Price</th><th colspan=3>Existencia Pzs.</th><th colspan=3>Venta Pzs.</th><th colspan=3>Venta $</th></tr><tr>'+''.join('<th>'+h+'</th>' for h in HEAD[1:])+'</tr></thead><tbody>'
@@ -207,7 +207,7 @@ def install(m,auth,layout,e):
         for month,rows,total,note in blocks:
             body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e)
         if not write_block(u):
-            body+='<details class=panel'+(' open' if not scope else '')+'><summary><b>Cargar histórico por subcategoría y Marca Price</b></summary><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
+            body+='<details class=panel'+(' open' if not scope else '')+'><summary><b>Cargar histórico por subcategoría y Marca Price</b></summary><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. Los días completamente vacíos o sin movimiento de OL no se consideran cargados. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
             for n,label in MONTHS.items():
                 body+='<tr><td>'+label+'</td>'
                 for k,y in (("i",2025),("i",2026),("v",2025),("v",2026)):
@@ -244,7 +244,7 @@ PANEL=r"""<form id=cob-form class=filters><label>Fuente<select id=cob-kind><opti
 </script>"""
 JS=r"""
 const brandPrice=x=>{let s=norm(x);if(s.includes("DISNEY"))return "DISNEY";if(/LOONEY\s*[- ]?\s*TUNES/.test(s))return "LOONEY TUNES";return ["","-","—","S/M","SIN MARCA"].includes(s)?"SIN MARCA PRICE":s};
-const subcatPrice=x=>{let s=norm(x);if(/\b(COBIJAS?|COBERTORES?|COLCHAS?)\b/.test(s))return "COBIJA/COLCHA/COBERTOR";if(["BOLSA","BOLSA LICENCIA","BACKPACK","BACK PACK"].includes(s))return "BOLSA/MOCHILA";if(["FRAGANCIA","BODY","SET DE FRAGANCIA","SET DE FRAGANCIAS","SET DE PERFUME","SET DE PERFUMES","PERFUME","PERFUMES","PERFUMERIA","SET DE PERFUMERIA"].includes(s))return "FRAGANCIA";return s||"SIN SUBCATEGORIA"};
+const subcatPrice=x=>{let s=norm(x);if(/^(?:COBIJAS?|COBERTORES?|COLCHAS?)(?:\s*[/,\-]\s*(?:COBIJAS?|COBERTORES?|COLCHAS?))*$/.test(s))return "COBIJA/COLCHA/COBERTOR";if(["BOLSA","BOLSA LICENCIA","BACKPACK","BACK PACK"].includes(s))return "BOLSA/MOCHILA";if(["FRAGANCIA","BODY","SET DE FRAGANCIA","SET DE FRAGANCIAS","SET DE PERFUME","SET DE PERFUMES","PERFUME","PERFUMES","PERFUMERIA","SET DE PERFUMERIA"].includes(s))return "FRAGANCIA";return s||"SIN SUBCATEGORIA"};
 function alias(h,names){let matches=Object.keys(h).filter(k=>names.includes(norm(h[k]).replace(/\s/g,"")));if(matches.length!==1)fail("Falta o se repite columna: "+names.join(" / "));return matches[0]}
 function historical(d){return dateOk(d)&&/^202[56]-(09|10|11|12)-/.test(d)}
 self.onmessage=async({data})=>{try{
@@ -265,16 +265,16 @@ self.onmessage=async({data})=>{try{
     if(!columns.length){await it.return();continue}
    }
    const family=alias(hdr,inv?["FAMILIA"]:["FAMILIARLN"]),sub=alias(hdr,["SUBCATEGORIA"]),brand=alias(hdr,["MARCAPRICE"]),art=alias(hdr,inv?["ID_ART","IDART"]:["IDART","ID_ART"]),shop=alias(hdr,["TIENDA"]);
-   recognized=true;let count=0,ol=false;
+   recognized=true;let count=0,ol=false,activeDays=new Set();
    for await(const [nr,r] of it){
     if(!Object.keys(r).length||!["OTROS","OTRAS LINEAS","OL"].includes(norm(r[family])))continue;
     if(!id(r[art])||!norm(r[shop])||norm(r[shop])==="-")fail("ID o tienda inválida: "+file.name+" / "+name+" fila "+nr);
     ol=true;const s=subcatPrice(r[sub]),b=brandPrice(r[brand]);
     if(inv){plus(agg,[cut,s,b],[num(r[ex]),0])}
-    else for(const [day,p,z] of columns){const pieces=num(r[p]),pesos=num(r[z]);if(pieces||pesos)plus(agg,[day,s,b],[pieces,pesos])}
+    else for(const [day,p,z] of columns){const pieces=num(r[p]),pesos=num(r[z]);if(pieces||pesos){plus(agg,[day,s,b],[pieces,pesos]);activeDays.add(day)}}
     if(++count%25000===0)say(file.name+" / "+name+" · "+count.toLocaleString("es-MX")+" filas OL");
    }
-   if(ol){hasOL=true;for(const day of inv?[cut]:columns.map(x=>x[0])){if(seenDates.has(day))fail("Fecha OL repetida entre archivos u hojas: "+day);seenDates.add(day);scope[day]=(file.name+" / "+name).slice(0,500)}}
+   if(ol){hasOL=true;for(const day of inv?[cut]:columns.map(x=>x[0]).filter(d=>activeDays.has(d))){if(seenDates.has(day))fail("Fecha OL repetida entre archivos u hojas: "+day);seenDates.add(day);scope[day]=(file.name+" / "+name).slice(0,500)}}
   }
   if(!recognized||!hasOL)fail("No se encontró detalle de Otras Líneas en "+file.name);
  }
