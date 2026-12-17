@@ -304,6 +304,7 @@ def period_pdf(blocks,sub,detail=False):
     from reportlab.lib import colors
     from reportlab.platypus import SimpleDocTemplate,Table,TableStyle,Paragraph,Spacer,KeepTogether
     from reportlab.lib.pagesizes import A4
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
     from xml.sax.saxutils import escape
     if len(blocks)==1:
@@ -329,11 +330,15 @@ def period_pdf(blocks,sub,detail=False):
             col+=span
         data[2]+=[HEAD[k] for k in keys]
         for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),cell),*[fmt(v,k) for k,v in zip(keys,r[1:])]])
-        t=Table(data,colWidths=widths(keys),repeatRows=3,hAlign="LEFT")
+        col_widths=widths(keys)
+        t=Table(data,colWidths=col_widths,repeatRows=3,hAlign="LEFT")
         style=spans+[("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2),("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#274B73" if summary else "#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),8),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
         for i,r in enumerate(rows+[total],3):
             if r[0]=="LICENCIAS":style.append(("BACKGROUND",(0,i),(-1,i),colors.HexColor("#E4EDF8")))
             for j,(k,v) in enumerate(zip(keys,r[1:]),1):
+                font="Helvetica-Bold" if r is total else "Helvetica"
+                measured=stringWidth(fmt(v,k),font,8)
+                if measured>col_widths[j]-4:style.append(("FONTSIZE",(j,i),(j,i),8*(col_widths[j]-4)/measured))
                 if k in (3,6,9) and v is not None and v!=0:style.append(("TEXTCOLOR",(j,i),(j,i),colors.HexColor("#008044" if v>0 else "#C00000")))
         t.setStyle(TableStyle(style))
         if len(rows)<=15:story.append(KeepTogether([t,Spacer(1,9)]))
