@@ -1,0 +1,283 @@
+"""Reporte histórico OL por Marca Price. Base privada independiente, sin duplicar
+ni sustituir ventas o existencias de los demás reportes."""
+from calendar import monthrange
+from contextlib import closing
+from datetime import date
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import urlencode
+import json,math,re,sqlite3,shutil,unicodedata
+from fastapi import Request,HTTPException
+from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
+from reportes_posicionamiento_metas import SUBS,ORDER
+from reportes_convertidor_web import WORKER
+
+URL="/reportes-comerciales/cobijas"
+API="/api/reportes-comerciales/cobijas"
+DEFAULT="COBIJA/COLCHA/COBERTOR"
+MONTHS={9:"Septiembre",10:"Octubre",11:"Noviembre",12:"Diciembre"}
+HEAD=["Marca Price","2025","2026","% Var.","2025","2026","% Var.","2025","2026","% Var."]
+MAX=12*1024*1024
+def norm(x):
+    return " ".join(unicodedata.normalize("NFKD",str(x or "")).encode("ascii","ignore").decode().upper().split())
+def subcategory(x):
+    s=norm(x)
+    if re.search(r"\b(COBIJAS?|COBERTORES?|COLCHAS?)\b",s):return DEFAULT
+    if s in ("PERFUME","PERFUMES","PERFUMERIA","SET DE PERFUMERIA"):return "FRAGANCIA"
+    return SUBS.get(s,s or "SIN SUBCATEGORIA")
+def brand(x):
+    s=norm(x)
+    if "DISNEY" in s:return "DISNEY"
+    if re.search(r"\bLOONEY\s*[- ]?\s*TUNES\b",s):return "LOONEY TUNES"
+    return s if s not in ("","-","—","S/M","SIN MARCA") else "SIN MARCA PRICE"
+def valid_day(s):
+    d=date.fromisoformat(s)
+    if d.isoformat()!=s or d.year not in (2025,2026) or d.month not in MONTHS:raise ValueError("Fecha fuera de septiembre a diciembre 2025/2026")
+    return d
+def connect(path,write=False):
+    if write:
+        path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        db=sqlite3.connect(path,timeout=12)
+        db.executescript("CREATE TABLE IF NOT EXISTS scope(kind TEXT,day TEXT,source TEXT,PRIMARY KEY(kind,day));CREATE TABLE IF NOT EXISTS amounts(kind TEXT,day TEXT,subcat TEXT,brand TEXT,pieces REAL NOT NULL,pesos REAL NOT NULL,PRIMARY KEY(kind,day,subcat,brand)) WITHOUT ROWID;")
+        return db
+    return sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)
+def save(path,data,replace):
+    kind=data["kind"];scope=data["scope"];rows=data["rows"]
+    if kind not in ("i","v") or not isinstance(scope,dict) or not 1<=len(scope)<=244 or not isinstance(rows,list) or len(rows)>150000:raise ValueError("Paquete inválido")
+    for day,source in scope.items():
+        d=valid_day(day)
+        if kind=="i" and d.day>7:raise ValueError("Existencia: se requiere corte de inicio de mes (día 1 a 7)")
+        if not isinstance(source,str) or not source or len(source)>500:raise ValueError("Origen inválido")
+    clean={}
+    for row in rows:
+        if not isinstance(row,list) or len(row)!=5:raise ValueError("Fila inválida")
+        day,s,b,p,z=row
+        if day not in scope or not isinstance(s,str) or not isinstance(b,str) or max(len(s),len(b))>200 or any(type(x) not in (int,float) or not math.isfinite(x) or abs(x)>1e14 for x in (p,z)):raise ValueError("Importes o dimensiones inválidos")
+        key=(day,subcategory(s),brand(b))
+        old=clean.setdefault(key,[0,0]);old[0]+=p;old[1]+=z
+    if not clean:raise ValueError("Sin filas de Otras Líneas para incorporar")
+    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if shutil.disk_usage(path.parent).free<220*1024*1024:raise ValueError("Espacio insuficiente; base existente conservada")
+    with closing(connect(path,True)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        for day in scope:
+            if db.execute("SELECT 1 FROM scope WHERE kind=? AND day=?",(kind,day)).fetchone() and not replace:raise ValueError("Fecha "+day+" ya cargada; autoriza reemplazo")
+        for day,src in scope.items():
+            db.execute("DELETE FROM amounts WHERE kind=? AND day=?",(kind,day))
+            db.execute("INSERT OR REPLACE INTO scope VALUES(?,?,?)",(kind,day,src))
+        db.executemany("INSERT INTO amounts VALUES(?,?,?,?,?,?)",[(kind,*k,*v) for k,v in clean.items()])
+        db.commit()
+    return {"fechas":len(scope),"filas":len(clean)}
+def var(a,b):return b/a-1 if a not in (None,0) and b is not None else None
+def group(db,kind,start,end,sub):
+    return {b:(p,z) for b,p,z in db.execute("SELECT brand,SUM(pieces),SUM(pesos) FROM amounts WHERE kind=? AND day BETWEEN ? AND ? AND subcat=? GROUP BY brand",(kind,start,end,sub))}
+def month_data(db,m,sub):
+    dates={k:{r[0] for r in db.execute("SELECT day FROM scope WHERE kind=?",(k,))} for k in ("i","v")} if db else {"i":set(),"v":set()}
+    cuts={};days={}
+    for y in (2025,2026):
+        prefix=f"{y}-{m:02d}-";xs=sorted(x for x in dates["i"] if x.startswith(prefix))
+        cuts[y]=xs[0] if xs else None
+        ds={int(x[-2:]) for x in dates["v"] if x.startswith(prefix)}
+        n=0
+        while n+1 in ds:n+=1
+        days[y]=n
+    # Si el mes actual está incompleto, compara sólo los mismos días consecutivos.
+    n=min(days.values());inv={};sales={}
+    for y in (2025,2026):
+        inv[y]=group(db,"i",cuts[y],cuts[y],sub) if cuts[y] else None
+        # Si ambos años tienen datos, alinea el corte. Si falta uno, muestra el otro sin variación.
+        through=n or days[y]
+        a=f"{y}-{m:02d}-01";b=f"{y}-{m:02d}-{through:02d}"
+        sales[y]=group(db,"v",a,b,sub) if through else None
+    brands=sorted(set().union(*(set(x or {}) for x in (*inv.values(),*sales.values()))),key=lambda b:(0 if b=="DISNEY" else 1 if b=="LOONEY TUNES" else 2,b))
+    def pick(d,b,i):return None if d is None else d.get(b,(0,0))[i]
+    rows=[]
+    for b in brands:
+        x=[pick(inv[2025],b,0),pick(inv[2026],b,0),pick(sales[2025],b,0),pick(sales[2026],b,0),pick(sales[2025],b,1),pick(sales[2026],b,1)]
+        rows.append([b,*[v for i in (0,2,4) for v in (x[i],x[i+1],var(x[i],x[i+1]))]])
+    totals=[]
+    for j,d in enumerate((inv[2025],inv[2026],sales[2025],sales[2026],sales[2025],sales[2026])):
+        totals.append(sum(v[0 if j<4 else 1] for v in d.values()) if d is not None else None)
+    total=["TOTAL",*[v for i in (0,2,4) for v in (totals[i],totals[i+1],var(totals[i],totals[i+1]))]]
+    note="Existencia inicial: "+ " | ".join(str(y)+": "+(cuts[y] or "pendiente") for y in (2025,2026))
+    note+=" · Venta: "+("días 1–"+str(n)+" en ambos años" if n else "sin comparativo; "+ " / ".join(str(y)+": "+str(days[y])+" días consecutivos" for y in (2025,2026)))
+    if n and n<monthrange(2026,m)[1]:note+=" (parcial)"
+    return rows,total,note
+def all_options(db,central):
+    opts={DEFAULT,*ORDER}
+    if db:opts.update(x[0] for x in db.execute("SELECT DISTINCT subcat FROM amounts"))
+    if central.is_file():
+        try:
+            with closing(sqlite3.connect(central.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as c:
+                opts.update(subcategory(x[0]) for x in c.execute("SELECT DISTINCT subcat FROM v WHERE familia='OTROS' UNION SELECT DISTINCT subcat FROM i WHERE familia='OTROS'"))
+        except sqlite3.Error:pass
+    return [DEFAULT,*[x for x in ORDER if x!=DEFAULT],*sorted(opts-{DEFAULT,*ORDER})]
+def fmt(v,j):
+    if v is None:return "—"
+    if j in (3,6,9):return f"{v:.1%}"
+    if j in (7,8):return f"\${v:,.0f}"
+    return f"{v:,.0f}"
+def table_html(rows,total,note,e):
+    s='<p class=muted>'+e(note)+'</p><div class=cob-scroll><table class=cob-table><thead><tr><th rowspan=2>Marca Price</th><th colspan=3>Existencia Pzs.</th><th colspan=3>Venta Pzs.</th><th colspan=3>Venta $</th></tr><tr>'+''.join('<th>'+h+'</th>' for h in HEAD[1:])+'</tr></thead><tbody>'
+    for row in rows+[total]:
+        s+='<tr class="'+('total' if row is total else '')+'"><td>'+e(row[0])+'</td>'
+        for j,v in enumerate(row[1:],1):
+            color=('up' if v>0 else 'down' if v<0 else '') if v is not None and j in (3,6,9) else ''
+            s+='<td class="'+color+'">'+e(fmt(v,j))+'</td>'
+        s+='</tr>'
+    return s+'</tbody></table></div>'
+def excel(blocks,sub):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font,PatternFill,Alignment,Border,Side
+    from openpyxl.utils import get_column_letter
+    from openpyxl.formatting.rule import CellIsRule
+    wb=Workbook();wb.remove(wb.active)
+    for m,rows,total,note in blocks:
+        ws=wb.create_sheet(MONTHS[m]);ws.merge_cells("A1:J1");ws["A1"]=f"REPORTE DE COBIJAS · {sub} · {MONTHS[m]} 2025 / 2026";ws.merge_cells("A2:J2");ws["A2"]=note
+        ws.merge_cells("A3:A4");ws["A3"]="Marca Price"
+        for a,b,label in ((2,4,"Existencia Pzs."),(5,7,"Venta Pzs."),(8,10,"Venta $")):ws.merge_cells(start_row=3,start_column=a,end_row=3,end_column=b);ws.cell(3,a,label)
+        for j,h in enumerate(HEAD[1:],2):ws.cell(4,j,h)
+        for i,r in enumerate(rows+[total],5):
+            for j,v in enumerate(r,1):
+                c=ws.cell(i,j)
+                if j in (4,7,10):
+                    x=get_column_letter(j-2)+str(i);y=get_column_letter(j-1)+str(i);c.value=f'=IF(AND(ISNUMBER({x}),ISNUMBER({y}),{x}<>0),{y}/{x}-1,"")';c.number_format="0.0%"
+                else:
+                    c.value=v
+                    if isinstance(v,str):c.data_type="s"
+                    if j>1:c.number_format='"$"#,##0' if j in (8,9) else '#,##0'
+                c.alignment=Alignment(horizontal="left" if j==1 else "right",vertical="center")
+                c.border=Border(bottom=Side(style="thin",color="D5DFEA"))
+                if r is total:c.fill=PatternFill("solid",fgColor="DCE6F1");c.font=Font(bold=True,color="17365D")
+        for row in ws.iter_rows(min_row=1,max_row=4,max_col=10):
+            for c in row:
+                c.fill=PatternFill("solid",fgColor="17365D" if c.row!=2 else "E9EFF5")
+                c.font=Font(bold=c.row!=2,color="FFFFFF" if c.row!=2 else "17365D",size=11)
+                c.alignment=Alignment(horizontal="center",vertical="center",wrap_text=True)
+        ws.column_dimensions["A"].width=30
+        for j in range(2,11):ws.column_dimensions[get_column_letter(j)].width=17 if j in (8,9) else 13
+        ws.row_dimensions[1].height=25;ws.row_dimensions[2].height=27;ws.row_dimensions[3].height=23;ws.row_dimensions[4].height=22
+        for c in ("D","G","J"):
+            rg=f"{c}5:{c}{5+len(rows)}"
+            ws.conditional_formatting.add(rg,CellIsRule(operator="greaterThan",formula=["0"],font=Font(color="008044")))
+            ws.conditional_formatting.add(rg,CellIsRule(operator="lessThan",formula=["0"],font=Font(color="C00000")))
+        ws.freeze_panes="B5";ws.print_title_rows="1:4";ws.sheet_view.showGridLines=False
+        ws.sheet_properties.pageSetUpPr.fitToPage=True;ws.page_setup.orientation="landscape";ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0
+    out=BytesIO();wb.save(out);wb.close();return out.getvalue()
+def pdf(blocks,sub):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape,A4
+    from reportlab.platypus import SimpleDocTemplate,Table,TableStyle,Paragraph,Spacer,PageBreak
+    from reportlab.lib.styles import getSampleStyleSheet
+    from xml.sax.saxutils import escape
+    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=landscape(A4),leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);story=[];styles=getSampleStyleSheet()
+    for m,rows,total,note in blocks:
+        if story:story.append(PageBreak())
+        story.append(Paragraph(escape(f"Reporte de Cobijas · {sub} · {MONTHS[m]} 2025 / 2026"),styles["Heading2"]))
+        story.append(Paragraph(escape(note),styles["Normal"]));story.append(Spacer(1,10))
+        data=[["Marca Price","Existencia Pzs.","","","Venta Pzs.","","","Venta $","",""],["",*HEAD[1:]]]+[[Paragraph(escape(r[0]),styles["Normal"]),*[fmt(v,j) for j,v in enumerate(r[1:],1)]] for r in rows+[total]]
+        t=Table(data,colWidths=[160]+[69]*9,repeatRows=2)
+        style=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(3,0)),("SPAN",(4,0),(6,0)),("SPAN",(7,0),(9,0)),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#17365D")),("TEXTCOLOR",(0,0),(-1,1),colors.white),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),9),("ALIGN",(1,0),(-1,1),"CENTER"),("ALIGN",(1,2),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LINEBELOW",(0,1),(-1,-1),.35,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
+        for i,r in enumerate(rows+[total],2):
+            for j in (3,6,9):
+                if r[j] is not None and r[j]!=0:style.append(("TEXTCOLOR",(j,i),(j,i),colors.HexColor("#008044" if r[j]>0 else "#C00000")))
+        t.setStyle(TableStyle(style));story.append(t)
+    doc.build(story);return out.getvalue()
+def install(m,auth,layout,e):
+    root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente";path=root/"cobijas"/"historico.sqlite";central=root/"agregado.sqlite"
+    from reportes_privados_integracion import write_block
+    def query(month,sub):
+        if month not in (0,*MONTHS):raise HTTPException(422,"Mes inválido")
+        sub=subcategory(sub)
+        with closing(connect(path)) if path.is_file() else _empty() as db:
+            opts=all_options(db,central)
+            if sub not in opts:raise HTTPException(422,"Subcategoría inválida")
+            blocks=[(n,*month_data(db,n,sub)) for n in (MONTHS if month==0 else [month])]
+            scope={(k,d):src for k,d,src in db.execute("SELECT kind,day,source FROM scope")} if db else {}
+        return opts,blocks,scope
+    @m.app.get(URL,include_in_schema=False)
+    def page(request:Request,mes:int=9,subcat:str=DEFAULT):
+        u=auth(m,request);opts,blocks,scope=query(mes,subcat);subcat=subcategory(subcat)
+        month_opts=''.join(f'<option value="{n}"'+(' selected' if n==mes else '')+'>'+e(label)+'</option>' for n,label in [*MONTHS.items(),(0,"Todos los meses")])
+        options=''.join('<option value="'+e(x)+'"'+(' selected' if x==subcat else '')+'>'+e("Perfumes / Fragancia" if x=="FRAGANCIA" else x)+'</option>' for x in opts)
+        params=e(urlencode(dict(mes=mes,subcat=subcat)))
+        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><label>Mes<select name=mes onchange="this.form.submit()">'+month_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a></form>'
+        body+='<p class=muted>Otras Líneas · Marca Price · Disney agrupado, Looney Tunes independiente · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}</style>'
+        for month,rows,total,note in blocks:
+            body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e)
+        if not write_block(u):
+            body+='<details class=panel'+(' open' if not scope else '')+'><summary><b>Cargar histórico por subcategoría y Marca Price</b></summary><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
+            for n,label in MONTHS.items():
+                body+='<tr><td>'+label+'</td>'
+                for k,y in (("i",2025),("i",2026),("v",2025),("v",2026)):
+                    ds=sorted(d for kind,d in scope if kind==k and d.startswith(f"{y}-{n:02d}-"))
+                    body+='<td>'+e((ds[0] if k=="i" else str(len(ds))+" / "+str(monthrange(y,n)[1])+" días") if ds else "Pendiente")+'</td>'
+                body+='</tr>'
+            body+='</table></div>'+PANEL+'</details>'
+        return layout("Reporte de Cobijas",body)
+    @m.app.get(URL+"/archivo",include_in_schema=False)
+    def export(request:Request,mes:int=9,subcat:str=DEFAULT,formato:str="xlsx"):
+        auth(m,request);_,blocks,_=query(mes,subcat)
+        if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
+        name=f"REPORTE_COBIJAS_{mes or 'TODOS'}_2025_2026.{formato}"
+        raw=(excel if formato=="xlsx" else pdf)(blocks,subcategory(subcat))
+        return Response(raw,media_type="application/pdf" if formato=="pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="{name}"'})
+    @m.app.get(API+"/worker",include_in_schema=False)
+    def worker(request:Request):
+        auth(m,request,True);return Response(WORKER.split("self.onmessage=async")[0]+JS,media_type="application/javascript",headers={"Cache-Control":"no-store"})
+    @m.app.post(API+"/cargar")
+    async def upload(request:Request,reemplazar:bool=False):
+        auth(m,request,True)
+        if request.headers.get("origin","").rstrip("/")!="https://operaciones-ropa.onrender.com":raise HTTPException(403,"Origen no autorizado")
+        raw=bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw)>MAX:raise HTTPException(413,"Paquete máximo 12 MB; divide por meses")
+        try:return await run_in_threadpool(save,path,json.loads(raw),reemplazar)
+        except (ValueError,TypeError,KeyError,IndexError,sqlite3.Error) as ex:raise HTTPException(422,str(ex)[:200])
+from contextlib import contextmanager
+@contextmanager
+def _empty():yield None
+PANEL=r"""<form id=cob-form class=filters><label>Fuente<select id=cob-kind><option value=i>Existencias de inicio de mes</option><option value=v>Ventas diarias 2025 / 2026</option></select></label><label>Excel originales<input type=file id=cob-files accept=".xlsx" multiple required></label><div id=cob-dates></div><label><input type=checkbox id=cob-replace> Autorizar reemplazar fechas ya cargadas</label><button>Validar e incorporar</button></form><p id=cob-status role=status></p><script>
+(()=>{const f=document.getElementById('cob-form'),kind=document.getElementById('cob-kind'),files=document.getElementById('cob-files'),dates=document.getElementById('cob-dates'),status=document.getElementById('cob-status');function render(){dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-09-01';d.max='2026-12-07';d.required=true;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;f.onsubmit=e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;status.textContent='Leyendo archivos…';const worker=new Worker('/api/reportes-comerciales/cobijas/worker');const done=()=>{worker.terminate();b.disabled=false};worker.onerror=()=>{status.textContent='No se pudo iniciar el convertidor';done()};worker.onmessage=async({data:d})=>{if(d.type==='progress'){status.textContent=d.message;return}try{if(d.type==='error')throw Error(d.message);const r=await fetch('/api/reportes-comerciales/cobijas/cargar?reemplazar='+document.getElementById('cob-replace').checked,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d.result)});const j=await r.json();if(!r.ok)throw Error(j.detail||'Carga rechazada');status.textContent=j.fechas+' fechas incorporadas';location.reload()}catch(ex){status.textContent=ex.message}finally{done()}};worker.postMessage({kind:kind.value,files:[...files.files],cuts:[...dates.querySelectorAll('input')].map(x=>x.value)})}})();
+</script>"""
+JS=r"""
+const brandPrice=x=>{let s=norm(x);if(s.includes("DISNEY"))return "DISNEY";if(/LOONEY\s*[- ]?\s*TUNES/.test(s))return "LOONEY TUNES";return ["","-","—","S/M","SIN MARCA"].includes(s)?"SIN MARCA PRICE":s};
+const subcatPrice=x=>{let s=norm(x);if(/\b(COBIJAS?|COBERTORES?|COLCHAS?)\b/.test(s))return "COBIJA/COLCHA/COBERTOR";if(["BOLSA","BOLSA LICENCIA","BACKPACK","BACK PACK"].includes(s))return "BOLSA/MOCHILA";if(["FRAGANCIA","BODY","SET DE FRAGANCIA","SET DE FRAGANCIAS","SET DE PERFUME","SET DE PERFUMES","PERFUME","PERFUMES","PERFUMERIA","SET DE PERFUMERIA"].includes(s))return "FRAGANCIA";return s||"SIN SUBCATEGORIA"};
+function alias(h,names){let matches=Object.keys(h).filter(k=>names.includes(norm(h[k]).replace(/\s/g,"")));if(matches.length!==1)fail("Falta o se repite columna: "+names.join(" / "));return matches[0]}
+function historical(d){return dateOk(d)&&/^202[56]-(09|10|11|12)-/.test(d)}
+self.onmessage=async({data})=>{try{
+ const {kind,files,cuts}=data,inv=kind==="i";if(!["i","v"].includes(kind)||!files.length||files.some(f=>!/\.xlsx$/i.test(f.name)))fail("Selecciona Excel .xlsx");
+ if(files.reduce((n,f)=>n+f.size,0)>800*1024*1024)fail("Divide la carga en archivos de hasta 800 MB en total");
+ const agg=new Map(),scope={},seenDates=new Set();
+ for(let fi=0;fi<files.length;fi++){
+  const file=files[fi],cut=cuts[fi];if(inv&&(!historical(cut)||Number(cut.slice(-2))>7))fail("Asigna corte real de inicio de mes (1 a 7) a "+file.name);
+  const b=await book(file);let recognized=false,hasOL=false;
+  for(const name of b.sheets.keys()){
+   const it=b.rows(name),first=await it.next();if(first.done)continue;let h1=first.value[1],hdr=h1;
+   if(!inv){const next=await it.next();if(next.done)continue;hdr=next.value[1]}
+   if(!Object.values(hdr).some(v=>norm(v)===(inv?"EXISTENCIA TIENDA":"FAMILIA RLN"))){await it.return();continue}
+   let columns=[],ex=null;
+   if(inv){ex=col(hdr,"Existencia Tienda")}else{
+    const days=new Map();for(const [c,v] of Object.entries(h1)){let d=dateSerial(v);if(historical(d)){if(!days.has(d))days.set(d,[]);days.get(d).push(c)}}
+    for(const [day,cs] of days){let p=cs.filter(c=>norm(hdr[c])==="VENTAS NETA PZS"),z=cs.filter(c=>norm(hdr[c])==="VENTA NETA EN $");if(p.length!==1||z.length!==1)fail("Faltan ventas netas diarias del "+day);columns.push([day,p[0],z[0]])}
+    if(!columns.length){await it.return();continue}
+   }
+   const family=alias(hdr,inv?["FAMILIA"]:["FAMILIARLN"]),sub=alias(hdr,["SUBCATEGORIA"]),brand=alias(hdr,["MARCAPRICE"]),art=alias(hdr,inv?["ID_ART","IDART"]:["IDART","ID_ART"]),shop=alias(hdr,["TIENDA"]);
+   recognized=true;let count=0,ol=false;
+   for await(const [nr,r] of it){
+    if(!Object.keys(r).length||!["OTROS","OTRAS LINEAS","OL"].includes(norm(r[family])))continue;
+    if(!id(r[art])||!norm(r[shop])||norm(r[shop])==="-")fail("ID o tienda inválida: "+file.name+" / "+name+" fila "+nr);
+    ol=true;const s=subcatPrice(r[sub]),b=brandPrice(r[brand]);
+    if(inv){plus(agg,[cut,s,b],[num(r[ex]),0])}
+    else for(const [day,p,z] of columns){const pieces=num(r[p]),pesos=num(r[z]);if(pieces||pesos)plus(agg,[day,s,b],[pieces,pesos])}
+    if(++count%25000===0)say(file.name+" / "+name+" · "+count.toLocaleString("es-MX")+" filas OL");
+   }
+   if(ol){hasOL=true;for(const day of inv?[cut]:columns.map(x=>x[0])){if(seenDates.has(day))fail("Fecha OL repetida entre archivos u hojas: "+day);seenDates.add(day);scope[day]=(file.name+" / "+name).slice(0,500)}}
+  }
+  if(!recognized||!hasOL)fail("No se encontró detalle de Otras Líneas en "+file.name);
+ }
+ const rows=[...agg].map(([k,v])=>[...JSON.parse(k),...v]);if(!rows.length)fail("Sin movimientos o existencias OL");postMessage({type:"done",result:{kind,scope,rows}});
+}catch(e){postMessage({type:"error",message:String(e.message||e)})}};
+"""
