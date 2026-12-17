@@ -195,12 +195,12 @@ def period_matrix(blocks,detail=False):
             ordered.extend(sorted((n for n in names if n.startswith("    ↳ ")),key=lambda n:sales_order(period_row(n))))
     def flatten(name):return [name,*[v for i in range(len(blocks)) for v in month_row(i,name)[1:]],*period_row(name)[1:]]
     return [flatten(n) for n in ordered],flatten("TOTAL")
-def period_sections(blocks,detail=False):
+def period_sections(blocks,detail=False,months_per_block=2):
     # El ranking y las marcas son comunes a todas las tablas del periodo.
     rows,total=period_matrix(blocks,detail)
     sections=[]
-    for start in range(0,len(blocks),2):
-        end=min(start+2,len(blocks))
+    for start in range(0,len(blocks),months_per_block):
+        end=min(start+months_per_block,len(blocks))
         labels=[MONTHS[blocks[i][0]] for i in range(start,end)]
         keys=list(range(1,10))*len(labels)
         def project(r):return [r[0],*r[1+start*9:1+end*9]]
@@ -302,14 +302,24 @@ def period_excel(blocks,sub,detail=False):
     out=BytesIO();wb.save(out);wb.close();return out.getvalue()
 def period_pdf(blocks,sub,detail=False):
     from reportlab.lib import colors
-    from reportlab.platypus import SimpleDocTemplate,Table,TableStyle,Paragraph,Spacer
-    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate,Table,TableStyle,Paragraph,Spacer,KeepTogether
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
     from xml.sax.saxutils import escape
-    sections=period_sections(blocks,detail)
-    def widths(keys):return [135]+[67 if k in (7,8) else 44 if k in (3,6,9) else 43 for k in keys]
-    pagewidth=max(sum(widths(sec[2])) for sec in sections)+60
-    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=(pagewidth,595),leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);styles=getSampleStyleSheet()
-    story=[Paragraph(escape(f"Reporte de Cobijas · {sub} · {MONTHS[blocks[0][0]]} a {MONTHS[blocks[-1][0]]} · 2025 vs 2026"),styles["Heading2"]),Paragraph(escape(PERIOD_NOTE),styles["Normal"]),Spacer(1,8)]
+    if len(blocks)==1:
+        m,rows,total,note=blocks[0]
+        sections=[(MONTHS[m],[MONTHS[m]],list(range(1,10)),rows,total,False)]
+    else:
+        sections=period_sections(blocks,detail,months_per_block=1)
+    def widths(keys):
+        return [108]+([64,64,64,81,81,63] if len(keys)==6 else [42,42,43,42,42,43,60,60,43])
+    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);styles=getSampleStyleSheet()
+    cell=ParagraphStyle("CobijaMarca",parent=styles["Normal"],fontSize=8,leading=9.5)
+    note_style=ParagraphStyle("CobijaNota",parent=styles["Normal"],fontSize=7.5,leading=9,spaceAfter=2)
+    title=f"Reporte de Cobijas · {sub} · {MONTHS[blocks[0][0]]}"+(f" a {MONTHS[blocks[-1][0]]}" if len(blocks)>1 else "")+" · 2025 vs 2026"
+    story=[Paragraph(escape(title),styles["Heading2"])]
+    if len(blocks)>1:story.append(Paragraph("Total periodo: ventas acumuladas de los meses disponibles; variación sólo con cobertura comparable.",note_style))
+    story.append(Spacer(1,6))
     for title,labels,keys,rows,total,summary in sections:
         data=[["Marca Price"],[""],[""]];spans=[("SPAN",(0,0),(0,2))];col=1
         for label,metrics in section_groups(labels,summary):
@@ -318,15 +328,17 @@ def period_pdf(blocks,sub,detail=False):
                 data[1]+=[metric,"",""];k=col+j*3;spans.append(("SPAN",(k,1),(k+2,1)))
             col+=span
         data[2]+=[HEAD[k] for k in keys]
-        for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),styles["Normal"]),*[fmt(v,k) for k,v in zip(keys,r[1:])]])
+        for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),cell),*[fmt(v,k) for k,v in zip(keys,r[1:])]])
         t=Table(data,colWidths=widths(keys),repeatRows=3,hAlign="LEFT")
         style=spans+[("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2),("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#274B73" if summary else "#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),8),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
         for i,r in enumerate(rows+[total],3):
             if r[0]=="LICENCIAS":style.append(("BACKGROUND",(0,i),(-1,i),colors.HexColor("#E4EDF8")))
             for j,(k,v) in enumerate(zip(keys,r[1:]),1):
                 if k in (3,6,9) and v is not None and v!=0:style.append(("TEXTCOLOR",(j,i),(j,i),colors.HexColor("#008044" if v>0 else "#C00000")))
-        t.setStyle(TableStyle(style));story.append(t);story.append(Spacer(1,12))
-    for m,_,_,note in blocks:story.append(Paragraph(escape(MONTHS[m]+": "+note),styles["Normal"]))
+        t.setStyle(TableStyle(style))
+        if len(rows)<=15:story.append(KeepTogether([t,Spacer(1,9)]))
+        else:story.extend([t,Spacer(1,9)])
+    for m,_,_,note in blocks:story.append(Paragraph(escape(MONTHS[m]+": "+note),note_style))
     doc.build(story);return out.getvalue()
 
 def all_options(db,central):
@@ -396,24 +408,8 @@ def excel(blocks,sub):
         ws.sheet_properties.pageSetUpPr.fitToPage=True;ws.page_setup.orientation="landscape";ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0
     out=BytesIO();wb.save(out);wb.close();return out.getvalue()
 def pdf(blocks,sub):
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import landscape,A4
-    from reportlab.platypus import SimpleDocTemplate,Table,TableStyle,Paragraph,Spacer,PageBreak
-    from reportlab.lib.styles import getSampleStyleSheet
-    from xml.sax.saxutils import escape
-    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=landscape(A4),leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);story=[];styles=getSampleStyleSheet()
-    for m,rows,total,note in blocks:
-        if story:story.append(PageBreak())
-        story.append(Paragraph(escape(f"Reporte de Cobijas · {sub} · {MONTHS[m]} 2025 / 2026"),styles["Heading2"]))
-        story.append(Paragraph(escape(note),styles["Normal"]));story.append(Spacer(1,10))
-        data=[["Marca Price","Existencia Pzs.","","","Venta Pzs.","","","Venta $","",""],["",*HEAD[1:]]]+[[Paragraph(escape(r[0]),styles["Normal"]),*[fmt(v,j) for j,v in enumerate(r[1:],1)]] for r in rows+[total]]
-        t=Table(data,colWidths=[160]+[69]*9,repeatRows=2)
-        style=[("SPAN",(0,0),(0,1)),("SPAN",(1,0),(3,0)),("SPAN",(4,0),(6,0)),("SPAN",(7,0),(9,0)),("BACKGROUND",(0,0),(-1,1),colors.HexColor("#17365D")),("TEXTCOLOR",(0,0),(-1,1),colors.white),("FONTNAME",(0,0),(-1,1),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),9),("ALIGN",(1,0),(-1,1),"CENTER"),("ALIGN",(1,2),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("LINEBELOW",(0,1),(-1,-1),.35,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
-        for i,r in enumerate(rows+[total],2):
-            for j in (3,6,9):
-                if r[j] is not None and r[j]!=0:style.append(("TEXTCOLOR",(j,i),(j,i),colors.HexColor("#008044" if r[j]>0 else "#C00000")))
-        t.setStyle(TableStyle(style));story.append(t)
-    doc.build(story);return out.getvalue()
+    return period_pdf(blocks,sub)
+
 def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente";path=root/"cobijas"/"historico.sqlite";central=root/"agregado.sqlite"
     from reportes_privados_integracion import write_block
