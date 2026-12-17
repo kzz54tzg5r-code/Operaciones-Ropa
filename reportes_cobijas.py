@@ -167,7 +167,7 @@ def month_data(db,m,sub,detail=False):
     if n and n<monthrange(2026,m)[1]:note+=" (parcial)"
     return license_rows(rows,detail),total,note
 # Vista horizontal: una fila por marca y nueve medidas por mes.
-PERIOD_NOTE="Total periodo: existencia inicial del primer mes (no acumulable); ventas sumadas de los meses disponibles. La variación de ventas se calcula sólo si coinciden los meses con datos en ambos años."
+PERIOD_NOTE="Meses de dos en dos. Total periodo: sólo ventas acumuladas de los meses disponibles. La variación de ventas se calcula sólo si coinciden los meses con datos en ambos años."
 VALUE_COLS=(1,2,4,5,7,8)
 def period_matrix(blocks,detail=False):
     maps=[{r[0]:r for r in rows} for _,rows,_,_ in blocks]
@@ -195,73 +195,95 @@ def period_matrix(blocks,detail=False):
             ordered.extend(sorted((n for n in names if n.startswith("    ↳ ")),key=lambda n:sales_order(period_row(n))))
     def flatten(name):return [name,*[v for i in range(len(blocks)) for v in month_row(i,name)[1:]],*period_row(name)[1:]]
     return [flatten(n) for n in ordered],flatten("TOTAL")
-def period_labels(blocks):
-    return [MONTHS[b[0]] for b in blocks]+["TOTAL PERIODO"]
+def period_sections(blocks,detail=False):
+    # El ranking y las marcas son comunes a todas las tablas del periodo.
+    rows,total=period_matrix(blocks,detail)
+    sections=[]
+    for start in range(0,len(blocks),2):
+        end=min(start+2,len(blocks))
+        labels=[MONTHS[blocks[i][0]] for i in range(start,end)]
+        keys=list(range(1,10))*len(labels)
+        def project(r):return [r[0],*r[1+start*9:1+end*9]]
+        sections.append((" y ".join(labels),labels,keys,[project(r) for r in rows],project(total),False))
+    def summary(r):return [r[0],*r[-6:]]
+    sections.append(("Total periodo",["TOTAL PERIODO"],[4,5,6,7,8,9],[summary(r) for r in rows],summary(total),True))
+    return sections
+def section_groups(labels,summary):
+    return [(label,("Venta Pzs.","Venta $") if summary else ("Exist. Pzs.","Venta Pzs.","Venta $")) for label in labels]
 def period_html(blocks,e,detail_url,detail):
-    rows,total=period_matrix(blocks,detail);labels=period_labels(blocks)
     s='<p class=muted>'+e(PERIOD_NOTE)+'</p><details style="margin:4px 0 8px"><summary>Fechas de corte y cobertura de ventas</summary>'+''.join('<p class=muted>'+e(MONTHS[m]+': '+note)+'</p>' for m,_,_,note in blocks)+'</details>'
-    s+='<style>.cob-wide{overflow:auto;max-height:68vh;margin:3px 0 8px}.cob-wide table{border-collapse:separate;border-spacing:0;width:max-content;min-width:0;font-size:10px;line-height:1.15;table-layout:fixed}.cob-wide th,.cob-wide td{padding:2px 3px!important;border-right:1px solid #c6d0de;border-bottom:1px solid #c6d0de;white-space:nowrap;font-size:10px;line-height:1.15}.cob-wide th{height:20px;box-sizing:border-box;background:#17365D;color:white;position:sticky;z-index:3;text-align:center}.cob-wide thead tr:nth-child(1) th{top:0}.cob-wide thead tr:nth-child(2) th{top:20px}.cob-wide thead tr:nth-child(3) th{top:40px}.cob-wide .brandcol{position:sticky;left:0;width:132px;min-width:132px;max-width:132px;white-space:normal;overflow-wrap:anywhere;text-align:left;z-index:2;background:#fff}.cob-wide th.brandcol{z-index:5;background:#17365D}.cob-wide td:not(.brandcol){min-width:0;text-align:right;font-variant-numeric:tabular-nums}.cob-wide .boundary{border-left:2px solid #71859c}.cob-wide .periodhead{background:#274b73}.cob-wide .periodcell{background:#edf2f7;font-weight:600}.cob-wide .total td{background:#dce6f1;font-weight:700}.cob-wide .license-group td{background:#e4edf8;font-weight:700}.cob-wide .license-child td.brandcol{padding-left:9px!important;color:#365477}.cob-wide .license-toggle{font-size:9px;margin-left:3px}.cob-wide .up{color:#008044}.cob-wide .down{color:#c00000}</style>'
-    s+='<div class=cob-wide><table><colgroup><col style="width:132px">'+''.join('<col style="width:'+str(w)+'px">' for _ in labels for w in (43,43,49,43,43,49,65,65,49))+'</colgroup><thead><tr><th class=brandcol rowspan=3>Marca Price</th>'+''.join('<th colspan=9 class="boundary '+('periodhead' if i==len(labels)-1 else '')+'">'+e(label)+'</th>' for i,label in enumerate(labels))+'</tr><tr>'
-    for i in range(len(labels)):
-        for j,label in enumerate(("Exist. inicial" if i==len(labels)-1 else "Exist. Pzs.","Venta Pzs.","Venta $")):
-            s+='<th colspan=3 class="'+('boundary ' if j==0 else '')+('periodhead' if i==len(labels)-1 else '')+'">'+label+'</th>'
-    s+='</tr><tr>'+''.join('<th class="'+('boundary ' if j==0 else '')+('periodhead' if i==len(labels)-1 else '')+'">'+h+'</th>' for i in range(len(labels)) for j,h in enumerate(HEAD[1:]))+'</tr></thead><tbody>'
-    for row in rows+[total]:
-        name=row[0];cls="total" if row is total else "license-group" if name=="LICENCIAS" else "license-child" if name.startswith("    ↳ ") else ""
-        label=e(name.strip())
-        if name=="LICENCIAS":label+=' <a class=license-toggle href="'+detail_url+'" aria-expanded="'+str(detail).lower()+'">'+('− Detalle' if detail else '+ Detalle')+'</a>'
-        s+='<tr class="'+cls+'"><td class=brandcol>'+label+'</td>'
-        for j,v in enumerate(row[1:]):
-            k=j%9+1;classes=[]
-            if k==1:classes.append("boundary")
-            if j//9==len(labels)-1:classes.append("periodcell")
-            if v is not None and k in (3,6,9) and v!=0:classes.append("up" if v>0 else "down")
-            s+='<td class="'+" ".join(classes)+'">'+e(fmt(v,k))+'</td>'
-        s+='</tr>'
-    return s+'</tbody></table></div>'
+    s+='<style>.cob-wide{overflow:auto;max-height:65vh;margin:3px 0 16px}.cob-wide table{border-collapse:separate;border-spacing:0;width:100%;min-width:0;font-size:11px;line-height:1.2;table-layout:fixed}.cob-wide th,.cob-wide td{padding:4px 4px!important;border-right:1px solid #c6d0de;border-bottom:1px solid #c6d0de;white-space:nowrap;font-size:11px;line-height:1.2}.cob-wide th{height:24px;box-sizing:border-box;background:#17365D;color:white;position:sticky;z-index:3;text-align:center}.cob-wide thead tr:nth-child(1) th{top:0}.cob-wide thead tr:nth-child(2) th{top:24px}.cob-wide thead tr:nth-child(3) th{top:48px}.cob-wide .brandcol{position:sticky;left:0;width:145px;min-width:145px;max-width:145px;white-space:normal;overflow-wrap:anywhere;text-align:left;z-index:2;background:#fff}.cob-wide th.brandcol{z-index:5;background:#17365D}.cob-wide td:not(.brandcol){text-align:right;font-variant-numeric:tabular-nums}.cob-wide .boundary{border-left:2px solid #71859c}.cob-wide .periodhead{background:#274b73}.cob-wide .periodcell{background:#edf2f7;font-weight:600}.cob-wide .total td{background:#dce6f1;font-weight:700}.cob-wide .license-group td{background:#e4edf8;font-weight:700}.cob-wide .license-child td.brandcol{padding-left:9px!important;color:#365477}.cob-wide .license-toggle{font-size:10px;margin-left:3px}.cob-wide .up{color:#008044}.cob-wide .down{color:#c00000}.cob-wide.cob-summary{max-width:100%}.cob-wide.cob-summary table{width:100%}</style>'
+    for title,labels,keys,rows,total,summary in period_sections(blocks,detail):
+        groups=section_groups(labels,summary);widths=[70 if k in (7,8) else 51 if k in (3,6,9) else 49 for k in keys]
+        s+='<div class="cob-wide'+(' cob-summary' if summary else '')+'"><table style="min-width:'+str(145+sum(widths))+'px"><colgroup><col style="width:145px">'+''.join('<col style="width:'+str(w)+'px">' for w in widths)+'</colgroup><thead><tr><th class=brandcol rowspan=3>Marca Price</th>'
+        for label,metrics in groups:s+='<th colspan="'+str(3*len(metrics))+'" class="boundary '+('periodhead' if summary else '')+'">'+e(label)+'</th>'
+        s+='</tr><tr>'
+        for label,metrics in groups:
+            for j,metric in enumerate(metrics):s+='<th colspan=3 class="'+('boundary ' if j==0 else '')+('periodhead' if summary else '')+'">'+metric+'</th>'
+        s+='</tr><tr>'+''.join('<th class="'+('boundary ' if j%(6 if summary else 9)==0 else '')+('periodhead' if summary else '')+'">'+HEAD[k]+'</th>' for j,k in enumerate(keys))+'</tr></thead><tbody>'
+        for row in rows+[total]:
+            name=row[0];cls="total" if row is total else "license-group" if name=="LICENCIAS" else "license-child" if name.startswith("    ↳ ") else ""
+            label=e(name.strip())
+            if name=="LICENCIAS":label+=' <a class=license-toggle href="'+detail_url+'" aria-expanded="'+str(detail).lower()+'">'+('− Detalle' if detail else '+ Detalle')+'</a>'
+            s+='<tr class="'+cls+'"><td class=brandcol>'+label+'</td>'
+            for j,(k,v) in enumerate(zip(keys,row[1:])):
+                classes=[]
+                if j%(6 if summary else 9)==0:classes.append("boundary")
+                if summary:classes.append("periodcell")
+                if v is not None and k in (3,6,9) and v!=0:classes.append("up" if v>0 else "down")
+                s+='<td class="'+" ".join(classes)+'">'+e(fmt(v,k))+'</td>'
+            s+='</tr>'
+        s+='</tbody></table></div>'
+    return s
 def period_excel(blocks,sub,detail=False):
     from openpyxl import Workbook
     from openpyxl.styles import Font,PatternFill,Alignment,Border,Side
     from openpyxl.utils import get_column_letter
     from openpyxl.formatting.rule import CellIsRule
-    rows,total=period_matrix(blocks,detail);labels=period_labels(blocks)
-    wb=Workbook();ws=wb.active;ws.title="Periodo";last=1+9*len(labels)
-    ws.merge_cells(start_row=1,start_column=1,end_row=1,end_column=last);ws.cell(1,1,f"REPORTE DE COBIJAS · {sub} · {labels[0]} a {labels[-2]} · 2025 vs 2026")
+    wb=Workbook();ws=wb.active;ws.title="Periodo";sections=period_sections(blocks,detail)
+    last=max(1+len(sec[2]) for sec in sections)
+    ws.merge_cells(start_row=1,start_column=1,end_row=1,end_column=last);ws.cell(1,1,f"REPORTE DE COBIJAS · {sub} · {MONTHS[blocks[0][0]]} a {MONTHS[blocks[-1][0]]} · 2025 vs 2026")
     ws.merge_cells(start_row=2,start_column=1,end_row=2,end_column=last);ws.cell(2,1,PERIOD_NOTE)
-    ws.merge_cells("A3:A5");ws["A3"]="Marca Price"
-    for i,label in enumerate(labels):
-        start=2+i*9
-        ws.merge_cells(start_row=3,start_column=start,end_row=3,end_column=start+8);ws.cell(3,start,label)
-        for k,h in enumerate(("Exist. inicial" if i==len(labels)-1 else "Exist. Pzs.","Venta Pzs.","Venta $")):
-            j=start+k*3;ws.merge_cells(start_row=4,start_column=j,end_row=4,end_column=j+2);ws.cell(4,j,h)
-        for k,h in enumerate(HEAD[1:]):ws.cell(5,start+k,h)
-    for row in ws.iter_rows(min_row=1,max_row=5,max_col=last):
-        for c in row:
-            c.fill=PatternFill("solid",fgColor="E9EFF5" if c.row==2 else "17365D")
-            c.font=Font(name="Calibri",size=10,bold=c.row!=2,color="17365D" if c.row==2 else "FFFFFF")
-            c.alignment=Alignment(horizontal="left" if c.row<=2 else "center",vertical="center",wrap_text=True)
-    for i,r in enumerate(rows+[total],6):
-        for j,v in enumerate(r,1):
-            c=ws.cell(i,j);k=(j-2)%9+1 if j>1 else 0
-            if k in (3,6,9) and v is not None:
-                x=get_column_letter(j-2)+str(i);y=get_column_letter(j-1)+str(i);c.value=f'=IF(AND(ISNUMBER({x}),ISNUMBER({y}),{x}<>0),{y}/{x}-1,"")'
-            else:c.value=v
-            if isinstance(v,str):c.data_type="s"
-            if k:c.number_format="0.0%" if k in (3,6,9) else '"$"#,##0' if k in (7,8) else '#,##0'
-            bg="DCE6F1" if r is total else "E4EDF8" if r[0]=="LICENCIAS" else "EDF2F7" if j>last-9 else "FFFFFF"
-            c.fill=PatternFill("solid",fgColor=bg);c.font=Font(name="Calibri",size=10,bold=r is total or r[0]=="LICENCIAS" or j>last-9)
-            c.alignment=Alignment(horizontal="left" if j==1 else "right",vertical="center",wrap_text=j==1)
-            c.border=Border(bottom=Side(style="thin",color="D5DFEA"),left=Side(style="medium",color="71859C") if k==1 else Side())
-        if r[0].startswith("    ↳ "):ws.row_dimensions[i].outlineLevel=1
-    for j in range(2,last+1):
-        k=(j-2)%9+1;c=get_column_letter(j)
-        ws.column_dimensions[c].width=12 if k in (7,8) else 8 if k in (3,6,9) else 7
-        if k in (3,6,9):
-            rg=f"{c}6:{c}{6+len(rows)}"
-            ws.conditional_formatting.add(rg,CellIsRule(operator="greaterThan",formula=["0"],font=Font(color="008044")))
-            ws.conditional_formatting.add(rg,CellIsRule(operator="lessThan",formula=["0"],font=Font(color="C00000")))
-    ws.column_dimensions["A"].width=22;ws.freeze_panes="B6";ws.sheet_view.showGridLines=False;ws.row_dimensions[2].height=26
-    ws.print_title_rows="1:5";ws.print_title_cols="A:A";ws.sheet_properties.pageSetUpPr.fitToPage=True;ws.page_setup.orientation="landscape";ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0
+    for i in (1,2):
+        c=ws.cell(i,1);c.fill=PatternFill("solid",fgColor="17365D" if i==1 else "E9EFF5");c.font=Font(bold=i==1,color="FFFFFF" if i==1 else "17365D");c.alignment=Alignment(wrap_text=True,vertical="center");ws.row_dimensions[i].height=26
+    widths={};start=4
+    for title,labels,keys,rows,total,summary in sections:
+        end=1+len(keys);groups=section_groups(labels,summary)
+        ws.merge_cells(start_row=start,start_column=1,end_row=start+2,end_column=1);ws.cell(start,1,"Marca Price")
+        col=2
+        for label,metrics in groups:
+            span=3*len(metrics);ws.merge_cells(start_row=start,start_column=col,end_row=start,end_column=col+span-1);ws.cell(start,col,label)
+            for j,metric in enumerate(metrics):
+                k=col+j*3;ws.merge_cells(start_row=start+1,start_column=k,end_row=start+1,end_column=k+2);ws.cell(start+1,k,metric)
+            col+=span
+        for j,k in enumerate(keys,2):ws.cell(start+2,j,HEAD[k])
+        for rr in ws.iter_rows(min_row=start,max_row=start+2,max_col=end):
+            for c in rr:
+                c.fill=PatternFill("solid",fgColor="274B73" if summary else "17365D");c.font=Font(name="Calibri",size=10,bold=True,color="FFFFFF");c.alignment=Alignment(horizontal="center",vertical="center",wrap_text=True)
+        first=start+3
+        for i,r in enumerate(rows+[total],first):
+            for j,v in enumerate(r,1):
+                c=ws.cell(i,j);k=keys[j-2] if j>1 else 0
+                if k in (3,6,9) and v is not None:
+                    x=get_column_letter(j-2)+str(i);y=get_column_letter(j-1)+str(i);c.value=f'=IF(AND(ISNUMBER({x}),ISNUMBER({y}),{x}<>0),{y}/{x}-1,"")'
+                else:c.value=v
+                if isinstance(v,str):c.data_type="s"
+                if k:c.number_format="0.0%" if k in (3,6,9) else '"$"#,##0' if k in (7,8) else '#,##0'
+                bg="DCE6F1" if r is total else "E4EDF8" if r[0]=="LICENCIAS" else "EDF2F7" if summary else "FFFFFF"
+                c.fill=PatternFill("solid",fgColor=bg);c.font=Font(name="Calibri",size=10,bold=r is total or r[0]=="LICENCIAS" or summary)
+                c.alignment=Alignment(horizontal="left" if j==1 else "right",vertical="center",wrap_text=j==1)
+                c.border=Border(bottom=Side(style="thin",color="D5DFEA"),left=Side(style="medium",color="71859C") if j>1 and (j-2)%(6 if summary else 9)==0 else Side())
+            if r[0].startswith("    ↳ "):ws.row_dimensions[i].outlineLevel=1
+        for j,k in enumerate(keys,2):
+            widths[j]=max(widths.get(j,0),13 if k in (7,8) else 10 if k in (3,6,9) else 9)
+            if k in (3,6,9):
+                c=get_column_letter(j);rg=f"{c}{first}:{c}{first+len(rows)}"
+                ws.conditional_formatting.add(rg,CellIsRule(operator="greaterThan",formula=["0"],font=Font(color="008044")))
+                ws.conditional_formatting.add(rg,CellIsRule(operator="lessThan",formula=["0"],font=Font(color="C00000")))
+        start=first+len(rows)+3
+    for j,w in widths.items():ws.column_dimensions[get_column_letter(j)].width=w
+    ws.column_dimensions["A"].width=24;ws.freeze_panes="B3";ws.sheet_view.showGridLines=False
+    ws.sheet_properties.pageSetUpPr.fitToPage=True;ws.page_setup.orientation="landscape";ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0
     notes=wb.create_sheet("Cortes y cobertura");notes.append(["Mes","Fechas y cobertura"])
     for m,_,_,note in blocks:notes.append([MONTHS[m],note])
     notes.column_dimensions["A"].width=18;notes.column_dimensions["B"].width=115
@@ -271,26 +293,27 @@ def period_pdf(blocks,sub,detail=False):
     from reportlab.platypus import SimpleDocTemplate,Table,TableStyle,Paragraph,Spacer
     from reportlab.lib.styles import getSampleStyleSheet
     from xml.sax.saxutils import escape
-    rows,total=period_matrix(blocks,detail);labels=period_labels(blocks)
-    widths=[135]+[w for _ in labels for w in (43,43,44,43,43,44,67,67,44)]
-    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=(sum(widths)+48,595),leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);styles=getSampleStyleSheet()
-    story=[Paragraph(escape(f"Reporte de Cobijas · {sub} · {labels[0]} a {labels[-2]} · 2025 vs 2026"),styles["Heading2"]),Paragraph(escape(PERIOD_NOTE),styles["Normal"]),Spacer(1,8)]
-    data=[["Marca Price"],[""],[""]]
-    spans=[("SPAN",(0,0),(0,2))]
-    for i,label in enumerate(labels):
-        j=1+i*9
-        data[0]+=[label]+[""]*8
-        data[1]+=["Exist. inicial" if i==len(labels)-1 else "Exist. Pzs.","","","Venta Pzs.","","","Venta $","",""]
-        data[2]+=HEAD[1:]
-        spans.extend([("SPAN",(j,0),(j+8,0)),*[("SPAN",(j+k,1),(j+k+2,1)) for k in (0,3,6)]])
-    for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),styles["Normal"]),*[fmt(v,j%9+1) for j,v in enumerate(r[1:])]])
-    t=Table(data,colWidths=widths,repeatRows=3)
-    style=spans+[("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2),("TOPPADDING",(0,0),(-1,-1),2),("BOTTOMPADDING",(0,0),(-1,-1),2),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),8),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(-9,3),(-1,-1),colors.HexColor("#EDF2F7")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
-    for i,r in enumerate(rows+[total],3):
-        if r[0]=="LICENCIAS":style.append(("BACKGROUND",(0,i),(-1,i),colors.HexColor("#E4EDF8")))
-        for j,v in enumerate(r[1:],1):
-            if j%3==0 and v is not None and v!=0:style.append(("TEXTCOLOR",(j,i),(j,i),colors.HexColor("#008044" if v>0 else "#C00000")))
-    t.setStyle(TableStyle(style));story.append(t);story.append(Spacer(1,8))
+    sections=period_sections(blocks,detail)
+    def widths(keys):return [135]+[67 if k in (7,8) else 44 if k in (3,6,9) else 43 for k in keys]
+    pagewidth=max(sum(widths(sec[2])) for sec in sections)+60
+    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=(pagewidth,595),leftMargin=24,rightMargin=24,topMargin=24,bottomMargin=24);styles=getSampleStyleSheet()
+    story=[Paragraph(escape(f"Reporte de Cobijas · {sub} · {MONTHS[blocks[0][0]]} a {MONTHS[blocks[-1][0]]} · 2025 vs 2026"),styles["Heading2"]),Paragraph(escape(PERIOD_NOTE),styles["Normal"]),Spacer(1,8)]
+    for title,labels,keys,rows,total,summary in sections:
+        data=[["Marca Price"],[""],[""]];spans=[("SPAN",(0,0),(0,2))];col=1
+        for label,metrics in section_groups(labels,summary):
+            span=3*len(metrics);data[0]+=[label]+[""]*(span-1);spans.append(("SPAN",(col,0),(col+span-1,0)))
+            for j,metric in enumerate(metrics):
+                data[1]+=[metric,"",""];k=col+j*3;spans.append(("SPAN",(k,1),(k+2,1)))
+            col+=span
+        data[2]+=[HEAD[k] for k in keys]
+        for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),styles["Normal"]),*[fmt(v,k) for k,v in zip(keys,r[1:])]])
+        t=Table(data,colWidths=widths(keys),repeatRows=3,hAlign="LEFT")
+        style=spans+[("LEFTPADDING",(0,0),(-1,-1),2),("RIGHTPADDING",(0,0),(-1,-1),2),("TOPPADDING",(0,0),(-1,-1),3),("BOTTOMPADDING",(0,0),(-1,-1),3),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#274B73" if summary else "#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),8),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
+        for i,r in enumerate(rows+[total],3):
+            if r[0]=="LICENCIAS":style.append(("BACKGROUND",(0,i),(-1,i),colors.HexColor("#E4EDF8")))
+            for j,(k,v) in enumerate(zip(keys,r[1:]),1):
+                if k in (3,6,9) and v is not None and v!=0:style.append(("TEXTCOLOR",(j,i),(j,i),colors.HexColor("#008044" if v>0 else "#C00000")))
+        t.setStyle(TableStyle(style));story.append(t);story.append(Spacer(1,12))
     for m,_,_,note in blocks:story.append(Paragraph(escape(MONTHS[m]+": "+note),styles["Normal"]))
     doc.build(story);return out.getvalue()
 
