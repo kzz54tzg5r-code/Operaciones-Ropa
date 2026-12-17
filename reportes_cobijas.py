@@ -16,7 +16,7 @@ from reportes_convertidor_web import WORKER
 URL="/reportes-comerciales/cobijas"
 API="/api/reportes-comerciales/cobijas"
 DEFAULT="COBIJA/COLCHA/COBERTOR"
-MONTHS={9:"Septiembre",10:"Octubre",11:"Noviembre",12:"Diciembre"}
+MONTHS={6:"Junio",7:"Julio",8:"Agosto",9:"Septiembre",10:"Octubre",11:"Noviembre",12:"Diciembre"}
 HEAD=["Marca Price","2025","2026","% Var.","2025","2026","% Var.","2025","2026","% Var."]
 MAX=12*1024*1024
 def norm(x):
@@ -33,7 +33,7 @@ def brand(x):
     return s if s not in ("","-","—","S/M","SIN MARCA") else "SIN MARCA PRICE"
 def valid_day(s):
     d=date.fromisoformat(s)
-    if d.isoformat()!=s or d.year not in (2025,2026) or d.month not in MONTHS:raise ValueError("Fecha fuera de septiembre a diciembre 2025/2026")
+    if d.isoformat()!=s or d.year not in (2025,2026) or d.month not in MONTHS:raise ValueError("Fecha fuera de junio a diciembre 2025/2026")
     return d
 def connect(path,write=False):
     if write:
@@ -44,7 +44,7 @@ def connect(path,write=False):
     return sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)
 def save(path,data,replace):
     kind=data["kind"];scope=data["scope"];rows=data["rows"]
-    if kind not in ("i","v") or not isinstance(scope,dict) or not 1<=len(scope)<=244 or not isinstance(rows,list) or len(rows)>150000:raise ValueError("Paquete inválido")
+    if kind not in ("i","v") or not isinstance(scope,dict) or not 1<=len(scope)<=428 or not isinstance(rows,list) or len(rows)>150000:raise ValueError("Paquete inválido")
     for day,source in scope.items():
         d=valid_day(day)
         if kind=="i" and d.day>7:raise ValueError("Existencia: se requiere corte de inicio de mes (día 1 a 7)")
@@ -432,10 +432,10 @@ def install(m,auth,layout,e):
             scope={(k,d):src for k,d,src in db.execute("SELECT kind,day,source FROM scope")} if db else {}
         return opts,blocks,scope
     @m.app.get(URL,include_in_schema=False)
-    def page(request:Request,mes:int=9,subcat:str=DEFAULT,detalle:bool=False,hasta:int=0):
+    def page(request:Request,mes:int=6,subcat:str=DEFAULT,detalle:bool=False,hasta:int=0):
         u=auth(m,request);opts,blocks,scope=query(mes,subcat,detalle,hasta);subcat=subcategory(subcat)
         hasta=hasta if mes and hasta>mes else 0
-        month_opts=''.join(f'<option value="{n}"'+(' selected' if n==mes else '')+'>'+e(label)+'</option>' for n,label in [*MONTHS.items(),(0,"Septiembre a diciembre")])
+        month_opts=''.join(f'<option value="{n}"'+(' selected' if n==mes else '')+'>'+e(label)+'</option>' for n,label in [*MONTHS.items(),(0,"Junio a diciembre")])
         until_opts='<option value="0">Mismo mes</option>'+''.join(f'<option value="{n}"'+(' selected' if n==hasta else '')+'>'+e(label)+'</option>' for n,label in MONTHS.items() if n>mes and mes)
         options=''.join('<option value="'+e(x)+'"'+(' selected' if x==subcat else '')+'>'+e("Perfumes / Fragancia" if x=="FRAGANCIA" else x)+'</option>' for x in opts)
         params=e(urlencode(dict(mes=mes,hasta=hasta,subcat=subcat,detalle=int(detalle))))
@@ -458,7 +458,7 @@ def install(m,auth,layout,e):
                 body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e,detail_url,detalle)
         return layout("Reporte de Cobijas",body)
     @m.app.get(URL+"/archivo",include_in_schema=False)
-    def export(request:Request,mes:int=9,subcat:str=DEFAULT,formato:str="xlsx",detalle:bool=False,hasta:int=0):
+    def export(request:Request,mes:int=6,subcat:str=DEFAULT,formato:str="xlsx",detalle:bool=False,hasta:int=0):
         auth(m,request);_,blocks,_=query(mes,subcat,detalle,hasta)
         if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
         period=str(blocks[0][0]).zfill(2) if len(blocks)==1 else f"{blocks[0][0]:02d}_A_{blocks[-1][0]:02d}"
@@ -508,7 +508,7 @@ open.onclick=()=>show(panel.hidden);close.onclick=()=>show(false);
 try{const previous=sessionStorage.getItem('cobijas-import-success');if(previous){sessionStorage.removeItem('cobijas-import-success');panel.hidden=false;open.setAttribute('aria-expanded','true');status.textContent=previous;status.style.color='#008044'}}catch(_){}
 function reset(){generated=null;retry.hidden=true;status.style.color='';status.textContent=''}
 function lock(on){busy=on;for(const el of f.querySelectorAll('input,select,button'))el.disabled=on;pack.disabled=on;upload.disabled=on;retry.disabled=on;document.querySelectorAll(".cob-delete").forEach(b=>b.disabled=on)}
-function render(){reset();dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-09-01';d.max='2026-12-07';d.required=true;d.onchange=reset;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;
+function render(){reset();dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-06-01';d.max='2026-12-07';d.required=true;d.onchange=reset;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;
 async function incorporate(file,replace,summary=''){
  if(!file)throw Error('Selecciona un archivo válido.');
  if(file.size>12*1024*1024)throw Error('Paquete máximo 12 MB; divide por meses.');
@@ -576,7 +576,7 @@ JS=r"""
 const brandPrice=x=>{let s=norm(x);if(/LOONEY\s*[- ]?\s*TUNES/.test(s))return "LOONEY TUNES";return ["","-","—","S/M","SIN MARCA"].includes(s)?"SIN MARCA PRICE":s};
 const subcatPrice=x=>{let s=norm(x);if(/^(?:COBIJAS?|COBERTORES?|COLCHAS?)(?:\s*[/,\-]\s*(?:COBIJAS?|COBERTORES?|COLCHAS?))*$/.test(s))return "COBIJA/COLCHA/COBERTOR";if(["BOLSA","BOLSA LICENCIA","BACKPACK","BACK PACK"].includes(s))return "BOLSA/MOCHILA";if(["FRAGANCIA","BODY","SET DE FRAGANCIA","SET DE FRAGANCIAS","SET DE PERFUME","SET DE PERFUMES","PERFUME","PERFUMES","PERFUMERIA","SET DE PERFUMERIA"].includes(s))return "FRAGANCIA";return s||"SIN SUBCATEGORIA"};
 function alias(h,names){let matches=Object.keys(h).filter(k=>names.includes(norm(h[k]).replace(/\s/g,"")));if(matches.length!==1)fail("Falta o se repite columna: "+names.join(" / "));return matches[0]}
-function historical(d){return typeof d==="string"&&dateOk(d)&&/^202[56]-(09|10|11|12)-/.test(d)}
+function historical(d){return typeof d==="string"&&dateOk(d)&&/^202[56]-(06|07|08|09|10|11|12)-/.test(d)}
 function cobDate(v){
  const s=String(v??"").trim();
  let m=/^(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})(?:\s+00:00:00)?$/.exec(s);
