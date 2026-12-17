@@ -104,7 +104,31 @@ def loaded_files(scope,e):
 def var(a,b):return b/a-1 if a not in (None,0) and b is not None else None
 def group(db,kind,start,end,sub):
     return {b:(p,z) for b,p,z in db.execute("SELECT brand,SUM(pieces),SUM(pesos) FROM amounts WHERE kind=? AND day BETWEEN ? AND ? AND subcat=? GROUP BY brand",(kind,start,end,sub))}
-def month_data(db,m,sub):
+# Agrupación comercial solicitada; conserva Marca Price original en el histórico.
+LICENSES=frozenset(("DISNEY","BARBIE","BLUEY","BT21","DEMON SLAYER","HOT WHEELS","INSIDE OUT 2","LOVE TO LOUNGE","MICKEY MOUSE","PEANUTS","SNOOPY","PIXAR","PRINCESAS","SANRIO","SPIDERMAN","SPIDER MAN","STITCH","THE GRINCH","THE NIGHTMARE BEFORE CHRISTMAS","THE POWERPUFF GIRLS","WINNIE THE POOH"))
+def is_license(b):
+    key=norm(b).replace("-"," ")
+    return key in LICENSES or "DISNEY" in key
+def sales_order(row):
+    # Orden por venta neta en pesos 2026, o 2025 si el año actual aún no está cargado.
+    value=row[8] if row[8] is not None else row[7]
+    if value is None:value=row[2] if row[2] is not None else row[1]
+    return (value is None,-(value or 0),row[0])
+def license_rows(rows,detail=False):
+    members=sorted((r for r in rows if is_license(r[0])),key=sales_order)
+    other=[r for r in rows if not is_license(r[0])]
+    if not members:return sorted(other,key=sales_order)
+    values=[]
+    for j in (1,2,4,5,7,8):
+        nums=[r[j] for r in members if r[j] is not None]
+        values.append(sum(nums) if nums else None)
+    summary=["LICENCIAS",*[v for i in (0,2,4) for v in (values[i],values[i+1],var(values[i],values[i+1]))]]
+    result=sorted(other+[summary],key=sales_order)
+    if detail:
+        index=result.index(summary)+1
+        result[index:index]=[["    ↳ "+r[0],*r[1:]] for r in members]
+    return result
+def month_data(db,m,sub,detail=False):
     dates={k:{r[0] for r in db.execute("SELECT day FROM scope WHERE kind=?",(k,))} for k in ("i","v")} if db else {"i":set(),"v":set()}
     cuts={};days={}
     for y in (2025,2026):
@@ -135,7 +159,7 @@ def month_data(db,m,sub):
     note="Existencia inicial: "+ " | ".join(str(y)+": "+(cuts[y] or "pendiente") for y in (2025,2026))
     note+=" · Venta: "+("días 1–"+str(n)+" en ambos años" if n else "sin comparativo; "+ " / ".join(str(y)+": "+str(days[y])+" días consecutivos" for y in (2025,2026)))
     if n and n<monthrange(2026,m)[1]:note+=" (parcial)"
-    return rows,total,note
+    return license_rows(rows,detail),total,note
 def all_options(db,central):
     opts={DEFAULT,*ORDER}
     if db:opts.update(x[0] for x in db.execute("SELECT DISTINCT subcat FROM amounts"))
@@ -150,10 +174,15 @@ def fmt(v,j):
     if j in (3,6,9):return f"{v:.1%}"
     if j in (7,8):return f"${v:,.0f}"
     return f"{v:,.0f}"
-def table_html(rows,total,note,e):
+def table_html(rows,total,note,e,detail_url='',detail=False):
     s='<p class=muted>'+e(note)+'</p><div class=cob-scroll><table class=cob-table><thead><tr><th rowspan=2>Marca Price</th><th colspan=3>Existencia Pzs.</th><th colspan=3>Venta Pzs.</th><th colspan=3>Venta $</th></tr><tr>'+''.join('<th>'+h+'</th>' for h in HEAD[1:])+'</tr></thead><tbody>'
     for row in rows+[total]:
-        s+='<tr class="'+('total' if row is total else '')+'"><td>'+e(row[0])+'</td>'
+        is_group=row[0]=="LICENCIAS"
+        is_child=row[0].startswith("    ↳ ")
+        cls="total" if row is total else "license-group" if is_group else "license-child" if is_child else ""
+        label=e(row[0].strip())
+        if is_group and detail_url:label+=' <a class="license-toggle" href="'+detail_url+'" aria-expanded="'+str(detail).lower()+'">'+('− Detalle' if detail else '+ Detalle')+'</a>'
+        s+='<tr class="'+cls+'"><td>'+label+'</td>'
         for j,v in enumerate(row[1:],1):
             color=('up' if v>0 else 'down' if v<0 else '') if v is not None and j in (3,6,9) else ''
             s+='<td class="'+color+'">'+e(fmt(v,j))+'</td>'
@@ -219,23 +248,24 @@ def pdf(blocks,sub):
 def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente";path=root/"cobijas"/"historico.sqlite";central=root/"agregado.sqlite"
     from reportes_privados_integracion import write_block
-    def query(month,sub):
+    def query(month,sub,detail=False):
         if month not in (0,*MONTHS):raise HTTPException(422,"Mes inválido")
         sub=subcategory(sub)
         with closing(connect(path)) if path.is_file() else _empty() as db:
             opts=all_options(db,central)
             if sub not in opts:raise HTTPException(422,"Subcategoría inválida")
-            blocks=[(n,*month_data(db,n,sub)) for n in (MONTHS if month==0 else [month])]
+            blocks=[(n,*month_data(db,n,sub,detail)) for n in (MONTHS if month==0 else [month])]
             scope={(k,d):src for k,d,src in db.execute("SELECT kind,day,source FROM scope")} if db else {}
         return opts,blocks,scope
     @m.app.get(URL,include_in_schema=False)
-    def page(request:Request,mes:int=9,subcat:str=DEFAULT):
-        u=auth(m,request);opts,blocks,scope=query(mes,subcat);subcat=subcategory(subcat)
+    def page(request:Request,mes:int=9,subcat:str=DEFAULT,detalle:bool=False):
+        u=auth(m,request);opts,blocks,scope=query(mes,subcat,detalle);subcat=subcategory(subcat)
         month_opts=''.join(f'<option value="{n}"'+(' selected' if n==mes else '')+'>'+e(label)+'</option>' for n,label in [*MONTHS.items(),(0,"Todos los meses")])
         options=''.join('<option value="'+e(x)+'"'+(' selected' if x==subcat else '')+'>'+e("Perfumes / Fragancia" if x=="FRAGANCIA" else x)+'</option>' for x in opts)
-        params=e(urlencode(dict(mes=mes,subcat=subcat)))
-        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><label>Mes<select name=mes onchange="this.form.submit()">'+month_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a>'+('<button type=button id=cob-open aria-expanded=false aria-controls=cob-load>Agregar archivos</button>' if not write_block(u) else '')+'</form>'
-        body+='<p class=muted>Otras Líneas · Marca Price · Disney agrupado, Looney Tunes independiente · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}</style>'
+        params=e(urlencode(dict(mes=mes,subcat=subcat,detalle=int(detalle))))
+        detail_url=URL+'?'+e(urlencode(dict(mes=mes,subcat=subcat,detalle=int(not detalle))))
+        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales?reporte=posicionamiento">Posicionamiento · OL</a><a class="btn primary" href="'+URL+'">Reporte de Cobijas</a></nav><h1>Reporte de Cobijas</h1><form class=filters><input type=hidden name=detalle value="'+str(int(detalle))+'"><label>Mes<select name=mes onchange="this.form.submit()">'+month_opts+'</select></label><label>Subcategoría<select name=subcat onchange="this.form.submit()">'+options+'</select></label><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=xlsx">Descargar Excel</a><a class=btn href="'+URL+'/archivo?'+params+'&amp;formato=pdf">Descargar PDF</a>'+('<button type=button id=cob-open aria-expanded=false aria-controls=cob-load>Agregar archivos</button>' if not write_block(u) else '')+'</form>'
+        body+='<p class=muted>Otras Líneas · Marca Price · Licencias agrupadas, Looney Tunes independiente · Orden por venta $ 2026 (2025 si no está cargada; existencia si aún no hay ventas) · Comparativo 2025 vs 2026. — = fuente pendiente o base cero.</p><style>.cob-scroll{overflow:auto;max-height:65vh;background:white;margin:8px 0 20px}.cob-table{min-width:1030px;font-size:13px}.cob-table th{background:#17365D;color:white;text-align:center;position:sticky;top:0}.cob-table thead tr:nth-child(2) th{top:28px}.cob-table td{padding:8px}.cob-table td:first-child{font-weight:500;position:sticky;left:0;background:white;min-width:165px}.cob-table .total td{background:#DCE6F1;font-weight:bold}.cob-table .up{color:#008044}.cob-table .down{color:#C00000}.cob-table th:nth-child(1){z-index:2}.cob-table .license-group td{background:#e4edf8;font-weight:700}.cob-table .license-child td:first-child{padding-left:28px;color:#365477}.license-toggle{display:inline-block;margin-left:8px;color:#174d83;font-size:12px;text-decoration:underline}</style>'
         if not write_block(u):
             body+='<section class=panel id=cob-load hidden><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>Agregar archivos · Generador histórico</h2><button type=button id=cob-close>Cerrar</button></div><p>Selecciona los Excel de existencias por separado; asigna fecha de inicio a cada uno. Para ventas, puedes elegir varios archivos o un libro con pestañas mensuales. Los días completamente vacíos o sin movimiento de OL no se consideran cargados. No es necesario unirlos.</p><div class=scroll><table><tr><th>Mes</th><th>Exist. 2025</th><th>Exist. 2026</th><th>Venta 2025</th><th>Venta 2026</th></tr>'
             for n,label in MONTHS.items():
@@ -246,11 +276,11 @@ def install(m,auth,layout,e):
                 body+='</tr>'
             body+='</table></div>'+loaded_files(scope,e)+PANEL+'</section><style>#cob-load[hidden],#cob-load [hidden]{display:none!important}</style>'
         for month,rows,total,note in blocks:
-            body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e)
+            body+='<h2>'+MONTHS[month]+' · 2025 vs 2026</h2>'+table_html(rows,total,note,e,detail_url,detalle)
         return layout("Reporte de Cobijas",body)
     @m.app.get(URL+"/archivo",include_in_schema=False)
-    def export(request:Request,mes:int=9,subcat:str=DEFAULT,formato:str="xlsx"):
-        auth(m,request);_,blocks,_=query(mes,subcat)
+    def export(request:Request,mes:int=9,subcat:str=DEFAULT,formato:str="xlsx",detalle:bool=False):
+        auth(m,request);_,blocks,_=query(mes,subcat,detalle)
         if formato not in ("xlsx","pdf"):raise HTTPException(422,"Formato inválido")
         name=f"REPORTE_COBIJAS_{mes or 'TODOS'}_2025_2026.{formato}"
         raw=(excel if formato=="xlsx" else pdf)(blocks,subcategory(subcat))
@@ -365,7 +395,14 @@ JS=r"""
 const brandPrice=x=>{let s=norm(x);if(s.includes("DISNEY"))return "DISNEY";if(/LOONEY\s*[- ]?\s*TUNES/.test(s))return "LOONEY TUNES";return ["","-","—","S/M","SIN MARCA"].includes(s)?"SIN MARCA PRICE":s};
 const subcatPrice=x=>{let s=norm(x);if(/^(?:COBIJAS?|COBERTORES?|COLCHAS?)(?:\s*[/,\-]\s*(?:COBIJAS?|COBERTORES?|COLCHAS?))*$/.test(s))return "COBIJA/COLCHA/COBERTOR";if(["BOLSA","BOLSA LICENCIA","BACKPACK","BACK PACK"].includes(s))return "BOLSA/MOCHILA";if(["FRAGANCIA","BODY","SET DE FRAGANCIA","SET DE FRAGANCIAS","SET DE PERFUME","SET DE PERFUMES","PERFUME","PERFUMES","PERFUMERIA","SET DE PERFUMERIA"].includes(s))return "FRAGANCIA";return s||"SIN SUBCATEGORIA"};
 function alias(h,names){let matches=Object.keys(h).filter(k=>names.includes(norm(h[k]).replace(/\s/g,"")));if(matches.length!==1)fail("Falta o se repite columna: "+names.join(" / "));return matches[0]}
-function historical(d){return dateOk(d)&&/^202[56]-(09|10|11|12)-/.test(d)}
+function historical(d){return typeof d==="string"&&dateOk(d)&&/^202[56]-(09|10|11|12)-/.test(d)}
+function cobDate(v){
+ const s=String(v??"").trim();
+ let m=/^(\d{1,2})[\/-](\d{1,2})[\/-](20\d{2})(?:\s+00:00:00)?$/.exec(s);
+ if(m){const d=m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");return dateOk(d)?d:null}
+ if(/^\d{4}-\d{2}-\d{2}$/.test(s))return dateOk(s)?s:null;
+ return dateSerial(v);
+}
 self.onmessage=async({data})=>{try{
  const {kind,files,cuts}=data,inv=kind==="i";if(!["i","v"].includes(kind)||!files.length||files.some(f=>!/\.xlsx$/i.test(f.name)))fail("Selecciona Excel .xlsx");
  if(files.reduce((n,f)=>n+f.size,0)>800*1024*1024)fail("Divide la carga en archivos de hasta 800 MB en total");
@@ -379,7 +416,7 @@ self.onmessage=async({data})=>{try{
    if(!Object.values(hdr).some(v=>norm(v)===(inv?"EXISTENCIA TIENDA":"FAMILIA RLN"))){await it.return();continue}
    let columns=[],ex=null;
    if(inv){ex=col(hdr,"Existencia Tienda")}else{
-    const days=new Map();for(const [c,v] of Object.entries(h1)){let d=dateSerial(v);if(historical(d)){if(!days.has(d))days.set(d,[]);days.get(d).push(c)}}
+    const days=new Map();for(const [c,v] of Object.entries(h1)){let d=cobDate(v);if(historical(d)){if(!days.has(d))days.set(d,[]);days.get(d).push(c)}}
     for(const [day,cs] of days){let p=cs.filter(c=>norm(hdr[c])==="VENTAS NETA PZS"),z=cs.filter(c=>norm(hdr[c])==="VENTA NETA EN $");if(p.length!==1||z.length!==1)fail("Faltan ventas netas diarias del "+day);columns.push([day,p[0],z[0]])}
     if(!columns.length){await it.return();continue}
    }
