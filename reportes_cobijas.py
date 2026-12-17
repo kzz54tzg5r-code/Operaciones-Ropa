@@ -312,8 +312,16 @@ def period_pdf(blocks,sub,detail=False):
         sections=[(MONTHS[m],[MONTHS[m]],list(range(1,10)),rows,total,False)]
     else:
         sections=period_sections(blocks,detail,months_per_block=2)
+        if len(blocks)%2:
+            # El último mes y el total comparten Marca Price y el mismo bloque.
+            mt,ml,mk,mr,m_total,_=sections[-2]
+            st,sl,sk,sr,s_total,_=sections[-1]
+            summary_by_name={r[0]:r for r in sr}
+            merged_rows=[[r[0],*r[1:],*summary_by_name[r[0]][1:]] for r in mr]
+            sections=sections[:-2]+[(mt+" y "+st,ml+sl,mk+sk,merged_rows,[m_total[0],*m_total[1:],*s_total[1:]],False)]
     def widths(keys):
-        return [82]+([72,72,65,94,94,71] if len(keys)==6 else [22,22,24,22,22,24,36,36,26]*2 if len(keys)==18 else [45,45,46,45,45,46,75,75,46])
+        month=[22,22,24,22,22,24,36,36,26]
+        return [82]+(month+[34,34,35,46,46,39] if len(keys)==15 else [72,72,65,94,94,71] if len(keys)==6 else month*2 if len(keys)==18 else [45,45,46,45,45,46,75,75,46])
     out=BytesIO();doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=16,rightMargin=16,topMargin=20,bottomMargin=20);styles=getSampleStyleSheet()
     cell=ParagraphStyle("CobijaMarca",parent=styles["Normal"],fontSize=6.5,leading=8)
     note_style=ParagraphStyle("CobijaNota",parent=styles["Normal"],fontSize=7.2,leading=8.5,spaceAfter=1)
@@ -324,19 +332,28 @@ def period_pdf(blocks,sub,detail=False):
     story.append(Spacer(1,6))
     for title,labels,keys,rows,total,summary in sections:
         data=[["Marca Price"],[""],[""]];spans=[("SPAN",(0,0),(0,2))];col=1
-        for label,metrics in section_groups(labels,summary):
+        boundaries=[];month_boundaries=[];summary_start=None
+        for label in labels:
+            is_summary=label=="TOTAL PERIODO"
+            metrics=("Venta Pzs.","Venta $") if is_summary else ("Exist. Pzs.","Venta Pzs.","Venta $")
+            if col>1:month_boundaries.append(col)
+            if is_summary:summary_start=col
             span=3*len(metrics);data[0]+=[label]+[""]*(span-1);spans.append(("SPAN",(col,0),(col+span-1,0)))
             for j,metric in enumerate(metrics):
                 data[1]+=[metric,"",""];k=col+j*3;spans.append(("SPAN",(k,1),(k+2,1)))
+                if j>0:boundaries.append(k)
             col+=span
         data[2]+=[HEAD[k] for k in keys]
         for r in rows+[total]:data.append([Paragraph(escape(r[0].strip()),cell),*[fmt(v,k) for k,v in zip(keys,r[1:])]])
         col_widths=widths(keys)
-        paired=len(keys)==18
+        paired=len(labels)==2
         base=6.2 if paired else 7.5
         t=Table(data,colWidths=col_widths,repeatRows=3,hAlign="LEFT")
         style=spans+[("LEFTPADDING",(0,0),(-1,-1),1),("RIGHTPADDING",(0,0),(-1,-1),1),("TOPPADDING",(0,0),(-1,-1),2),("BOTTOMPADDING",(0,0),(-1,-1),2),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#274B73" if summary else "#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),base),("LEADING",(0,0),(-1,-1),8.5 if paired else 10),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
-        if paired:style.append(("LINEBEFORE",(10,0),(10,-1),.8,colors.HexColor("#A5B9D0")))
+        if paired and summary_start is not None:style.append(("BACKGROUND",(summary_start,0),(-1,2),colors.HexColor("#274B73")))
+        style.append(("LINEBEFORE",(1,0),(1,-1),.8,colors.HexColor("#8A9DB3")))
+        for k in boundaries:style.append(("LINEBEFORE",(k,1),(k,-1),.8,colors.HexColor("#8A9DB3")))
+        for k in month_boundaries:style.append(("LINEBEFORE",(k,0),(k,-1),1.2,colors.HexColor("#71859C")))
         for i,r in enumerate(rows+[total],3):
             if r[0]=="LICENCIAS":style.append(("BACKGROUND",(0,i),(-1,i),colors.HexColor("#E4EDF8")))
             for j,(k,v) in enumerate(zip(keys,r[1:]),1):
