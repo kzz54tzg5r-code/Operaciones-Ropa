@@ -254,7 +254,7 @@ function show(on){panel.hidden=!on;open.setAttribute('aria-expanded',String(on))
 open.onclick=()=>show(panel.hidden);close.onclick=()=>show(false);
 function reset(){generated=null;ready.hidden=true;$('cob-summary').textContent='';pack.value=''}
 function render(){reset();dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-09-01';d.max='2026-12-07';d.required=true;d.onchange=reset;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;
-f.onsubmit=e=>{e.preventDefault();if(busy)return;reset();const b=f.querySelector('button');b.disabled=true;busy=true;upload.disabled=true;status.textContent='Leyendo y validando Excel…';const worker=new Worker('/api/reportes-comerciales/cobijas/worker');const done=()=>{worker.terminate();b.disabled=false;upload.disabled=false;busy=false};worker.onerror=()=>{status.textContent='No se pudo iniciar el generador';done()};worker.onmessage=async({data:d})=>{if(d.type==='progress'){status.textContent=d.message;return}try{if(d.type==='error')throw Error(d.message);const obj={schema:'PS_COBIJAS_1',...d.result},json=new Blob([JSON.stringify(obj)],{type:'application/json'});if(json.size>12*1024*1024)throw Error('Paquete expandido superior a 12 MB; divide por meses');const blob=await new Response(json.stream().pipeThrough(new CompressionStream('gzip'))).blob();const ds=Object.keys(obj.scope).sort();generated={blob,name:'COBIJAS_'+(obj.kind==='i'?'EXISTENCIAS':'VENTAS')+'_'+ds[0]+'_a_'+ds.at(-1)+'.json.gz'};status.textContent='Paquete validado y listo para incorporar.';$('cob-summary').textContent=ds.length+' fechas · '+obj.rows.length.toLocaleString('es-MX')+' registros agrupados · '+(blob.size/1024).toFixed(1)+' KB';ready.hidden=false}catch(ex){status.textContent=ex.message}finally{done()}};worker.postMessage({kind:kind.value,files:[...files.files],cuts:[...dates.querySelectorAll('input')].map(x=>x.value)})};
+f.onsubmit=e=>{e.preventDefault();if(busy)return;reset();const b=f.querySelector('button');b.disabled=true;busy=true;upload.disabled=true;status.textContent='Leyendo y validando Excel…';const worker=new Worker('/api/reportes-comerciales/cobijas/worker');const done=()=>{worker.terminate();b.disabled=false;upload.disabled=false;busy=false};worker.onerror=()=>{status.textContent='No se pudo iniciar el generador';done()};worker.onmessage=async({data:d})=>{if(d.type==='progress'){status.textContent=d.message;return}try{if(d.type==='error')throw Error(d.message);const obj={schema:'PS_COBIJAS_1',...d.result},json=new Blob([JSON.stringify(obj)],{type:'application/json'});if(json.size>12*1024*1024)throw Error('Paquete expandido superior a 12 MB; divide por meses');const blob=await new Response(json.stream().pipeThrough(new CompressionStream('gzip'))).blob();const ds=Object.keys(obj.scope).sort();generated={blob,name:'COBIJAS_'+(obj.kind==='i'?'EXISTENCIAS':'VENTAS')+'_'+ds[0]+'_a_'+ds.at(-1)+'.json.gz'};status.textContent='Paquete validado y listo para incorporar.';$('cob-summary').textContent=ds.length+' fechas · '+obj.rows.length.toLocaleString('es-MX')+' registros agrupados · '+(blob.size/1024).toFixed(1)+' KB · '+(d.skippedEmpty||0)+' filas sin tienda/ID y sin importe omitidas';ready.hidden=false}catch(ex){status.textContent=ex.message}finally{done()}};worker.postMessage({kind:kind.value,files:[...files.files],cuts:[...dates.querySelectorAll('input')].map(x=>x.value)})};
 $('cob-download').onclick=()=>{if(!generated)return;const url=URL.createObjectURL(generated.blob),a=document.createElement('a');a.href=url;a.download=generated.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 upload.onclick=async()=>{if(busy)return;const file=pack.files[0]||generated?.blob,st=$('cob-upload-status');if(!file){st.textContent='Genera un paquete o selecciona uno descargado.';return}if(file.size>12*1024*1024){st.textContent='Paquete máximo 12 MB.';return}upload.disabled=true;busy=true;st.textContent='Incorporando histórico…';try{const r=await fetch('/api/reportes-comerciales/cobijas/cargar?reemplazar='+$('cob-replace').checked,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});const j=await r.json();if(!r.ok)throw Error(j.detail||'Carga rechazada');st.textContent=j.fechas+' fechas incorporadas';location.reload()}catch(ex){st.textContent=ex.message}finally{upload.disabled=false;busy=false}};
 })();
@@ -267,7 +267,7 @@ function historical(d){return dateOk(d)&&/^202[56]-(09|10|11|12)-/.test(d)}
 self.onmessage=async({data})=>{try{
  const {kind,files,cuts}=data,inv=kind==="i";if(!["i","v"].includes(kind)||!files.length||files.some(f=>!/\.xlsx$/i.test(f.name)))fail("Selecciona Excel .xlsx");
  if(files.reduce((n,f)=>n+f.size,0)>800*1024*1024)fail("Divide la carga en archivos de hasta 800 MB en total");
- const agg=new Map(),scope={},seenDates=new Set();
+ const agg=new Map(),scope={},seenDates=new Set();let skippedEmpty=0;
  for(let fi=0;fi<files.length;fi++){
   const file=files[fi],cut=cuts[fi];if(inv&&(!historical(cut)||Number(cut.slice(-2))>7))fail("Asigna corte real de inicio de mes (1 a 7) a "+file.name);
   const b=await book(file);let recognized=false,hasOL=false;
@@ -285,7 +285,11 @@ self.onmessage=async({data})=>{try{
    recognized=true;let count=0,ol=false,activeDays=new Set();
    for await(const [nr,r] of it){
     if(!Object.keys(r).length||!["OTROS","OTRAS LINEAS","OL"].includes(norm(r[family])))continue;
-    if(!id(r[art])||!norm(r[shop])||norm(r[shop])==="-")fail("ID o tienda inválida: "+file.name+" / "+name+" fila "+nr);
+    if(!id(r[art])||["","-","—","#N/A","ERROR_EXCEL:#N/A"].includes(norm(r[shop]))){
+     const hasAmount=inv?num(r[ex])!==0:columns.some(([,p,z])=>num(r[p])!==0||num(r[z])!==0);
+     if(!hasAmount){skippedEmpty++;continue}
+     fail("ID o tienda inválida con importe distinto de cero: "+file.name+" / "+name+" fila "+nr);
+    }
     ol=true;const s=subcatPrice(r[sub]),b=brandPrice(r[brand]);
     if(inv){plus(agg,[cut,s,b],[num(r[ex]),0])}
     else for(const [day,p,z] of columns){const pieces=num(r[p]),pesos=num(r[z]);if(pieces||pesos){plus(agg,[day,s,b],[pieces,pesos]);activeDays.add(day)}}
@@ -295,6 +299,6 @@ self.onmessage=async({data})=>{try{
   }
   if(!recognized||!hasOL)fail("No se encontró detalle de Otras Líneas en "+file.name);
  }
- const rows=[...agg].map(([k,v])=>[...JSON.parse(k),...v]);if(!rows.length)fail("Sin movimientos o existencias OL");postMessage({type:"done",result:{kind,scope,rows}});
+ const rows=[...agg].map(([k,v])=>[...JSON.parse(k),...v]);if(!rows.length)fail("Sin movimientos o existencias OL");postMessage({type:"done",result:{kind,scope,rows},skippedEmpty});
 }catch(e){postMessage({type:"error",message:String(e.message||e)})}};
 """
