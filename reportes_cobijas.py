@@ -351,6 +351,8 @@ def period_pdf(blocks,sub,detail=False):
         t=Table(data,colWidths=col_widths,repeatRows=3,hAlign="LEFT")
         style=spans+[("LEFTPADDING",(0,0),(-1,-1),1),("RIGHTPADDING",(0,0),(-1,-1),1),("TOPPADDING",(0,0),(-1,-1),2),("BOTTOMPADDING",(0,0),(-1,-1),2),("BACKGROUND",(0,0),(-1,2),colors.HexColor("#274B73" if summary else "#17365D")),("TEXTCOLOR",(0,0),(-1,2),colors.white),("FONTNAME",(0,0),(-1,2),"Helvetica-Bold"),("FONTSIZE",(0,0),(-1,-1),base),("LEADING",(0,0),(-1,-1),8.5 if paired else 10),("ALIGN",(1,0),(-1,2),"CENTER"),("ALIGN",(1,3),(-1,-1),"RIGHT"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,2),(-1,-1),.25,colors.HexColor("#D5DFEA")),("BACKGROUND",(0,-1),(-1,-1),colors.HexColor("#DCE6F1")),("FONTNAME",(0,-1),(-1,-1),"Helvetica-Bold")]
         if paired and summary_start is not None:style.append(("BACKGROUND",(summary_start,0),(-1,2),colors.HexColor("#274B73")))
+        # Separar horizontalmente el nombre del mes de los encabezados de indicadores.
+        style.append(("LINEBELOW",(1,0),(-1,0),.8,colors.HexColor("#A5B9D0")))
         style.append(("LINEBEFORE",(1,0),(1,-1),.8,colors.HexColor("#8A9DB3")))
         for k in boundaries:style.append(("LINEBEFORE",(k,1),(k,-1),.8,colors.HexColor("#8A9DB3")))
         for k in month_boundaries:style.append(("LINEBEFORE",(k,0),(k,-1),1.2,colors.HexColor("#71859C")))
