@@ -379,7 +379,7 @@ def install(m,auth,layout,e):
         model_counts,model_notes=load_models(root,p)
         rows=obj["rows"]
         params=urlencode(dict(periodo=p))
-        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes y año<input type=month name=periodo value="'+p+'" required onchange="this.form.submit()"></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
+        body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes y año<span class="rc-calendar"><input type=month name=periodo value="'+p+'" required onchange="this.form.submit()"></span></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
         body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto original por tienda, sin distribuir metas de compañía. — indica información no disponible. '+str(len(rows))+' registros.</p>'
         if obj.get("seed_partial_photos") and any(not row.get("photo") for row in rows):body+='<p class=muted>Plantilla inicial incorporada. Las fotos no recuperadas del Scorecard pueden completarse con clic en la celda.</p>'
         if warnings:body+='<p class=notice>'+e(" · ".join(warnings))+'</p>'

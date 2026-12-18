@@ -149,7 +149,7 @@ PANEL = r"""<section class="panel" id="convertidor"><h2>Convertidor Comercial ·
 <p class="muted">Para archivos grandes usa Chrome o Edge en computadora. No filtres por tienda si vas a sustituir fechas/familias completas. Metas, INFO VERO y Lencería siguen con carga directa de Excel.</p>
 <form id="cv-form" class="filters"><label>Fuente<select id="cv-kind"><option value="ventas">Ventas</option><option value="existencias">Existencias</option></select></label>
 <label>Excel original (.xlsx)<input id="cv-files" type="file" accept=".xlsx" multiple required></label>
-<label id="cv-cut-label" hidden>Fecha real del corte<input id="cv-cut" type="date"></label>
+<label id="cv-cut-label" hidden>Fecha real del corte<span class="rc-calendar"><input id="cv-cut" type="date"></span></label>
 <label id="cv-sheets-label">Hojas (opcional, separadas por punto y coma)<input id="cv-sheets" placeholder="DICIEMBRE 26"></label>
 
 <button type="submit" id="cv-convert">Convertir y validar</button><button id="cv-cancel" type="button" hidden>Cancelar</button></form>

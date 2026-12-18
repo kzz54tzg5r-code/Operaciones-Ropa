@@ -532,7 +532,7 @@ open.onclick=()=>show(panel.hidden);close.onclick=()=>show(false);
 try{const previous=sessionStorage.getItem('cobijas-import-success');if(previous){sessionStorage.removeItem('cobijas-import-success');panel.hidden=false;open.setAttribute('aria-expanded','true');status.textContent=previous;status.style.color='#008044'}}catch(_){}
 function reset(){generated=null;retry.hidden=true;status.style.color='';status.textContent=''}
 function lock(on){busy=on;for(const el of f.querySelectorAll('input,select,button'))el.disabled=on;pack.disabled=on;upload.disabled=on;retry.disabled=on;document.querySelectorAll(".cob-delete").forEach(b=>b.disabled=on)}
-function render(){reset();dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-06-01';d.max='2026-12-07';d.required=true;d.onchange=reset;l.append(d);dates.append(l)}}kind.onchange=render;files.onchange=render;
+function render(){reset();dates.replaceChildren();if(kind.value!=='i')return;for(const file of files.files){const l=document.createElement('label');l.textContent=file.name+' · fecha de corte';const d=document.createElement('input');d.type='date';d.min='2025-06-01';d.max='2026-12-07';d.required=true;d.onchange=reset;const shell=document.createElement('span');shell.className='rc-calendar';shell.append(d);l.append(shell);dates.append(l)}}kind.onchange=render;files.onchange=render;
 async function incorporate(file,replace,summary=''){
  if(!file)throw Error('Selecciona un archivo válido.');
  if(file.size>12*1024*1024)throw Error('Paquete máximo 12 MB; divide por meses.');

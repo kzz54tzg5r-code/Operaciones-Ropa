@@ -54,6 +54,40 @@ CSS="""*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;color:#1
   .filters input[type=checkbox],.filters input[type=radio]{flex:none;max-width:100%}
 }
 @media (max-width:350px){.filters{grid-template-columns:minmax(0,1fr)}}
+
+/* iOS WebKit puede sumar el padding y el borde al ancho declarado de fechas.
+   El contenedor dibuja la caja; el input nativo no añade ancho. */
+.filters .rc-calendar{display:contents}
+@media (max-width:700px), (max-width:950px) and (pointer:coarse){
+  .filters.panel{padding:12px;gap:8px}
+  .filters label{overflow:hidden}
+  .filters label input:focus-visible,.filters label select:focus-visible{outline-offset:-2px}
+  .filters input:is([type=date],[type=month],[type=week],[type=datetime-local]){
+    -webkit-appearance:none;appearance:none;
+    box-sizing:border-box;display:block;width:100%;inline-size:100%;
+    min-width:0;min-inline-size:0;max-width:100%;max-inline-size:100%;
+    height:44px;min-height:44px;margin:0;padding:0;border:0;
+    border-radius:6px;box-shadow:inset 0 0 0 1px #b5c4d5;
+    overflow:hidden;text-overflow:ellipsis;text-align:left;
+  }
+  .filters input:is([type=date],[type=month],[type=week],[type=datetime-local])::-webkit-date-and-time-value{
+    min-width:0;max-width:100%;margin:0;padding:0;text-align:left;text-indent:10px
+  }
+  .filters input:is([type=date],[type=month],[type=week],[type=datetime-local])::-webkit-datetime-edit{min-width:0;padding:0 0 0 10px}
+  .filters .rc-calendar{
+    box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;
+    width:100%;min-width:0;max-width:100%;height:44px;padding:0 10px;
+    border:1px solid #b5c4d5;border-radius:6px;background:#fff;overflow:hidden;
+  }
+  .filters .rc-calendar input:is([type=date],[type=month],[type=week],[type=datetime-local]){
+    width:100%;max-width:100%;height:42px;min-height:42px;padding:0;border:0;
+    background:transparent;box-shadow:none;border-radius:0;outline:none;
+  }
+  .filters .rc-calendar input::-webkit-date-and-time-value{margin:0;padding:0;min-width:0;text-indent:0}
+  .filters .rc-calendar input::-webkit-datetime-edit{padding:0;min-width:0}
+  .filters .rc-calendar input::-webkit-calendar-picker-indicator{margin:0;padding:0}
+  .filters .rc-calendar:focus-within{outline:2px solid #1769e8;outline-offset:-2px}
+}
 @media print{header,nav,form,button,.no-print{display:none!important}.scroll{max-height:none}body{background:white}}"""
 def e(v):return escape(str(v),quote=True)
 def html(title,body):
@@ -385,9 +419,9 @@ def install(m,legacy_imports=False):
             with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo)
         except ValueError as ex:raise HTTPException(422,str(ex))
         proyeccion_pct=d.get("proyeccion_pct")
-        form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<input type=date name=inicio value="{e(inicio)}"></label><label>Hasta<input type=date name=fin value="{e(fin)}"></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+        form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<span class="rc-calendar"><input type=date name=inicio value="{e(inicio)}"></span></label><label>Hasta<span class="rc-calendar"><input type=date name=fin value="{e(fin)}"></span></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         if reporte=="basicos":
-            form=f'<form class="filters panel"><input type=hidden name=reporte value="basicos"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="ROPA"><input type=hidden name=vista value="{vista}"><label>Histórico hasta el mes<input type=month value="{fin[:7]}" onchange="this.form.inicio.value=this.value+\'-01\';this.form.fin.value=this.value+\'-01\'"></label><label>Tienda<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
+            form=f'<form class="filters panel"><input type=hidden name=reporte value="basicos"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="ROPA"><input type=hidden name=vista value="{vista}"><label>Histórico hasta el mes<span class="rc-calendar"><input type=month value="{fin[:7]}" onchange="this.form.inicio.value=this.value+\'-01\';this.form.fin.value=this.value+\'-01\'"></span></label><label>Tienda<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         if reporte=="disney":
             years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
             opts=options([(y,y) for y in years],inicio[:4])
@@ -396,7 +430,7 @@ def install(m,legacy_imports=False):
             from calendar import monthrange
             aa=date.fromisoformat(inicio);bb=date.fromisoformat(fin);iso=bb.isocalendar()
             mode=modo_periodo or ("mes" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.day==monthrange(aa.year,aa.month)[1] else "semana" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.weekday()==6 else "rango")
-            selectors=f'<label>Consultar por<select id="rc-period-mode" name="modo_periodo"><option value="rango" {"selected" if mode=="rango" else ""}>Rango de fechas</option><option value="semana" {"selected" if mode=="semana" else ""}>Semana ISO acumulada</option><option value="mes" {"selected" if mode=="mes" else ""}>Mes</option></select></label><label id="rc-week-label">Semana (acumulado del mes)<input type="week" id="rc-week" value="{iso.year}-W{iso.week:02d}"></label><label id="rc-month-label">Mes<input type="month" id="rc-month" value="{aa:%Y-%m}"></label>'
+            selectors=f'<label>Consultar por<select id="rc-period-mode" name="modo_periodo"><option value="rango" {"selected" if mode=="rango" else ""}>Rango de fechas</option><option value="semana" {"selected" if mode=="semana" else ""}>Semana ISO acumulada</option><option value="mes" {"selected" if mode=="mes" else ""}>Mes</option></select></label><label id="rc-week-label">Semana (acumulado del mes)<span class="rc-calendar"><input type="week" id="rc-week" value="{iso.year}-W{iso.week:02d}"></span></label><label id="rc-month-label">Mes<span class="rc-calendar"><input type="month" id="rc-month" value="{aa:%Y-%m}"></span></label>'
             form=form.replace('<label>Desde',selectors+'<label>Desde',1)
             form+="""<script>(function(){
 const m=document.getElementById("rc-period-mode"),w=document.getElementById("rc-week"),n=document.getElementById("rc-month"),f=m.form,a=f.elements.inicio,b=f.elements.fin;
