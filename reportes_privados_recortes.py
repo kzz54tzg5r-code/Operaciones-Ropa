@@ -411,8 +411,10 @@ def build(db,d,a,b,r,where,args,previous):
                 data={(name,):tuple(historic[name][2*(month-1):2*month]) for name in names if name in historic}
                 count=monthrange(y,month)[1];ok=True;latest=last;label=mon
             months.append((label,data,count,ok,latest))
-        # Sólo ocultar el tramo inicial sin cobertura, no los huecos entre meses.
-        first=next((idx for idx,(_,_,count,_,_) in enumerate(months) if count),0)
+        # El reporte Disney inicia en mayo según la plantilla autorizada.
+        # No incluir enero-abril en columnas, ranking ni acumulado visible.
+        min_month=4
+        first=next((idx for idx,(_,_,count,_,_) in enumerate(months) if idx>=min_month and count),min_month)
         hidden_months=[mon for mon,*_ in months[:first]]
         months=months[first:]
         inv=inventory([group]) if family!="OTROS" or cut in verified.get("i",[]) else {}
@@ -439,6 +441,10 @@ def build(db,d,a,b,r,where,args,previous):
         # El Excel histórico contiene únicamente totales compañía del año anterior.
         old_seed=json.loads(os.environ.get("RC_DISNEY_2025_COMPARATIVOS","{}")).get(family,{}) if y==2026 and d.get("disney_tienda","TODAS")=="TODAS" and scope=="gral" else {}
         old_pairs=[]
+        # Recuperación diaria por grupo, exclusivamente del Excel original DICIEMBRE 25
+        # clasificado con Hoja1 columna E. Nunca usar el cierre completo para un mes parcial.
+        prior_daily=json.loads(os.environ.get("RC_DISNEY_OL_DICIEMBRE_2025_DIARIO","{}")) if family=="OTROS" and y==2026 else {}
+        prior_daily_labels=[]
         for idx,(mon,_,count,ok,latest) in enumerate(months,first+1):
             prev=None
             if count and latest:
@@ -459,6 +465,11 @@ def build(db,d,a,b,r,where,args,previous):
                     sql="SELECT "+group+",SUM(pesos),SUM(piezas) FROM v WHERE fecha IN ("+",".join("?" for _ in previous_dates)+")"+where+" GROUP BY "+group
                     prior_data={(row[0],):tuple(row[1:]) for row in db.execute(sql,(*previous_dates,*args))}
                     prev=total([prior_data.get((name,),(0,0)) for name in names],2)
+                elif family=="OTROS" and idx==12 and prior_daily:
+                    comparable_dates=[f"{y-1}-{idx:02d}-{day:02d}" for day in range(1,monthrange(y-1,idx)[1]+1)] if ok else previous_dates if len(current_dates)==count and len(previous_dates)==count else []
+                    if comparable_dates and all(day in prior_daily and all(name in prior_daily[day] for name in names) for day in comparable_dates):
+                        prev=total([prior_daily[day][name] for day in comparable_dates for name in names],2)
+                        prior_daily_labels.append(mon)
                 elif ok and f"{idx:02d}" in old_seed:prev=tuple(old_seed[f"{idx:02d}"])
             old_pairs.append(prev or (None,None))
         # La falta de un mes no debe ocultar todos los comparativos acumulados.
@@ -479,11 +490,12 @@ def build(db,d,a,b,r,where,args,previous):
         partial=", ".join(f"{mon.replace(' *','')} ({count} días hasta {latest})" for mon,_,count,ok,latest in months if count and not ok)
         missing=", ".join(mon for mon,_,count,_,_ in months if not count)
         note_text="REVISIÓN NO OFICIAL · 21 grupos; DAR agrupa Darkstore, OUT outlets, COM comercio y MER marketplaces (COM/MER provisionales). Excluye CEDIS, resguardo y sin tienda. Total = meses disponibles; — sin dato. "+("Sin histórico: "+missing+". " if missing else "")+("* Parcial: "+partial+". " if partial else "")+"Inventario según corte."
-        if hidden_months:note_text+=" Meses iniciales sin datos ocultos: "+", ".join(hidden_months)+"."
+        if hidden_months:note_text+=" Meses iniciales ocultos: "+", ".join(hidden_months)+"."
         if family=="OTROS":
             note_text+=" Catálogo OL: Hoja1 columna E."
             if historic_ol_labels:note_text+=" Histórico de hoja DISNEY del Excel original: "+", ".join(historic_ol_labels)+"."
             if recovered_labels:note_text+=" Ventas recuperadas del Excel original: "+", ".join(recovered_labels)+"."
+            if prior_daily_labels:note_text+=" Comparativo diciembre 2025: detalle diario del Excel original VENTAS 25 26, mismo corte de 2026."
             if cut==seed_inv.get("cut") and cut not in verified.get("i",[]):note_text+=" Existencias recuperadas del Excel original, corte provisional "+cut+"."
             elif cut not in verified.get("i",[]):note_text+=" Corte sin reclasificar; selecciona el corte recuperado "+str(seed_inv.get("cut","—"))+" o reconvierte el Excel correspondiente."
             note_text+=" — = periodo o corte no disponible; reconvertir Excel original en Administración."
