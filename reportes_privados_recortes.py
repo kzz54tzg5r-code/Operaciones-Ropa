@@ -453,11 +453,12 @@ def build(db,d,a,b,r,where,args,previous):
                 if family=="OTROS":actual&=verified_days
                 # Only compare fully verified equivalent days, never a partial Excel total to a full month.
                 if ok and len(actual)==monthrange(y-1,idx)[1]:
-                    prev=total(list(sales(start,last,[group]).values()),2)
-                    if prev==(None,None):prev=(0,0)
+                    prior_data=sales(start,last,[group])
+                    prev=total([prior_data.get((name,),(0,0))[:2] for name in names],2)
                 elif not ok and len(current_dates)==count and len(previous_dates)==count and set(previous_dates)<=actual:
-                    sql="SELECT COALESCE(SUM(pesos),0),COALESCE(SUM(piezas),0) FROM v WHERE fecha IN ("+",".join("?" for _ in previous_dates)+")"+where
-                    prev=tuple(db.execute(sql,(*previous_dates,*args)).fetchone())
+                    sql="SELECT "+group+",SUM(pesos),SUM(piezas) FROM v WHERE fecha IN ("+",".join("?" for _ in previous_dates)+")"+where+" GROUP BY "+group
+                    prior_data={(row[0],):tuple(row[1:]) for row in db.execute(sql,(*previous_dates,*args))}
+                    prev=total([prior_data.get((name,),(0,0)) for name in names],2)
                 elif ok and f"{idx:02d}" in old_seed:prev=tuple(old_seed[f"{idx:02d}"])
             old_pairs.append(prev or (None,None))
         # La falta de un mes no debe ocultar todos los comparativos acumulados.
@@ -466,9 +467,11 @@ def build(db,d,a,b,r,where,args,previous):
         prior_total=total([old_pairs[i] for i in matched],2)
         current_comparable=total([monthly_tot[i] for i in matched],2)
         def var_pair(now,old):return [f"{growth(v,p):.0%}" if growth(v,p) is not None else None for v,p in zip(now,old)]
-        if matched and not all_comparable:
-            rows.append(([None,f"{y} COMP.",*([None]*(2*len(months))),*current_comparable,None,None,None],"total"))
-        rows.append(([None,str(y-1) if all_comparable or not matched else f"{y-1} COMP.",*[v for p in old_pairs for v in p],*prior_total,None,None,None],"total"))
+        # Tres filas como en el Excel: año actual, año anterior y variación.
+        # El año anterior muestra sus meses disponibles; la variación acumulada
+        # usa exclusivamente periodos equivalentes para no comparar años incompletos.
+        prior_available=total(old_pairs,2)
+        rows.append(([None,str(y-1),*[v for p in old_pairs for v in p],*prior_available,None,None,None],"total"))
         rows.append(([None,"% VAR",*[v for now,old in zip(monthly_tot,old_pairs) for v in var_pair(now,old)],*var_pair(current_comparable,prior_total),None,None,None],"variation"))
         bands=[("",2)]+[(mon,2) for mon,*_ in months]+[("VENTA TOTAL",2),("INVENTARIO",3)]
         title="DISNEY · "+("OL" if family=="OTROS" else "ROPA")+f" · {y}"
@@ -488,7 +491,7 @@ def build(db,d,a,b,r,where,args,previous):
         if not all_comparable:
             comparable=", ".join(months[i][0] for i in matched)
             missing_comparison=", ".join(months[i][0] for i in range(len(months)) if i not in matched)
-            note_text+=(" Acumulado COMP. y % VAR total: sólo meses equivalentes "+comparable+"; el total "+str(y)+" conserva todos los meses." if matched else " Sin meses equivalentes para el acumulado.")
+            note_text+=(" % VAR total: sólo meses equivalentes "+comparable+"; cada año muestra el total de sus meses disponibles." if matched else " Sin meses equivalentes para calcular % VAR total.")
             if missing_comparison:note_text+=" Sin comparativo verificable: "+missing_comparison+"."
         full["note"]=note_text;full["center"]=True;full["disney_comparison"]=True
         h=[];kinds=[];bands=[];rankings=[]
