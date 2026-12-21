@@ -160,7 +160,7 @@ def build(db,d,a,b,r,where,args,previous):
                 return val*part*1000 if val is not None and part is not None else None
             return prorated(get)
         stores=[(code,name) for code,name in STORES.items() if d.get("tienda","TODAS") in ("TODAS",name)]
-        rows=[];allrows=[];allgoals=[]
+        rows=[];sections=[];allrows=[];allgoals=[]
         for name in ORDER:
             items=[]
             for code,store in stores:
@@ -170,11 +170,17 @@ def build(db,d,a,b,r,where,args,previous):
             target=monthly_goal(name);goals=[monthly_goal(name,k[1]) for k,_,_,_ in items]
             goal=strict_sum(goals);allgoals.extend(goals)
             if r=="posicionamiento_v2":
-                rows.append(([None,name]+[None]*13,"category"))
+                section_rows=[]
                 for n,((_,code),cc,oo,ii) in enumerate(items,1):
                     g=monthly_goal(name,code)
-                    rows.append((week_line(n,code,cc,oo,ii,g,div(g,target),c[0]),""))
-                rows.append((week_line(None,"TOTAL "+name,c,o,i,goal,div(goal,target),c[0]),"total"))
+                    section_rows.append((week_line(n,STORES[code],cc,oo,ii,g,div(g,target),c[0]),""))
+                summary=week_line(None,"TOTAL",c,o,i,goal,div(goal,target),c[0])
+                section_rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
+                t=table(name,heads_week.copy(),kinds_week.copy(),section_rows,sem=(5,6,7,8,11),ddi=(14,))
+                t.update(lenceria_original=True,calcetas_style=True,center=True)
+                weekly_header(t,name,summary,"META DEL "+shown_period,b)
+                t["weekly_header"]["month"]=shown_period+" · VTA"
+                sections.append(t)
             else:
                 for n,(k,cc,oo,ii) in enumerate(items,1):
                     g=monthly_goal(name,k[1])
@@ -184,13 +190,13 @@ def build(db,d,a,b,r,where,args,previous):
         if r=="posicionamiento_v2":
             global_goal=strict_sum([monthly_goal(name) for name in ORDER])
             summary=week_line(None,"TOTAL GENERAL",c,o,i,goal,div(goal,global_goal),c[0])
-            rows.append((summary,"grand"))
-            t=table("POSICIONAMIENTO V2 · OL POR SUBCATEGORÍA",heads_week,kinds_week,rows,sem=(5,6,7,8,11),ddi=(14,))
-            t["lenceria_original"]=True;t["weekly_full_totals"]=True;t["center"]=True
-            weekly_header(t,"POSICIONAMIENTO V2",summary,"META DEL "+shown_period,b)
-            t["weekly_header"]["month"]=shown_period+" · VTA"
-            t["note"]=comparison_note+(" Faltan metas o participaciones del periodo." if goal is None else "")
-            return [t]
+            # Keep the global summary, without repeating the ranked stores.
+            grand=table("TOTAL GENERAL",heads_week.copy(),kinds_week.copy(),[([None,"TOTAL"]+[None]*10+summary[12:],"total")],sem=(5,6,7,8,11),ddi=(14,))
+            grand.update(lenceria_original=True,calcetas_style=True,center=True)
+            weekly_header(grand,"TOTAL GENERAL",summary,"META DEL "+shown_period,b)
+            grand["weekly_header"]["month"]=shown_period+" · VTA"
+            sections.append(grand)
+            return [dict(sections[0],title="POSICIONAMIENTO V2 · OL POR SUBCATEGORÍA",sections=sections,note=comparison_note+(" Faltan metas o participaciones del periodo." if goal is None else ""))]
         rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),*stocks(i)],"grand"))
         h=["SUBCAT2","TIENDA","POS","MTA TDA","VTA PZS","% TDA","VTA $","% CUMP","EX","S7","DDI S7"]
         t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%0","$","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(10,))
@@ -688,7 +694,7 @@ def cell_color(t,j,v,kind):
     if t.get("lenceria_original"):
         if kind=="category":return "#bce4ef"
         if t.get("weekly_full_totals") and kind in ("total","grand"):return "#bce4ef" if kind=="total" else "#9dc3e6"
-        if (j==4 and t.get("weekly_header",{}).get("name")!="CALCETAS" and not t.get("weekly_full_totals")) or (kind=="total" and j<12):return "#bce4ef"
+        if (j==4 and t.get("weekly_header",{}).get("name")!="CALCETAS" and not t.get("calcetas_style") and not t.get("weekly_full_totals")) or (kind=="total" and j<12):return "#bce4ef"
         return "#ffffff"
     if kind=="projection" and j>=6:return "#d4a1f4"
     if t.get("projection_summary"):
@@ -774,6 +780,11 @@ def layout(t):
             w=47 if j==0 else 210 if j==1 else max(74,min(110,w))
         widths.append(w)
     return widths
+def grouped_sections(t):
+    sections=[with_store_suffix(section) for section in t["sections"]]
+    widths=[max(values) for values in zip(*(layout(section) for section in sections))]
+    return sections,widths
+
 def sales_period(d,a,b):
     months="enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
     start=d.get("ventas_desde");end=d.get("ventas_hasta")
@@ -800,8 +811,8 @@ const vp=el.querySelector('.rc-viewport'),inner=el.querySelector('.rc-scale'),t=
 let mode=0,previous=0;
 function size(){
  const natural=Number(t.dataset.width);
- t.style.width=natural+'px';inner.style.width=natural+'px';inner.style.zoom='1';inner.style.marginLeft='0';inner.style.transform='none';
- const height=t.getBoundingClientRect().height;
+ for(const table of inner.querySelectorAll('table'))table.style.width=natural+'px';inner.style.width=natural+'px';inner.style.zoom='1';inner.style.marginLeft='0';inner.style.transform='none';
+ const height=inner.getBoundingClientRect().height;
  const available=Math.max(120,el.classList.contains('rc-full')?window.innerHeight-(el.querySelector('.rc-actions').offsetHeight||0)-(el.querySelector('.rc-fit-note').offsetHeight||0)-(el.querySelector('.rc-sheet h2').offsetHeight||0)-[...el.querySelectorAll('.rc-note')].reduce((n,p)=>n+p.offsetHeight,0)-44:Math.floor(window.innerHeight*.68));
  vp.style.height=Math.min(available,Math.ceil(height))+'px';vp.style.overflowY='auto';vp.style.overflowX='auto';
  const w=vp.clientWidth;
@@ -854,7 +865,7 @@ def html(t,tag,links,tabs,projection_inputs=None,projection_form_id=None):
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
     if projection_inputs and projection_form_id:
         tabs=f'<button type="submit" form="{escape(projection_form_id,quote=True)}">Aplicar proyección</button>'+tabs
-    out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
+    out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '']
     if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td.sc-block{padding:2px;position:relative;overflow:hidden}#rc-view .rc-matrix .sc-block-label{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:10px;font-weight:bold;line-height:1.15}#rc-view .rc-matrix td.sc-label{text-align:left;padding-left:5px;font-weight:normal;overflow-wrap:normal;word-break:normal}#rc-view .rc-matrix tr.sc-gap td,#rc-view .rc-matrix tr.sc-innergap td{height:8px;padding:0;border-color:#ddd}#rc-view .rc-matrix tr.sc-nombre td{height:34px;overflow-wrap:normal;word-break:normal;font-weight:normal}#rc-view .rc-matrix tr.sc-score td{height:28px}#rc-view .rc-matrix tr.sc-cluster td,#rc-view .rc-matrix tr.sc-nomina td,#rc-view .rc-matrix tr.sc-puesto td{font-size:11px}#rc-view .rc-matrix tr.sc-weight td.sc-label,#rc-view .rc-matrix tr.sc-budget td.sc-label,#rc-view .rc-matrix tr.sc-ddi_score td.sc-label{font-weight:bold}</style>"
     if t.get("projection_summary"):out[0]+="<style>#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:2px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}#rc-view .rc-projection-input{display:flex;align-items:center;justify-content:flex-end;gap:1px;border:1px dashed #65809c;border-radius:3px;padding:0 2px;background:#ffffff66}#rc-view .rc-projection-input:focus-within{outline:2px solid #1769e8}#rc-view .rc-projection-input input{width:100%;min-width:0;border:0;background:transparent;padding:1px;color:inherit;font:inherit;text-align:right;appearance:textfield;-moz-appearance:textfield}#rc-view .rc-projection-input input:focus{outline:0}#rc-view .rc-projection-input input::placeholder{color:inherit;opacity:1}#rc-view .rc-projection-input input::-webkit-inner-spin-button,#rc-view .rc-projection-input input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}#rc-view .rc-projection-input input:not(:placeholder-shown){font-weight:bold}</style>"
     if t.get("executive_compact"):out[0]+="<style>#rc-view .rc-matrix{font-size:10px;line-height:1.12}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:2px 3px;border:1px solid #a5a5a5;white-space:nowrap;overflow-wrap:normal}#rc-view .rc-matrix th{background:#b4c6e7;color:#111}#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:1px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}@media(max-width:700px){#rc-view .rc-matrix{font-size:10px}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:1px 3px}}</style>"
@@ -862,6 +873,20 @@ def html(t,tag,links,tabs,projection_inputs=None,projection_form_id=None):
     if t.get("store_suffix"):out[0]+="<style>#rc-view .rc-matrix td:last-child,#rc-view .rc-matrix thead tr:last-child th:last-child{text-align:center;font-weight:bold;border-left:2px solid #19365c}#rc-view .rc-matrix td:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}#rc-view .rc-matrix thead th:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}</style>"
     if projection_inputs:
         out.insert(1,'<p class="muted" style="margin:4px 0">Cambia <strong>Porcentaje total vs 25 (%)</strong> y pulsa Consultar para repartir el objetivo por tendencia y reiniciar los ajustes individuales. Después puedes fijar secciones en <strong>Proy vs 25 %</strong>: las demás se redistribuyen para mantener el total. Vacío = automático.</p>')
+    # The existing toolbar and viewport apply to every table in the report.
+    out.append('<div class=rc-viewport><div class=rc-scale>')
+    if t.get("sections"):
+        sections,widths=grouped_sections(t)
+        for j,section in enumerate(sections):
+            if j:out.append('<div aria-hidden="true" style="height:18px"></div>')
+            out.append(_html_matrix(section,widths,None))
+    else:
+        out.append(_html_matrix(t,widths,projection_inputs))
+    return "".join(out)+'</div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
+
+def _html_matrix(t,widths,projection_inputs):
+    natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
+    out=[f'<table class="rc-matrix" data-width="{natural}" data-center="{1 if t.get("center") else 0}"><colgroup>']
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t.get("weekly_header"):
@@ -900,7 +925,7 @@ def html(t,tag,links,tabs,projection_inputs=None,projection_form_id=None):
                 if k in ("gap","innergap"):content=""
             out.append(f'<td{span} class="{cls}" style="background:{cell_color(t,j,v,k)};color:{cell_text_color(t,j,v,k)};{border_css}">{content}</td>')
         out.append('</tr>')
-    return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
+    return "".join(out)+"</tbody></table>"
 
 def row_heights(t,rh):
     if t.get("weekly_header"):return [22 if kind in ("total","category","grand") else rh for _,kind in t["rows"]]
@@ -908,19 +933,30 @@ def row_heights(t,rh):
     if not t.get("scorecard_excel"):return [rh]*len(t["rows"])
     return [7 if kind in ("gap","innergap") else 28 if kind=="nombre" else 25 if kind=="score" else 22 if kind in ("rotation","coverage","supervisor") or kind=="weight" or (row[0] and kind not in ("growth","budget","ddi_score")) else 16 for row,kind in t["rows"]]
 
-def geometry(t,tag):
+def geometry(t,tag,widths=None,header=True,footer=True):
     from reportlab.pdfbase.pdfmetrics import stringWidth
-    widths=layout(t);rw=sum(widths);pad=12;rh=14;head=16;bands=16 if t["bands"] else 0
+    widths=widths or layout(t);rw=sum(widths);pad=12;rh=14;head=16;bands=16 if t["bands"] else 0
     w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(t.get("note",NOTE),"Helvetica",8)+2*pad)
-    h=80+bands+head+(sum(hh for hh,_ in weekly_header_cells(t)) if t.get("weekly_header") else 0)+sum(row_heights(t,rh))+(86 if t.get("scorecard_excel") else 64)*len(t.get("fotos",[]))
+    h=18+40*header+22*footer+bands+head+(sum(hh for hh,_ in weekly_header_cells(t)) if t.get("weekly_header") else 0)+sum(row_heights(t,rh))+(86 if t.get("scorecard_excel") else 64)*len(t.get("fotos",[]))
     return widths,w,h,pad,rh,head,bands
+def render_blocks(t,tag):
+    """One report, independent tables with the same columns and a shared title/note."""
+    if not t.get("sections"):
+        section=with_store_suffix(t)
+        return [(section,geometry(section,tag),True,True)]
+    sections,widths=grouped_sections(t)
+    blocks=[]
+    for j,section in enumerate(sections):
+        first=j==0;last=j==len(sections)-1
+        section=dict(section,title=t["title"] if first else section["title"],note=t.get("note",NOTE))
+        blocks.append((section,geometry(section,tag,widths,first,last),first,last))
+    return blocks
+
 def pdf(t,tag):
-    t=with_store_suffix(t)
     from reportlab.pdfgen import canvas
-    from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import A4,A3,landscape
-    widths,w,h,pad,rh,head,bands=geometry(t,tag)
-    # Prefer one standard sheet. Switch to custom sheet when necessary to preserve readability.
+    blocks=render_blocks(t,tag)
+    w=max(geo[1] for _,geo,_,_ in blocks);h=sum(geo[2] for _,geo,_,_ in blocks)
     candidates=[A4,landscape(A4),A3,landscape(A3)]
     page=next((p for p in candidates if min(p[0]/w,p[1]/h)>=.85),None)
     if page is None:page=(w,h)
@@ -928,6 +964,17 @@ def pdf(t,tag):
     scale=min(page[0]/w,page[1]/h)
     buf=BytesIO();c=canvas.Canvas(buf,pagesize=page,pageCompression=1)
     c.setTitle(t["title"]);c.translate((page[0]-w*scale)/2,page[1]-h*scale);c.scale(scale,scale)
+    top=h
+    for section,geo,header,footer in blocks:
+        top-=geo[2]
+        c.saveState();c.translate((w-geo[1])/2,top)
+        _draw_pdf(c,section,tag,geo,header,footer)
+        c.restoreState()
+    c.showPage();c.save();return buf.getvalue()
+
+def _draw_pdf(c,t,tag,geo,header,footer):
+    from reportlab.lib.colors import HexColor
+    widths,w,h,pad,rh,head,bands=geo
     def rect(x,y,ww,hh,fill,stroke="#aab9cb"):
         c.setFillColor(HexColor(fill));c.setStrokeColor(HexColor("#111111" if t.get("weekly_header") else stroke));c.setLineWidth(.65 if t.get("weekly_header") else .35);c.rect(x,y,ww,hh,fill=1,stroke=1)
     def txt(s,x,y,ww,hh,align="center",font="Helvetica",size=8,color="#19365c"):
@@ -938,8 +985,9 @@ def pdf(t,tag):
         elif align=="right":c.drawRightString(x+ww-3,yy,s)
         else:c.drawCentredString(x+ww/2,yy,s)
     rw=sum(widths);x0=(w-rw)/2;top=h-12
-    rect(12,top-22,w-24,22,"#19365c","#19365c");txt(t["title"],12,top-22,w-24,22,font="Helvetica-Bold",size=11,color="#ffffff")
-    txt(tag,12,top-35,w-24,13,align="left");top-=40
+    if header:
+        rect(12,top-22,w-24,22,"#19365c","#19365c");txt(t["title"],12,top-22,w-24,22,font="Helvetica-Bold",size=11,color="#ffffff")
+        txt(tag,12,top-35,w-24,13,align="left");top-=40
     if bands:
         x=x0
         idx=0
@@ -1018,19 +1066,33 @@ def pdf(t,tag):
             else:
                 c.setLineWidth(1.2);c.line(x0,yy,x0+sum(widths),yy)
         c.restoreState()
-    txt(t.get("note",NOTE),12,5,w-24,15,align="left",size=8);c.showPage();c.save();return buf.getvalue()
+    if footer:txt(t.get("note",NOTE),12,5,w-24,15,align="left",size=8)
 
 def png(t,tag):
     if not _PNG_LOCK.acquire(blocking=False):raise ValueError("Hay otro recorte PNG en generación. Intenta nuevamente.")
     try:return advance_png(t["advance"]) if t.get("advance") else _png(t,tag)
     finally:_PNG_LOCK.release()
 def _png(t,tag):
-    t=with_store_suffix(t)
-    from PIL import Image,ImageDraw,ImageFont
-    widths,w,h,pad,rh,head,bands=geometry(t,tag)
-    # Bounded raster size to protect the 512 MB server; very large details use vector PDF.
+    from PIL import Image
+    blocks=render_blocks(t,tag)
+    w=max(geo[1] for _,geo,_,_ in blocks);h=sum(geo[2] for _,geo,_,_ in blocks)
+    # Bound the total report, including every subcategory, not each table separately.
     scale=min(2.5,6000/w,12000/h,(18_000_000/(w*h))**.5)
     if scale<.8:raise ValueError("Recorte demasiado grande para PNG; usa el PDF vectorial o filtra por tienda.")
+    if len(blocks)==1:
+        section,geo,header,footer=blocks[0]
+        im=_draw_png(section,tag,geo,scale,header,footer)
+    else:
+        im=Image.new("RGB",(ceil(w*scale),sum(ceil(geo[2]*scale) for _,geo,_,_ in blocks)),"white")
+        top=0
+        for section,geo,header,footer in blocks:
+            tile=_draw_png(section,tag,geo,scale,header,footer)
+            im.paste(tile,((im.width-tile.width)//2,top));top+=tile.height;tile.close()
+    buf=BytesIO();im.save(buf,format="PNG");im.close();return buf.getvalue()
+
+def _draw_png(t,tag,geo,scale,header,footer):
+    from PIL import Image,ImageDraw,ImageFont
+    widths,w,h,pad,rh,head,bands=geo
     im=Image.new("RGB",(ceil(w*scale),ceil(h*scale)),"white");dr=ImageDraw.Draw(im)
     from pathlib import Path
     import PIL
@@ -1050,8 +1112,9 @@ def _png(t,tag):
         xx=x+3 if align=="left" else x+ww-3 if align=="right" else x+ww/2
         dr.text((xx*scale,(y+hh/2)*scale),s,font=f,fill=color,anchor={"left":"lm","right":"rm","center":"mm"}[align])
     x0=(w-sum(widths))/2;top=12
-    rect(12,top,w-24,22,"#19365c");txt("PRICE SHOES | "+t["title"],12,top,w-24,22,bold=True,size=11,color="#ffffff");top+=22
-    txt(tag,12,top,w-24,13,"left");top+=18
+    if header:
+        rect(12,top,w-24,22,"#19365c");txt("PRICE SHOES | "+t["title"],12,top,w-24,22,bold=True,size=11,color="#ffffff");top+=22
+        txt(tag,12,top,w-24,13,"left");top+=18
     if bands:
         idx=0;x=x0
         for name,n in t["bands"]:
@@ -1124,5 +1187,6 @@ def _png(t,tag):
                 gap=max(1,round(.9*scale))
                 for yline in (yy-gap,yy+gap):dr.line((left,yline,right,yline),fill="#19365c",width=max(1,round(.8*scale)))
             else:dr.line((left,yy,right,yy),fill="#19365c",width=max(1,round(1.2*scale)))
-    txt(t.get("note",NOTE),12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
+    if footer:txt(t.get("note",NOTE),12,h-20,w-24,15,"left")
+    return im
 

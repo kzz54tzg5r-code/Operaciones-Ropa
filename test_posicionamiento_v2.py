@@ -5,7 +5,7 @@ from datetime import date
 from io import BytesIO
 from reportes_posicionamiento_metas import ORDER,STORES
 from reportes_privados_integracion import query_data,REPORTS
-from reportes_privados_recortes import html,pdf,png
+from reportes_privados_recortes import html,pdf,png,render_blocks
 from PIL import Image
 
 class SameDayReports(unittest.TestCase):
@@ -32,9 +32,10 @@ class SameDayReports(unittest.TestCase):
     def test_v2_one_sheet_and_budget(self):
         t=self.report("posicionamiento_v2")
         self.assertIn("posicionamiento_v2",REPORTS)
-        self.assertEqual([row[1] for row,k in t["rows"] if k=="category"],list(ORDER))
-        rows={row[1]:row for row,k in t["rows"] if k in ("total","grand")}
-        calc=rows["TOTAL CALCETAS"]
+        sections=t["sections"]
+        self.assertEqual([section["weekly_header"]["name"] for section in sections],list(ORDER)+["TOTAL GENERAL"])
+        rows={section["title"]:section["weekly_header"]["summary"] for section in sections}
+        calc=rows["CALCETAS"]
         self.assertEqual(calc[2],300)
         self.assertAlmostEqual(calc[3],3000/17)
         self.assertEqual(calc[4],450)
@@ -48,12 +49,22 @@ class SameDayReports(unittest.TestCase):
         self.assertAlmostEqual(first[3],calc[3])
         self.assertEqual(first[6],calc[4])
         self.assertIn("3 días",old["note"])
-        self.assertIn("POSICIONAMIENTO V2",html(t,"Prueba","",""))
+        markup=html(t,"Prueba","","")
+        self.assertIn("POSICIONAMIENTO V2",markup)
+        self.assertEqual(markup.count('<table class="rc-matrix"'),8)
+        self.assertEqual(markup.count('class="weekly-footer"'),8)
+        self.assertEqual(markup.count('class="weekly-title"'),16)
+        self.assertIn("VALLEJO",markup)
+        self.assertEqual(len(set(tuple(geo[0]) for _,geo,_,_ in render_blocks(t,"Prueba"))),1)
+
         self.assertTrue(pdf(t,"Prueba").startswith(b"%PDF"))
         self.assertTrue(png(t,"Prueba").startswith(b"\x89PNG"))
         full=self.report("posicionamiento_v2",store="TODAS")
-        self.assertEqual(len(full["rows"]),7*(17+2)+1)
-        self.assertTrue(pdf(full,"Prueba").startswith(b"%PDF"))
+        self.assertEqual([len(section["rows"]) for section in full["sections"]],[18]*7+[1])
+        self.assertEqual(sum(len(section["rows"]) for section in full["sections"][:-1]),7*18)
+        doc=pdf(full,"Prueba")
+        self.assertTrue(doc.startswith(b"%PDF"))
+        self.assertIn(b"/Count 1",doc)
         with Image.open(BytesIO(png(full,"Prueba"))) as im:self.assertGreater(im.height,1000)
     def test_calcetas_and_lenceria_same_days(self):
         c=self.report("calcetas")["weekly_header"]["summary"]
