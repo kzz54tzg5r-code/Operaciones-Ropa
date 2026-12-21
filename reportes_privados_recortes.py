@@ -140,6 +140,10 @@ def build(db,d,a,b,r,where,args,previous):
             t["lenceria_original"]=True;t["center"]=True
             weekly_header(t,label,summary,"META DEL "+shown_period,b)
             t["weekly_header"]["month"]=shown_period+" · VTA"
+            if r=="lenceria_semanal":
+                # The store codes and the full totals are presentation-only changes.
+                t.update(weekly_compact_footer=True,weekly_full_totals=True)
+                t["rows"][-1:]=[([None,"LENCERÍA · TOTAL DEL "+shown_period]+[None]*13,"category"),(summary,"total")]
             t["note"]=comparison_note+(" Faltan metas o participaciones del periodo." if goal is None else "")
             return [t]
 
@@ -694,7 +698,7 @@ def cell_color(t,j,v,kind):
     if t.get("lenceria_original"):
         if kind=="category":return "#bce4ef"
         if t.get("weekly_full_totals") and kind in ("total","grand"):return "#bce4ef" if kind=="total" else "#9dc3e6"
-        if (j==4 and t.get("weekly_header",{}).get("name")!="CALCETAS" and not t.get("calcetas_style") and not t.get("weekly_full_totals")) or (kind=="total" and j<12):return "#bce4ef"
+        if (j==4 and t.get("weekly_header",{}).get("name")!="CALCETAS" and not t.get("calcetas_style") and (not t.get("weekly_full_totals") or t.get("weekly_compact_footer"))) or (kind=="total" and j<12):return "#bce4ef"
         return "#ffffff"
     if kind=="projection" and j>=6:return "#d4a1f4"
     if t.get("projection_summary"):
@@ -733,6 +737,7 @@ def weekly_header(t,name,summary,period,b):
     t["k"][13:15]=["n","n"]
 
 def weekly_header_cells(t):
+    if t.get("weekly_compact_footer"):return []
     w=t["weekly_header"]
     suffix=len(t["h"])-15
     top=[(0,2,w["name"],"#bce4ef","#111111",14),(2,13+suffix,w["month"],"#ffffff","#111111",16)]
@@ -746,7 +751,7 @@ def weekly_header_cells(t):
 
 def with_store_suffix(t):
     """Presentación solamente: conserva la tienda inicial y repite su clave al extremo derecho."""
-    if t.get("store_suffix") or t.get("scorecard_excel") or t.get("fotos"):return t
+    if t.get("store_suffix") or t.get("compact_store_codes") or t.get("scorecard_excel") or t.get("fotos"):return t
     import unicodedata
     from reportes_posicionamiento_metas import STORES
     def norm(s):
@@ -763,6 +768,9 @@ def with_store_suffix(t):
         if t.get("weekly_header") and kind in ("total","category"):return ""
         if kind=="grand" or name.startswith("TOTAL"):return "TOTAL"
         return aliases.get(name,str(value))
+    if t.get("weekly_compact_footer"):
+        rows=[([*row[:ix],short(row[ix],kind) if not kind else row[ix],*row[ix+1:]],kind) for row,kind in t["rows"]]
+        return dict(t,rows=rows,compact_store_codes=True)
     bands=list(t["bands"])
     if bands:bands.append(("",1))
     return dict(t,h=[*t["h"],"TDA"],k=[*t["k"],"t"],rows=[([*row,short(row[ix],kind)],kind) for row,kind in t["rows"]],bands=bands,store_suffix=True)
@@ -772,7 +780,7 @@ def layout(t):
     from reportlab.pdfbase.pdfmetrics import stringWidth
     widths=[]
     for j,(h,k) in enumerate(zip(t["h"],t["k"])):
-        vals=[fmt(row[j],k) for row,_ in t["rows"]]
+        vals=[fmt(row[j],k) for row,kind in t["rows"] if not (t.get("weekly_compact_footer") and kind=="category")]
         if t.get("weekly_header") and 2<=j<=8:vals.append(fmt(t["weekly_header"]["summary"][j],k))
         w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
         if t.get("executive_compact"):w=max(30,w-4)
@@ -907,6 +915,9 @@ def _html_matrix(t,widths,projection_inputs):
             continue
         out.append('<tr'+(' class="rc-total sc-'+k+'"' if k else '')+'>')
         for j,(v,f) in enumerate(zip(r,t["k"])):
+            if t.get("weekly_compact_footer") and k=="total" and j<2:
+                if j==0:out.append('<td colspan="2" style="background:#bce4ef;color:#111;text-align:left;font-weight:bold">TOTAL</td>')
+                continue
             if t.get("weekly_header") and not t.get("weekly_full_totals") and k=="total" and j<12:
                 if j==0:out.append('<td colspan="12" class="weekly-footer" style="background:#bce4ef;color:#111">TOTAL</td>')
                 continue
@@ -1028,6 +1039,11 @@ def _draw_pdf(c,t,tag,geo,header,footer):
             offset+=hh;continue
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
+            if t.get("weekly_compact_footer") and kind=="total" and j<2:
+                if j==0:
+                    hh=heights[i];wide=sum(widths[:2]);yy=top-offset-hh
+                    rect(x,yy,wide,hh,"#bce4ef");txt("TOTAL",x,yy,wide,hh,"left","Helvetica-Bold",size=9,color="#111111")
+                x+=ww;continue
             if t.get("weekly_header") and not t.get("weekly_full_totals") and kind=="total" and j<12:
                 if j==0:
                     hh=heights[i];wide=sum(widths[:12]);yy=top-offset-hh
@@ -1151,6 +1167,11 @@ def _draw_png(t,tag,geo,scale,header,footer):
             offset+=hh;continue
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
+            if t.get("weekly_compact_footer") and kind=="total" and j<2:
+                if j==0:
+                    hh=heights[i];wide=sum(widths[:2]);yy=top+offset
+                    rect(x,yy,wide,hh,"#bce4ef");txt("TOTAL",x,yy,wide,hh,"left",True,size=9,color="#111111")
+                x+=ww;continue
             if t.get("weekly_header") and not t.get("weekly_full_totals") and kind=="total" and j<12:
                 if j==0:
                     hh=heights[i];wide=sum(widths[:12]);yy=top+offset

@@ -5,7 +5,7 @@ from datetime import date
 from io import BytesIO
 from reportes_posicionamiento_metas import ORDER,STORES
 from reportes_privados_integracion import query_data,REPORTS
-from reportes_privados_recortes import html,pdf,png,render_blocks
+from reportes_privados_recortes import html,pdf,png,render_blocks,with_store_suffix,weekly_header_cells,cell_color
 from PIL import Image
 
 class SameDayReports(unittest.TestCase):
@@ -75,6 +75,30 @@ class SameDayReports(unittest.TestCase):
             self.assertAlmostEqual(row[7],.5)
         self.assertAlmostEqual(c[3],3000/17)
         self.assertAlmostEqual(l[3],3000)
+    def test_lenceria_compact_footer(self):
+        t=self.report("lenceria_semanal","ROPA",store="TODAS")
+        compact=with_store_suffix(t)
+        self.assertEqual(len(compact["h"]),15)
+        self.assertNotIn("TDA",compact["h"])
+        rows=compact["rows"]
+        self.assertEqual({r[1] for r,k in rows if not k},set(STORES)|{"DAR","COM"})
+        self.assertEqual(rows[-2][1],"category")
+        self.assertEqual(rows[-2][0][1],"LENCERÍA · TOTAL DEL 1 AL 4 DE DICIEMBRE")
+        self.assertEqual(rows[-1],(t["weekly_header"]["summary"],"total"))
+        self.assertEqual(weekly_header_cells(compact),[])
+        self.assertEqual(cell_color(compact,4,450,""),"#bce4ef")
+        markup=html(t,"Prueba","","")
+        self.assertNotIn(">VALLEJO<",markup)
+        self.assertNotIn(">TDA<",markup)
+        self.assertNotIn('class="weekly-summary"',markup)
+        self.assertLess(markup.index(">VAL<"),markup.index("LENCERÍA · TOTAL DEL"))
+        self.assertIn('colspan="2" style="background:#bce4ef;color:#111;text-align:left;font-weight:bold">TOTAL',markup)
+        self.assertIn(b"/Count 1",pdf(t,"Prueba"))
+        with Image.open(BytesIO(png(t,"Prueba"))) as im:self.assertGreater(im.width,im.height)
+        c=with_store_suffix(self.report("calcetas"))
+        self.assertIn("TDA",c["h"])
+        self.assertEqual(len(weekly_header_cells(c)),2)
+
     def test_missing_prior_is_not_a_false_comparison(self):
         self.db.execute("DELETE FROM v WHERE fecha='2025-12-04' AND familia='OTROS'")
         for r in ("posicionamiento_v2","calcetas"):
