@@ -112,6 +112,21 @@ class SameDayReports(unittest.TestCase):
         self.assertIn("TDA",c["h"])
         self.assertEqual(len(weekly_header_cells(c)),2)
 
+    def test_compact_pdf_without_repeated_banner(self):
+        for report,family in (("lenceria_semanal","ROPA"),("posicionamiento_v2","OTROS")):
+            t=self.report(report,family,store="TODAS")
+            with patch("reportes_privados_recortes._draw_pdf",wraps=__import__("reportes_privados_recortes")._draw_pdf) as draw:
+                doc=pdf(t,"Fecha repetida")
+                self.assertTrue(doc.startswith(b"%PDF"))
+                self.assertIn(b"/Count 1",doc)
+                self.assertTrue(all(not call.args[4] for call in draw.call_args_list))
+                self.assertTrue(draw.call_args_list[-1].args[5])
+            self.assertTrue(render_blocks(t,"Prueba")[0][2]) # PNG unchanged
+        c=self.report("calcetas")
+        with patch("reportes_privados_recortes._draw_pdf",wraps=__import__("reportes_privados_recortes")._draw_pdf) as draw:
+            pdf(c,"Prueba")
+            self.assertTrue(draw.call_args.args[4])
+
     def test_missing_prior_is_not_a_false_comparison(self):
         self.db.execute("DELETE FROM v WHERE fecha='2025-12-04' AND familia='OTROS'")
         for r in ("posicionamiento_v2","calcetas"):

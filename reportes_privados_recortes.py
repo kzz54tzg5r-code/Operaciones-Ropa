@@ -961,23 +961,25 @@ def geometry(t,tag,widths=None,header=True,footer=True):
     w=max(560,rw+2*pad,stringWidth(tag,"Helvetica",8)+2*pad,stringWidth(t.get("note",NOTE),"Helvetica",8)+2*pad)
     h=18+40*header+22*footer+bands+head+(sum(hh for hh,_ in weekly_header_cells(t)) if t.get("weekly_header") else 0)+sum(row_heights(t,rh))+(86 if t.get("scorecard_excel") else 64)*len(t.get("fotos",[]))
     return widths,w,h,pad,rh,head,bands
-def render_blocks(t,tag):
+def render_blocks(t,tag,show_header=True):
     """One report, independent tables with the same columns and a shared title/note."""
     if not t.get("sections"):
         section=with_store_suffix(t)
-        return [(section,geometry(section,tag),True,True)]
+        return [(section,geometry(section,tag,header=show_header),show_header,True)]
     sections,widths=grouped_sections(t)
     blocks=[]
     for j,section in enumerate(sections):
         first=j==0;last=j==len(sections)-1
         section=dict(section,title=t["title"] if first else section["title"],note=t.get("note",NOTE))
-        blocks.append((section,geometry(section,tag,widths,first,last),first,last))
+        header=first and show_header
+        blocks.append((section,geometry(section,tag,widths,header,last),header,last))
     return blocks
 
 def pdf(t,tag):
     from reportlab.pdfgen import canvas
     from reportlab.lib.pagesizes import A4,A3,landscape
-    blocks=render_blocks(t,tag)
+    # Compact tables already carry their name and period; do not repeat them in the PDF.
+    blocks=render_blocks(t,tag,show_header=not t.get("weekly_compact_footer"))
     w=max(geo[1] for _,geo,_,_ in blocks);h=sum(geo[2] for _,geo,_,_ in blocks)
     candidates=[A4,landscape(A4),A3,landscape(A3)]
     page=next((p for p in candidates if min(p[0]/w,p[1]/h)>=.85),None)
