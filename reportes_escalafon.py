@@ -28,6 +28,7 @@ MONEY={10,11,14,38,39,42}
 # Bloques idénticos desplazados 28 columnas.
 CALC={12,13,15,16,19,20,23,24,31,33,36,37}
 AUTO={10,11,14}
+MODEL_COLS={17,18,21,22}
 def clean(value):
     if value is None or isinstance(value,(int,float,str,bool)):
         if isinstance(value,float) and not math.isfinite(value):return None
@@ -62,7 +63,12 @@ def evaluation_weight(head,k):
     return .20
 def calculate(vals,metrics,head=None,model_counts=None):
     out=list(vals)
-    for fam,k in active_families(out):
+    families=active_families(out)
+    active_offsets={k for _,k in families}
+    for k in (0,28):
+        if k not in active_offsets:
+            for col in AUTO|CALC|MODEL_COLS:out[col+k-1]=None
+    for fam,k in families:
         def g(n):return out[n+k-1]
         def w(n,v):out[n+k-1]=v
         ly,now,budget=metrics.get((canonical(out[0] or ""),fam),(None,None,None))
@@ -209,7 +215,7 @@ def read_template(path,template):
             if rid>3:
                 vals[3]=None
                 for k in (0,28):
-                    for col in AUTO|CALC:vals[col+k-1]=None
+                    for col in AUTO|CALC|MODEL_COLS:vals[col+k-1]=None
                 rows.append({"id":uuid4().hex,"style":rid,"v":vals,"photo":pics.get(rid,"")})
         if len(head)!=3 or str(head[2][0]).strip().upper()!="TIENDA" or len(rows)==0:raise ValueError("Estructura de escalafón inválida")
         # Se preservan los anchos de la hoja fuente mediante su XML.
@@ -376,17 +382,17 @@ def install(m,auth,layout,e):
         can=not write_block(u)
         obj=load_month(root,p)
         metrics_map,warnings=metrics(dest,p)
-        model_counts,model_notes=load_models(root,p)
+        model_counts,model_notes=load_models(root,p,dest)
         rows=obj["rows"]
         params=urlencode(dict(periodo=p))
         body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes y año<span class="rc-calendar"><input type=month name=periodo value="'+p+'" required onchange="this.form.submit()"></span></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
-        body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto original por tienda, sin distribuir metas de compañía. — indica información no disponible. '+str(len(rows))+' registros.</p>'
+        body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto del mes por tienda y línea · Ropa a la izquierda y Otras Líneas a la derecha. Modelos únicos por ID padre: vigentes (Vigente / Próximo a salir), descatalogados (todo estatus Oferta / Outlet). Total con existencia física positiva; sin venta = venta neta cero en 30 días y existencia mayor a 5 piezas. — indica información no disponible. '+str(len(rows))+' registros.</p>'
         if obj.get("seed_partial_photos") and any(not row.get("photo") for row in rows):body+='<p class=muted>Plantilla inicial incorporada. Las fotos no recuperadas del Scorecard pueden completarse con clic en la celda.</p>'
         if warnings:body+='<p class=notice>'+e(" · ".join(warnings))+'</p>'
         if model_notes:body+='<p class=muted>'+e(' · '.join(model_notes))+'</p>'
         expected_models={(canonical(row["v"][0] or ""),fam) for row in rows for fam,_ in active_families(row["v"])}
         missing_models=expected_models-set(model_counts)
-        if missing_models:body+='<p class=notice>'+e("Modelos pendientes para "+p+": "+str(len(missing_models))+" combinaciones tienda/línea sin corte detallado de existencias y venta de 30 días del mes consultado. No se reutilizan datos de octubre ni de otros meses.")+'</p>'
+        if missing_models:body+='<p class=notice>'+e("Modelos pendientes para "+p+": "+str(len(missing_models))+" combinaciones tienda/línea sin conteos validados con las nuevas reglas. No se reutilizan conteos de temporada ni de otros meses.")+'</p>'
         if can:
             body+=MODELS_PANEL
             body+='<details class=panel'+(' open' if not obj["rows"] else '')+'><summary>Importar escalafón del mes</summary><p>Selecciona el Excel original. Se importan padrón, fotos e indicadores manuales; las ventas y el presupuesto se consultan desde la base central. No se reemplaza un mes existente sin autorización.</p><input type=file id=source accept=".xlsx"><button type=button id=import>Importar Excel</button><label><input type=checkbox id=replace> Autorizar reemplazo del mes</label></details>'
@@ -394,9 +400,9 @@ def install(m,auth,layout,e):
             return layout("Escalafón",body+'<p class=notice>Primera carga: importa el formato original del escalafón.</p><p id=status role=status></p>'+JS.replace("__PERIOD__",p))
         body+='<p id=status role=status></p><style>.es-wrap{overflow:auto;max-height:72vh;background:white}.es-table{border-collapse:separate;border-spacing:0;width:max-content;font-size:12px}.es-table th,.es-table td{min-width:84px;max-width:150px;white-space:normal;text-align:center;vertical-align:middle;padding:5px;border:0;border-right:1px solid #bfc8d4;border-bottom:1px dotted #8996a7}.es-table thead th{position:sticky;z-index:3;background:#d9d9d9;color:#152c51;height:38px}.es-table thead tr:first-child th{top:0;height:29px;background:#fff}.es-table thead tr:nth-child(2) th{top:29px;height:24px;background:#fff}.es-table thead tr:nth-child(3) th{top:53px;height:65px}.es-table td:nth-child(1),.es-table th:nth-child(1){min-width:110px}.es-table td:nth-child(2),.es-table th:nth-child(2){min-width:155px}.es-table td:nth-child(5),.es-table th:nth-child(5){min-width:145px}.es-table thead tr:nth-child(3) th:nth-child(-n+9){background:#0b2459;color:white}.es-table thead tr:nth-child(3) th:nth-child(6),.es-table thead tr:nth-child(3) th:nth-child(7){background:#c4a5e3}.es-table td{height:64px;background:white;position:relative}.es-table .weighted{background:#dedede}.es-table .editable:hover{outline:2px solid #18846b;cursor:pointer}.es-table img{height:56px;max-width:76px;object-fit:contain}.es-table .plus{position:absolute;bottom:-8px;left:4px;height:18px;width:24px;padding:0;opacity:0;z-index:2;border:0;border-radius:9px;background:#006c5d!important}.es-table tr:hover .plus,.es-table .plus:focus{opacity:1}.es-table .editable input{width:100%;padding:3px}.es-table .photo-edit{cursor:pointer}.es-table .photo-edit:hover{outline:2px solid #18846b}@media(hover:none){.es-table .plus{opacity:1}}</style><div class=es-wrap><table class=es-table><thead>'
         top=obj["head"][0];second=obj["head"][1]
-        body+="<tr>"+"".join("<th>"+e((str(v).strip() if v is not None else "") or ("ROPA" if i==13 else ""))+"</th>" for i,v in enumerate(top))+"</tr>"
+        body+='<tr><th colspan="9">Datos del colaborador</th><th colspan="28">ROPA</th><th colspan="28">OTRAS LÍNEAS</th></tr>'
         body+="<tr>"+"".join("<th>"+e(str(len(rows)) if i==4 else (str(int(v)) if i+1 in {*range(25,31),*range(53,59)} and numeric(v) and v>=1 else (fmt(v,i+1) if v is not None else "")))+"</th>" for i,v in enumerate(second))+"</tr><tr>"
-        headers=obj["head"][2]
+        headers=list(obj["head"][2]);headers[13]="PPTO Mes";headers[41]="PPTO Mes"
         body+=''.join('<th>'+e(h or "")+'</th>' for h in headers)+'</tr></thead><tbody>'
         for row in rows:
             vals=calculate(row["v"],metrics_map,obj["head"],model_counts);rid=row["id"];body+='<tr data-id="'+rid+'">'
@@ -490,7 +496,7 @@ def install(m,auth,layout,e):
     def export(request:Request,periodo:str):
         auth(m,request);p=safe_month(periodo);obj=load_month(root,p)
         if not obj["head"] or not (root/obj.get("template","estilo.xlsx")).is_file():raise HTTPException(409,"Importa el Excel original")
-        mm,_=metrics(dest,p);model_counts,_=load_models(root,p);values=[calculate(r["v"],mm,obj["head"],model_counts) for r in obj["rows"]]
+        mm,_=metrics(dest,p);model_counts,_=load_models(root,p,dest);values=[calculate(r["v"],mm,obj["head"],model_counts) for r in obj["rows"]]
         raw=file_export(root,obj,p,values)
         return Response(raw,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="ESCALAFON_ROPA_OL_{p}.xlsx"'})
 JS="""<script>
@@ -505,3 +511,4 @@ document.querySelectorAll('.editable').forEach(td=>td.onclick=e=>{if(e.target.cl
 document.querySelectorAll('.photo-edit').forEach(td=>td.onclick=()=>{const f=document.createElement('input');f.type='file';f.accept='image/png,image/jpeg,image/webp';f.onchange=()=>{const file=f.files[0];if(!file)return;if(file.size>2*1024*1024){msg('Foto máxima 2 MB');return}const r=new FileReader();r.onload=()=>save({op:'photo',id:td.closest('tr').dataset.id,value:String(r.result).split(',')[1]});r.readAsDataURL(file)};f.click()});
 })();
 </script>"""
+
