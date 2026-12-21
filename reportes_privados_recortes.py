@@ -143,7 +143,7 @@ def build(db,d,a,b,r,where,args,previous):
             if r=="lenceria_semanal":
                 # The store codes and the full totals are presentation-only changes.
                 t.update(weekly_compact_footer=True,weekly_full_totals=True)
-                t["rows"][-1:]=[([None,"LENCERÍA · TOTAL DEL "+shown_period]+[None]*13,"category"),(summary,"total")]
+                t["rows"][-1]=(summary,"total")
             t["note"]=comparison_note+(" Faltan metas o participaciones del periodo." if goal is None else "")
             return [t]
 
@@ -737,8 +737,11 @@ def weekly_header(t,name,summary,period,b):
     t["k"][13:15]=["n","n"]
 
 def weekly_header_cells(t):
-    if t.get("weekly_compact_footer"):return []
     w=t["weekly_header"]
+    if t.get("weekly_compact_footer"):
+        # Lencería replaces the old "META DEL MES" cell; the date spans sales
+        # and the inventory group stays on the same header line. Totals are below.
+        return [(26,[(0,2,"LENCERÍA","#bce4ef","#111111",12),(2,10,w["month"],"#ffffff","#111111",16),(12,3,"EXISTENCIA","#ffffff","#111111",12)])]
     suffix=len(t["h"])-15
     top=[(0,2,w["name"],"#bce4ef","#111111",14),(2,13+suffix,w["month"],"#ffffff","#111111",16)]
     second=[(0,2,w["period"],"#ffffff","#111111",9)]
@@ -780,7 +783,7 @@ def layout(t):
     from reportlab.pdfbase.pdfmetrics import stringWidth
     widths=[]
     for j,(h,k) in enumerate(zip(t["h"],t["k"])):
-        vals=[fmt(row[j],k) for row,kind in t["rows"] if not (t.get("weekly_compact_footer") and kind=="category")]
+        vals=[fmt(row[j],k) for row,_ in t["rows"]]
         if t.get("weekly_header") and 2<=j<=8:vals.append(fmt(t["weekly_header"]["summary"][j],k))
         w=max([stringWidth(h,"Helvetica-Bold",8)+12,22]+[stringWidth(v,"Helvetica",8)+12 for v in vals])
         if t.get("executive_compact"):w=max(30,w-4)
