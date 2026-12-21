@@ -303,9 +303,13 @@ def build(db,d,a,b,r,where,args,previous):
             def aggregate(data):return {("OTRAS LINEAS",):total(list(data.values()),len(next(iter(data.values()))))} if data else {}
             f24,f25,a24,a25,a26,ii=map(aggregate,(f24,f25,a24,a25,a26,ii))
         def val(data,g):return data.get((g,),(None,))[0]
-        def adjusted_trend(rate):
+        def automatic_trend(rate):
             adjustment=d.get("proyeccion_pct")
             return rate if adjustment is None or rate is None else max(-1.0,rate*adjustment/100)
+        manual_variations=d.get("section_variations",{})
+        def adjusted_trend(g,rate):
+            manual=manual_variations.get(g)
+            return automatic_trend(rate) if manual is None else manual/100
         def projection_stock(v):
             ex,sug,bad=v
             return [ex,sug,ex/sug if ex is not None and sug is not None and sug>0 else None]
@@ -316,13 +320,14 @@ def build(db,d,a,b,r,where,args,previous):
                 v24=hist["total24"];v25=hist["total25"]
                 old24=sum(hist["daily24"][:day]) if day else None
                 old25=sum(hist["daily25"][:day]) if day else None
-            rate=growth(real,old25);factor=adjusted_trend(rate)
+            rate=growth(real,old25);factor=adjusted_trend(g,rate)
             proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==monthrange(y,mm)[1] else None
             goal=historic.get(g,{}).get("meta") if historic else None
             if day==monthrange(y,mm)[1] and real is not None:proj=real
             return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,growth(real,goal),proj,growth(proj,v25),growth(proj,goal),*projection_stock(ii.get((g,),(None,)*3))]
         heads=["SECCIÓN","Venta 24 Total mes","Venta 25 Total mes","PPTO 26","Venta Día 24","Venta Día 25","Venta Día 26","Var % 24 vs 26","Var % 25 vs 26","Alcance PPTO","Proy","Proy vs 25 %","Proy vs PPTO %","EX","SUG 7","DDI"]
         rows=[(calc(g),"") for g in groups]
+        d["projection_sections"]=[dict(group=r[0],automatic=automatic_trend(r[8]),manual=manual_variations.get(r[0])) for r,_ in rows]
         def sumrow(label,rr):
             vals=[None]*16;vals[0]=label
             for j in (1,2,3,4,5,6,10,13,14):
@@ -336,6 +341,8 @@ def build(db,d,a,b,r,where,args,previous):
         ajuste=d.get("proyeccion_pct")
         ajuste=100 if ajuste is None else ajuste
         summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; días restantes: tendencia de cada sección × "+f"{ajuste:g}%"+" (límite inferior -100%). — sin fuente histórica o meta homologada."
+        if any(section["manual"] is not None for section in d["projection_sections"]):
+            summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+f"; días restantes: variaciones manuales por sección, demás tendencia × {ajuste:g}%. — sin fuente histórica o meta homologada."
         summary["note"]+=" DDI = EX / SUG 7 sin redondear; corte provisional."
         summary["center"]=True;summary["projection_summary"]=True
         daily=[]
@@ -344,7 +351,7 @@ def build(db,d,a,b,r,where,args,previous):
             projected_days=[]
             hist=historic.get(g,{})
             actual=val(a26,g);base=sum(hist["daily25"][:day]) if hist and day else val(a25,g)
-            factor=adjusted_trend(growth(actual,base))
+            factor=adjusted_trend(g,growth(actual,base))
             for dd in range(1,monthrange(y,mm)[1]+1):
                 vals=[]
                 for yr in (y-2,y-1,y):
@@ -364,7 +371,7 @@ def build(db,d,a,b,r,where,args,previous):
                     vals.extend([dt,pieces,amount])
                 rr.append((vals,"projection" if dd-1 in projected_days else ""))
             dt=table("VER DETALLE · "+g,["DÍA","PZAS","VENTA $"]*3,["t","n","$"]*3,rr,[(str(y-2),3),(str(y-1),3),(str(y),3)])
-            dt["note"]="Morado: venta proyectada en pesos; tendencia ajustada "+(f"{factor:.1%}" if factor is not None else "sin datos")+". Piezas futuras no estimadas; venta real conservada."
+            dt["note"]="Morado: venta proyectada en pesos; "+("variación manual " if g in manual_variations else "tendencia ajustada ")+(f"{factor:.1%}" if factor is not None else "sin datos")+". Piezas futuras no estimadas; venta real conservada."
             daily.append(dt)
         return [summary,*daily,detail]
     if r=="disney":
@@ -1058,3 +1065,4 @@ def _png(t,tag):
                 for yline in (yy-gap,yy+gap):dr.line((left,yline,right,yline),fill="#19365c",width=max(1,round(.8*scale)))
             else:dr.line((left,yy,right,yy),fill="#19365c",width=max(1,round(1.2*scale)))
     txt(t.get("note",NOTE),12,h-20,w-24,15,"left");buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
+

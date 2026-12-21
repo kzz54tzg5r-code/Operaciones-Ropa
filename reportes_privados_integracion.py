@@ -266,7 +266,35 @@ def prev(v):
     except ValueError:return d.replace(year=d.year-1,day=28).isoformat()
 def options(items,value):
     return "".join(f'<option value="{e(v)}" {"selected" if v==value else ""}>{e(n)}</option>' for v,n in items)
-def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None,disney_scope="gral"):
+SECTION_VARIATION_PREFIX="variacion_seccion_"
+def parse_section_variations(values):
+    result={}
+    for group,value in (values or {}).items():
+        if value is None or not str(value).strip():continue
+        if not isinstance(group,str) or not group or len(group)>160:raise ValueError("Sección inválida")
+        try:pct=float(value)
+        except (TypeError,ValueError):raise ValueError("Variación manual inválida")
+        if not math.isfinite(pct) or not -100<=pct<=1000:raise ValueError("Variación manual fuera de rango (-100 a 1000%)")
+        result[group]=pct
+    if len(result)>100:raise ValueError("Demasiadas secciones ajustadas")
+    return result
+
+def request_section_variations(request):
+    return {name[len(SECTION_VARIATION_PREFIX):]:value for name,value in request.query_params.items() if name.startswith(SECTION_VARIATION_PREFIX)}
+
+def projection_section_controls(d):
+    sections=d.get("projection_sections",[])
+    if not sections:return ""
+    inputs=[]
+    for section in sections:
+        group=section["group"];rate=section["automatic"];manual=section["manual"]
+        automatic="Sin tendencia disponible" if rate is None else f"Automática: {rate:.1%}"
+        text="" if manual is None else str(manual)
+        hint="" if rate is None else f"{rate*100:.1f}"
+        inputs.append(f'<label>{e(group)}<input type="number" name="{e(SECTION_VARIATION_PREFIX+group)}" min="-100" max="1000" step="any" inputmode="decimal" placeholder="{e(hint)}" value="{e(text)}" aria-label="Variación manual de {e(group)} (%)"><span class="muted">{e(automatic)}{(" · Manual" if manual is not None else "")}</span></label>')
+    return '<div style="flex:1 0 100%;grid-column:1/-1;min-width:0;border-top:1px solid #c8d2df;padding-top:12px"><strong>Variación manual por sección (%)</strong><p class="muted" style="margin:5px 0 10px">En blanco se conserva la tendencia automática. El porcentaje manual sustituye el ajuste general solo en esa sección para los días pendientes. Captúralo y pulsa Consultar.</p><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px">'+''.join(inputs)+'</div></div>'
+
+def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None,disney_scope="gral",section_variations=None):
     proyeccion_pct=None if proyeccion_pct is None or str(proyeccion_pct).strip()=="" else float(proyeccion_pct)
     if proyeccion_pct is not None and (not math.isfinite(proyeccion_pct) or not 0<=proyeccion_pct<=1000):raise ValueError("Porcentaje fuera de rango")
     if proyeccion_pct is not None:proyeccion_pct=math.floor(proyeccion_pct+0.5)
@@ -358,6 +386,7 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None,disney_scope="gral"):
     result["familia"]=f
     result["tienda"]=t
     result["proyeccion_pct"]=proyeccion_pct
+    if r=="proyecciones":result["section_variations"]=parse_section_variations(section_variations)
     result["recortes"]=build(db,result,a,b,r,where,args,(x,y))
     return result
 def report_table(title,rows):
@@ -416,7 +445,7 @@ def install(m,legacy_imports=False):
         if not dest.is_file():
             return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. No se muestran datos ficticios.</p><section class=panel><h2>Primera carga de información real</h2><p>Abre el centro de carga y selecciona el paquete comercial .jsonl.gz.</p><a class="btn primary" href="/reportes-comerciales/administracion">Ir al centro de carga</a></section>')
         try:
-            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo)
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo,request_section_variations(request))
         except ValueError as ex:raise HTTPException(422,str(ex))
         proyeccion_pct=d.get("proyeccion_pct")
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<span class="rc-calendar"><input type=date name=inicio value="{e(inicio)}"></span></label><label>Hasta<span class="rc-calendar"><input type=date name=fin value="{e(fin)}"></span></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
@@ -449,6 +478,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
 })();</script>"""
         if reporte=="proyecciones":
             form=form.replace("<button>Consultar</button>",f'<label>Ajuste % de tendencia<input type="number" name="proyeccion_pct" min="0" max="1000" step="1" title="100% conserva tendencia real; 50% aplica la mitad a los días pendientes" value="{e(str(proyeccion_pct)) if proyeccion_pct is not None else "100"}"></label><button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
+            form=form.replace("</form>",projection_section_controls(d)+"</form>",1)
         out=nav+'<h1>'+e(REPORTS[reporte])+'</h1>'+('' if reporte=="basicos" else '<p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>')+form
         if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
         v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None
@@ -460,7 +490,9 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         if not 0<=vista<len(tables):raise HTTPException(422,"Vista inválida")
         params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"],mundo=mundo)
         if modo_periodo:params["modo_periodo"]=modo_periodo
-        if reporte=="proyecciones" and proyeccion_pct is not None:params["proyeccion_pct"]=proyeccion_pct
+        if reporte=="proyecciones":
+            if proyeccion_pct is not None:params["proyeccion_pct"]=proyeccion_pct
+            params.update({SECTION_VARIATION_PREFIX+section["group"]:section["manual"] for section in d.get("projection_sections",[]) if section["manual"] is not None})
         tabs="".join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables)) if len(tables)>1 else ""
         if reporte=="proyecciones" and len(tables)>1:
             if vista==0:
@@ -496,7 +528,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
         from reportes_privados_recortes import pdf,png,note
         try:
-            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo)
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo,request_section_variations(request))
             if "blocked" in d:raise HTTPException(409,d["blocked"])
             tables=d["recortes"]
             if not 0<=vista<len(tables):raise ValueError("Vista inválida")
@@ -587,3 +619,4 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
                 except ValueError as exc:raise HTTPException(422,str(exc)[:220]+"; base anterior conservada")
                 except (KeyError,TypeError,EOFError,OSError,sqlite3.Error,zipfile.BadZipFile,ParseError):raise HTTPException(422,"Estructura inválida o error de lectura; base anterior conservada")
         finally:LOCK.release()
+
