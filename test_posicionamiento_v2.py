@@ -1,0 +1,75 @@
+"""Regresión de metas proporcionales, comparativos al mismo día y recortes V2."""
+import sqlite3,json,unittest
+from unittest.mock import patch
+from datetime import date
+from io import BytesIO
+from reportes_posicionamiento_metas import ORDER,STORES
+from reportes_privados_integracion import query_data,REPORTS
+from reportes_privados_recortes import html,pdf,png
+from PIL import Image
+
+class SameDayReports(unittest.TestCase):
+    def setUp(self):
+        self.db=sqlite3.connect(":memory:")
+        self.db.executescript("""
+        CREATE TABLE v(fecha TEXT,tienda TEXT,familia TEXT,grupo TEXT,subcat TEXT,disney INTEGER,piezas REAL,dev REAL,pesos REAL,costo REAL);
+        CREATE TABLE i(fecha TEXT,tienda TEXT,familia TEXT,grupo TEXT,subcat TEXT,disney INTEGER,existencia REAL,transito REAL,total REAL,inversion REAL,sug7 REAL,invalidas REAL);
+        CREATE TABLE meta(json TEXT);
+        """)
+        weights={code:1/len(STORES) for code in STORES}
+        plan={"metas_miles":{name:31 for name in ORDER},"participacion":weights}
+        self.db.execute("INSERT INTO meta VALUES (?)",(json.dumps({"posicionamiento":{"2026-12":plan,"2026-11":dict(plan,metas_miles={name:30 for name in ORDER})}}),))
+        self.env=patch.dict("os.environ",{"RC_LENCERIA_METAS_2026":json.dumps({"VALLEJO":[31000]*12}),"RC_CALCETAS_REGLA":json.dumps({"VALLEJO":weights["VAL"]}),"RC_CALCETAS_META_PV_2026":"{}","RC_POS_BOLSA_META_V3":"{}"})
+        self.env.start();self.addCleanup(self.env.stop);self.addCleanup(self.db.close)
+        # Different actual days (1, 2, 4) from historical full month, and from the inventory cut.
+        for year,days,amount in [(2025,range(1,32),100),(2026,(1,2,4),150)]:
+            for dd in days:
+                for family,group,sub in [("OTROS","CALCETINES","CALCETAS"),("OTROS","BOLSAS","BOLSA"),("ROPA","LENCERIA","PIJAMA")]:
+                    self.db.execute("INSERT INTO v VALUES (?,?,?,?,?,?,?,?,?,?)",(date(year,12,dd).isoformat(),"VALLEJO",family,group,sub,0,1,0,amount,10))
+        self.db.execute("INSERT INTO i VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",("2026-12-02","VALLEJO","OTROS","CALCETINES","CALCETAS",0,50,0,50,0,10,0))
+    def report(self,r,f="OTROS",store="VALLEJO"):
+        return query_data(self.db,"2026-12-01","2026-12-20",r,f,store,"2026-12-02")["recortes"][0]
+    def test_v2_one_sheet_and_budget(self):
+        t=self.report("posicionamiento_v2")
+        self.assertIn("posicionamiento_v2",REPORTS)
+        self.assertEqual([row[1] for row,k in t["rows"] if k=="category"],list(ORDER))
+        rows={row[1]:row for row,k in t["rows"] if k in ("total","grand")}
+        calc=rows["TOTAL CALCETAS"]
+        self.assertEqual(calc[2],300)
+        self.assertAlmostEqual(calc[3],3000/17)
+        self.assertEqual(calc[4],450)
+        self.assertEqual(calc[5],150)
+        self.assertAlmostEqual(calc[7],.5)
+        self.assertEqual(calc[12:], [50,10,5])
+        self.assertEqual(rows["TOTAL GENERAL"][4],900)
+        self.assertAlmostEqual(rows["TOTAL GENERAL"][3],7*3000/17)
+        old=self.report("posicionamiento")
+        first=next(r for r,k in old["rows"] if k=="total" and r[0]=="Total CALCETAS")
+        self.assertAlmostEqual(first[3],calc[3])
+        self.assertEqual(first[6],calc[4])
+        self.assertIn("3 días",old["note"])
+        self.assertIn("POSICIONAMIENTO V2",html(t,"Prueba","",""))
+        self.assertTrue(pdf(t,"Prueba").startswith(b"%PDF"))
+        self.assertTrue(png(t,"Prueba").startswith(b"\x89PNG"))
+        full=self.report("posicionamiento_v2",store="TODAS")
+        self.assertEqual(len(full["rows"]),7*(17+2)+1)
+        self.assertTrue(pdf(full,"Prueba").startswith(b"%PDF"))
+        with Image.open(BytesIO(png(full,"Prueba"))) as im:self.assertGreater(im.height,1000)
+    def test_calcetas_and_lenceria_same_days(self):
+        c=self.report("calcetas")["weekly_header"]["summary"]
+        l=self.report("lenceria_semanal","ROPA")["weekly_header"]["summary"]
+        for row in (c,l):
+            self.assertEqual(row[2],300)
+            self.assertEqual(row[4],450)
+            self.assertAlmostEqual(row[7],.5)
+        self.assertAlmostEqual(c[3],3000/17)
+        self.assertAlmostEqual(l[3],3000)
+    def test_missing_prior_is_not_a_false_comparison(self):
+        self.db.execute("DELETE FROM v WHERE fecha='2025-12-04' AND familia='OTROS'")
+        for r in ("posicionamiento_v2","calcetas"):
+            t=self.report(r)
+            self.assertIsNone(t["weekly_header"]["summary"][2])
+            self.assertIsNone(t["weekly_header"]["summary"][7])
+            self.assertIn("incompleto",t["note"])
+
+if __name__=="__main__":unittest.main()

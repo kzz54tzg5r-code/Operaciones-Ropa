@@ -55,178 +55,147 @@ def build(db,d,a,b,r,where,args,previous):
     def combine(rows):
         return (total([c for _,c,_,_ in rows],4),total([o for _,_,o,_ in rows],4),total([i for _,_,_,i in rows],3))
     def sorted_rows(rows):return sorted(rows,key=lambda r:(-(r[1][0] or 0),r[0]))
-    if r=="lenceria_semanal":
+    # The family-wide feed identifies loaded dates even when a store/subcategory has zero sales.
+    # The same calendar dates in the previous year, not its entire month, form the comparison.
+    if r in ("lenceria_semanal","calcetas","posicionamiento","posicionamiento_v2"):
         import json
-        from reportes_disney_grupos import GROUPS
-        names=("IZTAPALAPA","VALLEJO","ECATEPEC","PUEBLA","ARCO NORTE","TOLUCA","IXTAPALUCA","CENTRO HISTORICO","NAUCALPAN","QUERETARO","PUEBLA SUR","OLIVAR DEL CONDE","GUADALAJARA","DARKSTORE","GUADALAJARA MIRAVALLE","LEON","VERACRUZ","AGUASCALIENTES","COM")
-        aliases={s:("COM" if k=="COM" else "DARKSTORE" if k=="DAR" else "GUADALAJARA" if k=="GUA" else s) for k,ss in GROUPS.items() for s in ss}
-        aliases.update({name:name for name in names})
-        selected=d.get("tienda","TODAS")
-        names=tuple(n for n in names if selected=="TODAS" or n==aliases.get(selected,selected))
-        goals=json.loads(os.environ.get("RC_LENCERIA_METAS_2026","{}"))
-        last=d.get("ventas_hasta")
-        first=d.get("ventas_desde")
-        def prev_day(s):
-            dt=date.fromisoformat(s)
-            return dt.replace(year=dt.year-1,day=min(dt.day,monthrange(dt.year-1,dt.month)[1])).isoformat()
-        def mapped(data,width):
-            merged=defaultdict(list)
-            for (name,),v in data.items():
-                name=aliases.get(name,name)
-                if name in names:merged[name].append(v)
-            return {n:total(v,width) for n,v in merged.items()}
-        current=mapped(sales(a,last,["tienda"]),4) if last else {}
-        prior={}
-        if first and last:
-            aa,bb=prev_day(a),prev_day(last)
-            days=db.execute("SELECT COUNT(DISTINCT fecha) FROM v WHERE familia='ROPA' AND fecha BETWEEN ? AND ?",(aa,bb)).fetchone()[0]
-            if days==(date.fromisoformat(bb)-date.fromisoformat(aa)).days+1:
-                prior=mapped(sales(aa,bb,["tienda"]),4)
-        inv=mapped(inventory(["tienda"]),3)
-        def target(name):
-            vals=goals.get(name)
-            if not vals or a[:4]!=b[:4] or a[:4]!="2026":return None
-            return sum(vals[int(a[5:7])-1:int(b[5:7])])
-        targets=[target(n) for n in names]
-        goal=sum(targets) if targets and all(v is not None for v in targets) else None
-        c=total(list(current.values()),4);o=total(list(prior.values()),4);i=total(list(inv.values()),3)
-        def line(rank,name,cc,oo,ii,meta):
-            share=div(cc[0],c[0]);reg=div(meta,goal)
-            ex,sug,_=ii
-            return [rank,name,oo[0],meta,cc[0],diff(cc[0],oo[0]),diff(cc[0],meta),growth(cc[0],oo[0]),growth(cc[0],meta),reg,share,growth(share,reg),ex,sug,div(ex,sug)]
-        h=["#","TIENDA",str(py),"META",f"REAL {str(y)[-2:]}",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META","REG","%","VAR","EX","SUG7","DDI"]
-        # Original report ranks by current sales and retains only its 19 commercial rows.
-        ordered=sorted(names,key=lambda n:(-(current.get(n,(0,))[0] or 0),names.index(n)))
-        rows=[(line(j,n,current.get(n,(None,)*4),prior.get(n,(None,)*4),inv.get(n,(None,)*3),target(n)),"") for j,n in enumerate(ordered,1)]
-        summary=line(None,"TOTAL",c,o,i,goal)
-        rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
-        t=table("LENCERIA · "+("ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()[int(b[5:7])-1])+" VTA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
-        t["lenceria_original"]=True
-        weekly_header(t,"LENCERIA",summary,"META MENSUAL",b)
-        t["note"]="Meta mensual completa. Comparativo 2025 al mismo corte real de 2026. — = sin dato disponible."
-        return [t]
-    if r=="calcetas":
-        import json
-        from reportes_posicionamiento_metas import STORES
-        names=tuple(STORES.values())
-        names=tuple(n for n in names if d.get("tienda","TODAS") in ("TODAS",n))
-        # REGLA, U3:V19, CALCETAS SEM 48.xlsx: store share, not sales participation.
-        weights=json.loads(os.environ.get("RC_CALCETAS_REGLA","{}"))
-        plans=json.loads(db.execute("SELECT json FROM meta").fetchone()[0]).get("posicionamiento",{})
-        # January-July source: METAS G150:M150, in thousands. Keep private amounts in Render.
-        early=json.loads(os.environ.get("RC_CALCETAS_META_PV_2026","{}"))
-        last=d.get("ventas_hasta");first=d.get("ventas_desde")
-        def prior_date(s):
-            dt=date.fromisoformat(s);return dt.replace(year=dt.year-1,day=min(dt.day,monthrange(dt.year-1,dt.month)[1])).isoformat()
-        def mapped(data):return {k[0]:v for k,v in data.items() if k[0] in names}
-        current=mapped(sales(a,last,["tienda"])) if last else {}
-        previous_sales={};same_current={}
-        # Compare only calendar dates loaded for both years; disclose any gap.
-        paired=[];actual_days=[]
-        if last:
-            loaded={v[0] for v in db.execute("SELECT DISTINCT fecha FROM v WHERE familia='OTROS' AND fecha BETWEEN ? AND ?",(a,last))}
-            oldloaded={v[0] for v in db.execute("SELECT DISTINCT fecha FROM v WHERE familia='OTROS' AND fecha BETWEEN ? AND ?",(prior_date(a),prior_date(last)))}
-            actual_days=sorted(loaded)
-            paired=[dt for dt in actual_days if prior_date(dt) in oldloaded]
-        def sums_days(days,old=False):
-            grouped=defaultdict(list)
-            for dt in days:
-                query=prior_date(dt) if old else dt
-                for (name,),values in sales(query,query,["tienda"]).items():
-                    if name in names:grouped[name].append(values)
-            return {n:total(v,4) for n,v in grouped.items()}
-        if paired:
-            if paired==actual_days:
-                previous_sales=mapped(sales(prior_date(paired[0]),prior_date(paired[-1]),["tienda"])) if len(paired)==(date.fromisoformat(paired[-1])-date.fromisoformat(paired[0])).days+1 else sums_days(paired,True)
-                same_current=current
-            else:
-                previous_sales=sums_days(paired,True);same_current=sums_days(paired)
-        inv=mapped(inventory(["tienda"]))
-        # The original Calcetas workbook prorates monthly target by days (22/30 in November).
-        budget=0;missing=[]
-        if last:
-            start=date.fromisoformat(a);end=date.fromisoformat(last);month=start.replace(day=1)
-            while month<=end:
-                key=month.strftime("%Y-%m");days=monthrange(month.year,month.month)[1]
-                base=early.get(key)
-                if base is None:base=plans.get(key,{}).get("metas_miles",{}).get("CALCETAS")
-                # November figure from original REGLA is the exact monthly total.
-                if base is None:missing.append(key)
-                else:
-                    lo=max(start,month);hi=min(end,month.replace(day=days))
-                    budget+=base*1000*((hi-lo).days+1)/days
-                month=date(month.year+int(month.month==12),month.month%12+1,1)
-        if missing or not last:budget=None
-        def target(n):return budget*weights[n] if budget is not None and n in weights else None
-        goal=sum(target(n) for n in names) if budget is not None and all(n in weights for n in names) else None
-        c=total(list(current.values()),4);o=total(list(previous_sales.values()),4);i=total(list(inv.values()),3);matched=total(list(same_current.values()),4)
-        def line(rank,name,cc,oo,ii,meta,match):
-            share=div(cc[0],c[0]);reg=weights.get(name) if rank is not None else sum(weights[n] for n in names) if all(n in weights for n in names) else None
-            ex,sug,_=ii
-            return [rank,name,oo[0],meta,cc[0],diff(match[0],oo[0]) if paired==actual_days else None,diff(cc[0],meta),growth(match[0],oo[0]) if paired==actual_days else None,growth(cc[0],meta),reg,share,growth(share,reg),ex,sug,div(ex,sug)]
-        h=["#","TIENDA",f"VTA {str(py)[-2:]}","META",f"REAL {str(y)[-2:]}",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(y)[-2:]} VS META","REG","%","VAR","EX","SUG7","DDI"]
-        ordered=sorted(names,key=lambda n:(-(current.get(n,(0,))[0] or 0),n))
-        rows=[(line(j,n,current.get(n,(None,)*4),previous_sales.get(n,(None,)*4),inv.get(n,(None,)*3),target(n),same_current.get(n,(None,)*4)),"") for j,n in enumerate(ordered,1)]
-        summary=line(None,"TOTAL",c,o,i,goal,matched)
-        rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
-        t=table("CALCETAS · "+("ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()[int(b[5:7])-1])+" VTA",h,["n","t","$","$","$","$","$","%","%","%","%","%","n","d","d"],rows,sem=(5,6,7,8,11),ddi=(14,))
-        t["lenceria_original"]=True;t["center"]=True
-        weekly_header(t,"CALCETAS",summary,"META DEL "+sales_period(d,a,b).split(" | ")[0].upper(),b)
-        t["note"]="Meta proporcional a los días del corte, según REGLA original. "+("VTA AA parcial; variación no calculada por cobertura distinta ("+str(len(paired))+" días). " if paired!=actual_days else "Comparativo al mismo corte real. ")+("Faltan metas: "+", ".join(missing)+". " if missing else "")+("Sin histórico comparable. " if not paired else "")+("Falta REGLA de tiendas. " if not weights else "")+"— = sin dato."
-        return [t]
-    if r=="posicionamiento":
         from reportes_posicionamiento_metas import ORDER,STORES,subcat_expr
+        family=d["familia"]
+        d["same_day_report"]=True
+        actual_days=[q[0] for q in db.execute("SELECT DISTINCT fecha FROM v WHERE familia=? AND fecha BETWEEN ? AND ? ORDER BY fecha",(family,a,b))]
+        def previous_date(ds):
+            dt=date.fromisoformat(ds)
+            try:return dt.replace(year=dt.year-1).isoformat()
+            except ValueError:return None # Feb 29 has no corresponding prior-year date.
+        prior_days=[previous_date(ds) for ds in actual_days]
+        valid_prior=[ds for ds in prior_days if ds is not None]
+        oldloaded={q[0] for q in db.execute("SELECT DISTINCT fecha FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,min(valid_prior),max(valid_prior)))} if valid_prior else set()
+        comparable=bool(actual_days) and all(ds in oldloaded for ds in prior_days)
+        month_fractions=defaultdict(float)
+        for ds in actual_days:
+            dt=date.fromisoformat(ds);month_fractions[ds[:7]]+=1/monthrange(dt.year,dt.month)[1]
+        def date_sales(days,keys):
+            if not days:return {}
+            cols=",".join(keys)
+            return {tuple(row[:len(keys)]):tuple(row[len(keys):]) for row in db.execute("SELECT "+cols+",SUM(pesos),SUM(piezas),SUM(dev),SUM(costo) FROM v WHERE fecha IN ("+",".join("?" for _ in days)+")"+where+" GROUP BY "+cols,(*days,*args))}
+        def current_value(data,key):return data.get(key,(0,)*4 if actual_days else (None,)*4)
+        def prior_value(data,key):return data.get(key,(0,)*4) if comparable else (None,)*4
+        def strict_sum(values):
+            return sum(values) if values and all(v is not None for v in values) else None
+        def prorated(monthly):
+            vals=[monthly(period) for period in month_fractions]
+            return sum(v*fraction for v,fraction in zip(vals,month_fractions.values())) if vals and all(v is not None for v in vals) else None
+        shown_period=sales_period(d,a,b).split(" | ")[0].upper()
+        comparison_note=(f"Meta proporcional a {len(actual_days)} días de venta cargados, por mes. "+("Comparativo al mismo periodo del año anterior. " if comparable else "Histórico de los mismos días incompleto: venta AA y variación no disponibles. ")+ "— = sin dato.")
+        heads_week=["#","TIENDA",f"VTA {str(py)[-2:]}","META",f"REAL {str(y)[-2:]}",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(py)[-2:]} VS META",f"{str(py)[-2:]} VS {str(y)[-2:]}",f"{str(py)[-2:]} VS META","REG","%","VAR","EX","SUG7","DDI"]
+        kinds_week=["n","t","$","$","$","$","$","%","%","%","%","%","n","n","n"]
+        def week_line(rank,name,cc,oo,ii,meta,reg,den):
+            share=div(cc[0],den);ex,sug,bad=ii
+            return [rank,name,oo[0],meta,cc[0],diff(cc[0],oo[0]),diff(cc[0],meta),growth(cc[0],oo[0]),growth(cc[0],meta),reg,share,growth(share,reg),ex,sug,div(ex,sug) if not bad else None]
+        if r in ("lenceria_semanal","calcetas"):
+            selected=d.get("tienda","TODAS")
+            if r=="lenceria_semanal":
+                from reportes_disney_grupos import GROUPS
+                names=("IZTAPALAPA","VALLEJO","ECATEPEC","PUEBLA","ARCO NORTE","TOLUCA","IXTAPALUCA","CENTRO HISTORICO","NAUCALPAN","QUERETARO","PUEBLA SUR","OLIVAR DEL CONDE","GUADALAJARA","DARKSTORE","GUADALAJARA MIRAVALLE","LEON","VERACRUZ","AGUASCALIENTES","COM")
+                aliases={s:("COM" if k=="COM" else "DARKSTORE" if k=="DAR" else "GUADALAJARA" if k=="GUA" else s) for k,ss in GROUPS.items() for s in ss}
+                aliases.update({name:name for name in names})
+                names=tuple(n for n in names if selected=="TODAS" or n==aliases.get(selected,selected))
+                goals=json.loads(os.environ.get("RC_LENCERIA_METAS_2026","{}"))
+                def target(n):
+                    vals=goals.get(n)
+                    return prorated(lambda period:vals[int(period[5:])-1] if vals and period[:4]=="2026" and len(vals)>=int(period[5:]) else None)
+                label="LENCERIA"
+            else:
+                names=tuple(n for n in STORES.values() if selected in ("TODAS",n))
+                aliases={name:name for name in names}
+                weights=json.loads(os.environ.get("RC_CALCETAS_REGLA","{}"))
+                plans=json.loads(db.execute("SELECT json FROM meta").fetchone()[0]).get("posicionamiento",{})
+                early=json.loads(os.environ.get("RC_CALCETAS_META_PV_2026","{}"))
+                def month_budget(period):
+                    val=early.get(period)
+                    if val is None:val=plans.get(period,{}).get("metas_miles",{}).get("CALCETAS")
+                    return val*1000 if val is not None else None
+                budget=prorated(month_budget)
+                def target(n):return budget*weights[n] if budget is not None and n in weights else None
+                label="CALCETAS"
+            def mapped(data,width):
+                grouped=defaultdict(list)
+                for (name,),vals in data.items():
+                    name=aliases.get(name,name)
+                    if name in names:grouped[(name,)].append(vals)
+                return {k:total(vals,width) for k,vals in grouped.items()}
+            current=mapped(date_sales(actual_days,["tienda"]),4)
+            old=mapped(date_sales(valid_prior,["tienda"]),4) if comparable else {}
+            inv=mapped(inventory(["tienda"]),3)
+            items=[((n,),current_value(current,(n,)),prior_value(old,(n,)),inv.get((n,),(None,)*3)) for n in names]
+            items=sorted(items,key=lambda item:(-(item[1][0] or 0),names.index(item[0][0])))
+            c,o,i=combine(items);goal=strict_sum([target(n) for n in names])
+            def reg(n):
+                return weights.get(n) if r=="calcetas" else div(target(n),goal)
+            rows=[(week_line(j,n[0],cc,oo,ii,target(n[0]),reg(n[0]),c[0]),"") for j,(n,cc,oo,ii) in enumerate(items,1)]
+            summary=week_line(None,"TOTAL",c,o,i,goal,strict_sum([reg(n) for n in names]),c[0])
+            rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
+            title=label+" · "+shown_period
+            t=table(title,heads_week,kinds_week,rows,sem=(5,6,7,8,11),ddi=(14,))
+            t["lenceria_original"]=True;t["center"]=True
+            weekly_header(t,label,summary,"META DEL "+shown_period,b)
+            t["weekly_header"]["month"]=shown_period+" · VTA"
+            t["note"]=comparison_note+(" Faltan metas o participaciones del periodo." if goal is None else "")
+            return [t]
+
+        # Posicionamiento: all seven existing subcategories, original store allocation and SegmPerf corrections.
         expr=subcat_expr()
-        data={k:(cc,oo,ii) for k,cc,oo,ii in sources([expr,"tienda"])}
-        h=["SUBCAT2","TIENDA","POS","MTA TDA","VTA PZS","% TDA","VTA $","% CUMP","% PART","EX","S7","DDI S7"]
-        periods=[];cursor=date.fromisoformat(a).replace(day=1)
-        while cursor<=date.fromisoformat(b):
-            periods.append(cursor.strftime("%Y-%m"))
-            cursor=date(cursor.year+int(cursor.month==12),cursor.month%12+1,1)
+        current=date_sales(actual_days,[expr,"tienda"])
+        old=date_sales(valid_prior,[expr,"tienda"]) if comparable else {}
+        inv=inventory([expr,"tienda"])
         plans=d.get("posicionamiento",{})
-        import json
-        # Private SegmPerf correction: only BOLSA + BACKPACK + BOLSA LICENCIA.
         bolsa=json.loads(os.environ.get("RC_POS_BOLSA_META_V3","{}"))
         plans={m:dict(p,metas_miles=dict(p["metas_miles"],**{"BOLSA/MOCHILA":bolsa[m]})) if m in bolsa else p for m,p in plans.items()}
-        missing=[m for m in periods if m not in plans]
-        available=[plans[m] for m in periods if m in plans]
-        def monthly_goal(name,code):
-            if missing:return None
-            return sum(p["metas_miles"][name]*p["participacion"][code]*1000 for p in available)
-        def category_goal(name):
-            if missing:return None
-            return sum(p["metas_miles"][name]*1000 for p in available)
+        def monthly_goal(name,code=None):
+            def get(period):
+                p=plans.get(period)
+                if p is None:return None
+                val=p["metas_miles"].get(name)
+                part=1 if code is None else p["participacion"].get(code)
+                return val*part*1000 if val is not None and part is not None else None
+            return prorated(get)
         stores=[(code,name) for code,name in STORES.items() if d.get("tienda","TODAS") in ("TODAS",name)]
-        def strict_sum(values):
-            return sum(values) if values and all(x is not None for x in values) else None
         rows=[];allrows=[];allgoals=[]
         for name in ORDER:
             items=[]
             for code,store in stores:
-                cc,oo,ii=data.get((name,store),((0,)*4 if current_ok else (None,)*4,(None,)*4,(None,)*3))
-                items.append(((name,code),cc,oo,ii))
+                key=(name,store)
+                items.append(((name,code),current_value(current,key),prior_value(old,key),inv.get(key,(None,)*3)))
             items=sorted_rows(items);c,o,i=combine(items);allrows.extend(items)
-            target=category_goal(name);goals=[]
-            for n,(k,cc,oo,ii) in enumerate(items,1):
-                goal=monthly_goal(name,k[1]);share=div(goal,target)
-                goals.append(goal)
-                rows.append(([name if n==1 else "",k[1],n,goal,cc[1],share,cc[0],div(cc[0],goal),div(cc[0],c[0]),*stocks(ii)],""))
+            target=monthly_goal(name);goals=[monthly_goal(name,k[1]) for k,_,_,_ in items]
             goal=strict_sum(goals);allgoals.extend(goals)
-            rows.append((["Total "+name,"",None,goal,c[1],div(goal,target),c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"total"))
+            if r=="posicionamiento_v2":
+                rows.append(([None,name]+[None]*13,"category"))
+                for n,((_,code),cc,oo,ii) in enumerate(items,1):
+                    g=monthly_goal(name,code)
+                    rows.append((week_line(n,code,cc,oo,ii,g,div(g,target),c[0]),""))
+                rows.append((week_line(None,"TOTAL "+name,c,o,i,goal,div(goal,target),c[0]),"total"))
+            else:
+                for n,(k,cc,oo,ii) in enumerate(items,1):
+                    g=monthly_goal(name,k[1])
+                    rows.append(([name if n==1 else "",k[1],n,g,cc[1],div(g,target),cc[0],div(cc[0],g),*stocks(ii)],""))
+                rows.append((["Total "+name,"",None,goal,c[1],div(goal,target),c[0],div(c[0],goal),*stocks(i)],"total"))
         c,o,i=combine(allrows);goal=strict_sum(allgoals)
-        rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),1 if c[0] else None,*stocks(i)],"grand"))
-        t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%0","$","%","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(11,))
-        # Preserve participation internally; omit its display until explicitly re-enabled.
-        t["h"].pop(8)
-        t["k"].pop(8)
-        t["rows"]=[(row[:8]+row[9:],kind) for row,kind in t["rows"]]
-        t["ddi"]=(10,)
-        t["center"]=True
-        t["compliance"]=(7,)
-        t["note"]="BASE CENTRAL · Metas mensuales completas según SegmPerf, sin prorrateo. "+("Faltan metas de: "+", ".join(missing)+". No se calcula cumplimiento de un periodo con metas incompletas." if missing else "Metas acumuladas de "+periods[0]+" a "+periods[-1]+".")+" Venta e inventario según corte de la base central."
-        months="ENERO FEBRERO MARZO ABRIL MAYO JUNIO JULIO AGOSTO SEPTIEMBRE OCTUBRE NOVIEMBRE DICIEMBRE".split()
-        da,dbb=date.fromisoformat(a),date.fromisoformat(b)
-        title=f"DEL {da.day} AL {dbb.day} DE {months[dbb.month-1]} {dbb.year}" if (da.year,da.month)==(dbb.year,dbb.month) else f"DEL {da:%d/%m/%Y} AL {dbb:%d/%m/%Y}"
+        if r=="posicionamiento_v2":
+            global_goal=strict_sum([monthly_goal(name) for name in ORDER])
+            summary=week_line(None,"TOTAL GENERAL",c,o,i,goal,div(goal,global_goal),c[0])
+            rows.append((summary,"grand"))
+            t=table("POSICIONAMIENTO V2 · OL POR SUBCATEGORÍA",heads_week,kinds_week,rows,sem=(5,6,7,8,11),ddi=(14,))
+            t["lenceria_original"]=True;t["weekly_full_totals"]=True;t["center"]=True
+            weekly_header(t,"POSICIONAMIENTO V2",summary,"META DEL "+shown_period,b)
+            t["weekly_header"]["month"]=shown_period+" · VTA"
+            t["note"]=comparison_note+(" Faltan metas o participaciones del periodo." if goal is None else "")
+            return [t]
+        rows.append((["TOTAL GENERAL","",None,goal,c[1],None,c[0],div(c[0],goal),*stocks(i)],"grand"))
+        h=["SUBCAT2","TIENDA","POS","MTA TDA","VTA PZS","% TDA","VTA $","% CUMP","EX","S7","DDI S7"]
+        t=table("POSICIONAMIENTO POR SUBCATEGORÍA",h,["t","t","n","$","n","%0","$","%","n","d","d"],rows,merge=True,sem=(7,),ddi=(10,))
+        t["center"]=True;t["compliance"]=(7,)
+        t["note"]="BASE CENTRAL · "+comparison_note+(" Faltan metas o participaciones del periodo." if goal is None else "")
         progress=[(row[0][6:],row[7]) for row,kind in rows if kind=="total"]
         progress.sort(key=lambda x:(x[1] is None,-(x[1] or 0)))
         t["advance"]={"title":sales_period(d,a,b).upper(),"rows":progress}
@@ -717,7 +686,9 @@ def cell_color(t,j,v,kind):
         return "#ffffff"
     if t.get("scorecard_excel"):return scorecard_color(t,j,v,kind)
     if t.get("lenceria_original"):
-        if (j==4 and t.get("weekly_header",{}).get("name")!="CALCETAS") or (kind=="total" and j<12):return "#bce4ef"
+        if kind=="category":return "#bce4ef"
+        if t.get("weekly_full_totals") and kind in ("total","grand"):return "#bce4ef" if kind=="total" else "#9dc3e6"
+        if (j==4 and t.get("weekly_header",{}).get("name")!="CALCETAS" and not t.get("weekly_full_totals")) or (kind=="total" and j<12):return "#bce4ef"
         return "#ffffff"
     if kind=="projection" and j>=6:return "#d4a1f4"
     if t.get("projection_summary"):
@@ -783,7 +754,7 @@ def with_store_suffix(t):
         name=norm(value)
         if not name:return ""
         if t.get("disney_comparison") and kind in ("grand","total","variation"):return ""
-        if t.get("weekly_header") and kind=="total":return ""
+        if t.get("weekly_header") and kind in ("total","category"):return ""
         if kind=="grand" or name.startswith("TOTAL"):return "TOTAL"
         return aliases.get(name,str(value))
     bands=list(t["bands"])
@@ -818,6 +789,8 @@ def sales_period(d,a,b):
     return label
 def note(d,a,b,shop,family):
     if d.get("basicos_historico"):return f"Histórico mensual desde mayo de 2026 hasta mes {b[:7]} | {shop} | ROPA | Inventario: {d.get('cut') or 'sin corte disponible'}"
+    if d.get("same_day_report"):
+        return f"Venta: {sales_period(d,a,b)} | {shop} | {family} | Inventario: {d['cut'] or 'sin corte'} (provisional)"
     return f"Periodo {a} al {b} | {shop} | {family} | Inventario: {d['cut'] or 'sin corte'} (provisional)"+(" | PERIODO INCOMPLETO" if not d["complete"] else "")
 NOTE="REVISIÓN NO OFICIAL · Metas, modelos, canales y corte de inventario pendientes de conciliación. — = no disponible."
 CSS="""<style>.rc-sheet{background:#fff;border:1px solid #bbcadd;margin:0;padding:4px;min-width:0}.rc-sheet h2{font-size:15px;margin:5px 0;text-align:center}.rc-matrix{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;font-size:11px}.rc-matrix thead{position:sticky;top:0;z-index:5;box-shadow:0 1px 0 #19365c}.rc-matrix td,.rc-matrix th{background-clip:padding-box}.rc-matrix td,.rc-matrix th{border:1px solid #aab9cb;padding:3px;text-align:right;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.rc-matrix th{position:static;background:#b4c6e7;color:#17345b;text-align:center;font-weight:bold}.rc-matrix .rc-band{background:#19365c;color:white}.rc-matrix .rc-text{text-align:left}.rc-matrix .rc-total{font-weight:bold}.rc-viewport{width:100%;overflow:auto;min-width:0;max-height:70vh;overscroll-behavior:contain;position:relative;isolation:isolate}.rc-full .rc-viewport{max-height:none}.rc-scale{transform:none;transform-origin:top left}.rc-actions{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.rc-full{position:fixed!important;inset:0!important;z-index:99999;background:#edf1f7;overflow:auto;padding:5px!important;margin:0!important;width:100vw!important;height:100dvh!important}.rc-fit-note{font-size:11px;color:#526780}.rc-sheet .rc-note{font-size:11px;margin:4px 0;color:#526780}@media(max-width:700px){main{padding:3px!important;max-width:none!important}.rc-sheet{padding:2px}.rc-actions .btn,.rc-actions button{font-size:11px;padding:6px}.rc-matrix{font-size:10px}}@media print{.rc-actions,.rc-fit-note{display:none!important}}</style>"""
@@ -904,9 +877,12 @@ def html(t,tag,links,tabs,projection_inputs=None,projection_form_id=None):
         from reportes_scorecard_fotos import html_rows
         out.append(html_rows(t))
     for i,(r,k) in enumerate(t["rows"]):
+        if k=="category":
+            out.append(f'<tr><td colspan="{len(t["h"])}" style="background:#bce4ef;color:#111;font-weight:bold;text-align:left;padding:7px;border:1px solid #111">{escape(str(r[1]))}</td></tr>')
+            continue
         out.append('<tr'+(' class="rc-total sc-'+k+'"' if k else '')+'>')
         for j,(v,f) in enumerate(zip(r,t["k"])):
-            if t.get("weekly_header") and k=="total" and j<12:
+            if t.get("weekly_header") and not t.get("weekly_full_totals") and k=="total" and j<12:
                 if j==0:out.append('<td colspan="12" class="weekly-footer" style="background:#bce4ef;color:#111">TOTAL</td>')
                 continue
             if j==0 and i in skip:continue
@@ -927,7 +903,7 @@ def html(t,tag,links,tabs,projection_inputs=None,projection_form_id=None):
     return "".join(out)+'</tbody></table></div></div><p class=rc-note>'+escape(t.get("note",NOTE))+'</p></div></section>'+SCRIPT
 
 def row_heights(t,rh):
-    if t.get("weekly_header"):return [22 if kind=="total" else rh for _,kind in t["rows"]]
+    if t.get("weekly_header"):return [22 if kind in ("total","category","grand") else rh for _,kind in t["rows"]]
     if t.get("executive_compact"):return [13 if kind in ("total","grand") else 11 for _,kind in t["rows"]]
     if not t.get("scorecard_excel"):return [rh]*len(t["rows"])
     return [7 if kind in ("gap","innergap") else 28 if kind=="nombre" else 25 if kind=="score" else 22 if kind in ("rotation","coverage","supervisor") or kind=="weight" or (row[0] and kind not in ("growth","budget","ddi_score")) else 16 for row,kind in t["rows"]]
@@ -998,9 +974,13 @@ def pdf(t,tag):
             top-=ph
     spans,skip=row_spans(t);heights=row_heights(t,rh);offset=0
     for i,(r,kind) in enumerate(t["rows"]):
+        if kind=="category":
+            hh=heights[i];yy=top-offset-hh
+            rect(x0,yy,rw,hh,"#bce4ef");txt(str(r[1]),x0,yy,rw,hh,"left","Helvetica-Bold",size=10,color="#111111")
+            offset+=hh;continue
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
-            if t.get("weekly_header") and kind=="total" and j<12:
+            if t.get("weekly_header") and not t.get("weekly_full_totals") and kind=="total" and j<12:
                 if j==0:
                     hh=heights[i];wide=sum(widths[:12]);yy=top-offset-hh
                     rect(x,yy,wide,hh,"#bce4ef");txt("TOTAL",x,yy,wide,hh,"left","Helvetica-Bold",size=15,color="#111111")
@@ -1102,9 +1082,13 @@ def _png(t,tag):
         top+=ph
     spans,skip=row_spans(t);heights=row_heights(t,rh);offset=0
     for i,(r,kind) in enumerate(t["rows"]):
+        if kind=="category":
+            hh=heights[i];yy=top+offset
+            rect(x0,yy,sum(widths),hh,"#bce4ef");txt(str(r[1]),x0,yy,sum(widths),hh,"left",True,size=10,color="#111111")
+            offset+=hh;continue
         x=x0
         for j,(v,k,ww) in enumerate(zip(r,t["k"],widths)):
-            if t.get("weekly_header") and kind=="total" and j<12:
+            if t.get("weekly_header") and not t.get("weekly_full_totals") and kind=="total" and j<12:
                 if j==0:
                     hh=heights[i];wide=sum(widths[:12]);yy=top+offset
                     rect(x,yy,wide,hh,"#bce4ef");txt("TOTAL",x,yy,wide,hh,"left",True,size=15,color="#111111")

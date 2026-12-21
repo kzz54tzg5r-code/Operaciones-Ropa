@@ -15,8 +15,8 @@ from starlette.concurrency import run_in_threadpool
 
 READ=("superadmin","admin","director")
 WRITE=("superadmin","admin")
-REPORTS={"ejecutivo":"Centro Ejecutivo","posicionamiento":"Posicionamiento · OL","lenceria_semanal":"Lencería · Ropa","calcetas":"Calcetas · OL","disney":"Disney","basicos":"Básicos Otoño · Ropa","levis":"Levi's · Ropa","proyecciones":"Proyecciones"}
-FIXED_FAMILY={"posicionamiento":"OTROS","lenceria_semanal":"ROPA","calcetas":"OTROS","basicos":"ROPA","levis":"ROPA"}
+REPORTS={"ejecutivo":"Centro Ejecutivo","posicionamiento":"Posicionamiento · OL","posicionamiento_v2":"Posicionamiento V2 · OL","lenceria_semanal":"Lencería · Ropa","calcetas":"Calcetas · OL","disney":"Disney","basicos":"Básicos Otoño · Ropa","levis":"Levi's · Ropa","proyecciones":"Proyecciones"}
+FIXED_FAMILY={"posicionamiento":"OTROS","posicionamiento_v2":"OTROS","lenceria_semanal":"ROPA","calcetas":"OTROS","basicos":"ROPA","levis":"ROPA"}
 REMOVED={"ropa_mensual","lenceria_mensual"}
 def report_family(r,f):
     if r in FIXED_FAMILY:return FIXED_FAMILY[r]
@@ -331,7 +331,7 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_total_pct=None,disney_scope="gral",se
         a,b=year_range(a,b)
     if not 0<=(date.fromisoformat(b)-date.fromisoformat(a)).days<=366 or r not in REPORTS or f not in ("TODAS","ROPA","OTROS"):raise ValueError("Consulta inválida")
     stores=[z[0] for z in db.execute("SELECT DISTINCT tienda FROM v ORDER BY tienda")];cuts=[z[0] for z in db.execute("SELECT DISTINCT fecha FROM i ORDER BY fecha DESC")]
-    if r=="posicionamiento":
+    if r in ("posicionamiento","posicionamiento_v2"):
         from reportes_posicionamiento_metas import STORES,SUBS
         stores=list(STORES.values())
     if r=="disney":stores=list(GROUPS)
@@ -377,7 +377,7 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_total_pct=None,disney_scope="gral",se
     if r=="disney" and f=="OTROS":
         result["disney_ol_cobertura"]=ol_coverage
         result["disney_ol_recuperacion"]=ol_recovery
-    if r=="posicionamiento":
+    if r in ("posicionamiento","posicionamiento_v2"):
         filters.append("subcat IN ("+",".join("?" for _ in SUBS)+") AND tienda IN ("+",".join("?" for _ in STORES)+")")
         args.extend(SUBS);args.extend(STORES.values())
         row=db.execute("SELECT json FROM meta").fetchone()
@@ -480,7 +480,7 @@ def install(m,legacy_imports=False):
             years=sorted(set(d.get("years",[])+[inicio[:4]]),reverse=True)
             opts=options([(y,y) for y in years],inicio[:4])
             form=f'<form class="filters panel"><input type=hidden name=reporte value="disney"><input type=hidden name=vista value="{vista}"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="{e(familia)}"><label>Año<select name=anio onchange="this.form.inicio.value=this.value+\'-01-01\';this.form.fin.value=this.value+\'-12-31\'">{opts}</select></label><label>Vista<select name=mundo>{options([("gral","Gral"),("con_mundo","C/Mundo"),("sin_mundo","S/Mundo")],mundo)}</select></label><label>Tienda / grupo<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
-        if reporte in ("posicionamiento","lenceria_semanal","calcetas"):
+        if reporte in ("posicionamiento","posicionamiento_v2","lenceria_semanal","calcetas"):
             from calendar import monthrange
             aa=date.fromisoformat(inicio);bb=date.fromisoformat(fin);iso=bb.isocalendar()
             mode=modo_periodo or ("mes" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.day==monthrange(aa.year,aa.month)[1] else "semana" if aa.day==1 and aa.month==bb.month and aa.year==bb.year and bb.weekday()==6 else "rango")
