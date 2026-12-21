@@ -179,9 +179,9 @@ def build(db,d,a,b,r,where,args,previous):
                     g=monthly_goal(name,code)
                     section_rows.append((week_line(n,STORES[code],cc,oo,ii,g,div(g,target),c[0]),""))
                 summary=week_line(None,"TOTAL",c,o,i,goal,div(goal,target),c[0])
-                section_rows.append(([None,"TOTAL"]+[None]*10+summary[12:],"total"))
+                section_rows.append((summary,"total"))
                 t=table(name,heads_week.copy(),kinds_week.copy(),section_rows,sem=(5,6,7,8,11),ddi=(14,))
-                t.update(lenceria_original=True,calcetas_style=True,center=True)
+                t.update(lenceria_original=True,calcetas_style=True,center=True,weekly_compact_footer=True,weekly_full_totals=True)
                 weekly_header(t,name,summary,"META DEL "+shown_period,b)
                 t["weekly_header"]["month"]=shown_period+" · VTA"
                 sections.append(t)
@@ -195,8 +195,8 @@ def build(db,d,a,b,r,where,args,previous):
             global_goal=strict_sum([monthly_goal(name) for name in ORDER])
             summary=week_line(None,"TOTAL GENERAL",c,o,i,goal,div(goal,global_goal),c[0])
             # Keep the global summary, without repeating the ranked stores.
-            grand=table("TOTAL GENERAL",heads_week.copy(),kinds_week.copy(),[([None,"TOTAL"]+[None]*10+summary[12:],"total")],sem=(5,6,7,8,11),ddi=(14,))
-            grand.update(lenceria_original=True,calcetas_style=True,center=True)
+            grand=table("TOTAL GENERAL",heads_week.copy(),kinds_week.copy(),[([None,"TOTAL"]+summary[2:],"total")],sem=(5,6,7,8,11),ddi=(14,))
+            grand.update(lenceria_original=True,calcetas_style=True,center=True,weekly_compact_footer=True,weekly_full_totals=True)
             weekly_header(grand,"TOTAL GENERAL",summary,"META DEL "+shown_period,b)
             grand["weekly_header"]["month"]=shown_period+" · VTA"
             sections.append(grand)
@@ -739,9 +739,12 @@ def weekly_header(t,name,summary,period,b):
 def weekly_header_cells(t):
     w=t["weekly_header"]
     if t.get("weekly_compact_footer"):
-        # Lencería replaces the old "META DEL MES" cell; the date spans sales
-        # and the inventory group stays on the same header line. Totals are below.
-        return [(26,[(0,2,"LENCERÍA","#bce4ef","#111111",12),(2,10,w["month"],"#ffffff","#111111",16),(12,3,"EXISTENCIA","#ffffff","#111111",12)])]
+        # The section replaces the old "META DEL MES" cell; period and inventory
+        # share the header line, with all totals aligned beneath the stores.
+        name="LENCERÍA" if w["name"]=="LENCERIA" else w["name"]
+        name_size=10 if len(name)>16 else 12
+        name={"RECIPIENTE PARA BEBIDAS":"RECIPIENTE PARA\nBEBIDAS","ALMACENAMIENTO DE ALIMENTOS":"ALMACENAMIENTO\nDE ALIMENTOS"}.get(name,name)
+        return [(26,[(0,2,name,"#bce4ef","#111111",name_size),(2,10,w["month"],"#ffffff","#111111",16),(12,3,"EXISTENCIA","#ffffff","#111111",12)])]
     suffix=len(t["h"])-15
     top=[(0,2,w["name"],"#bce4ef","#111111",14),(2,13+suffix,w["month"],"#ffffff","#111111",16)]
     second=[(0,2,w["period"],"#ffffff","#111111",9)]
@@ -790,6 +793,11 @@ def layout(t):
         if t.get("scorecard_excel"):
             w=47 if j==0 else 210 if j==1 else max(74,min(110,w))
         widths.append(w)
+    if t.get("weekly_compact_footer") and t.get("calcetas_style"):
+        _,cells=weekly_header_cells(t)[0]
+        _,_,name,_,_,size=cells[0]
+        required=max(stringWidth(line,"Helvetica-Bold",size) for line in name.splitlines())+12
+        widths[1]+=max(0,required-sum(widths[:2]))
     return widths
 def grouped_sections(t):
     sections=[with_store_suffix(section) for section in t["sections"]]
@@ -905,7 +913,7 @@ def _html_matrix(t,widths,projection_inputs):
             out.append('<tr>')
             for j,n,label,bg,color,size in cells:
                 cls="weekly-title" if idx==0 else "weekly-summary"
-                out.append(f'<th class="{cls}" colspan="{n}" style="background:{bg};color:{color};font-size:{size*1.28:g}px;position:static">{escape(label)}</th>')
+                out.append(f'<th class="{cls}" colspan="{n}" style="background:{bg};color:{color};font-size:{size*1.28:g}px;position:static;white-space:pre-line">{escape(label)}</th>')
             out.append('</tr>')
     if t["bands"]:out.append('<tr>'+''.join(f'<th class=rc-band colspan="{n}">{escape(name)}</th>' for name,n in t["bands"])+'</tr>')
     out.append('<tr>'+''.join('<th'+(' style="background:#111;color:#fff"' if t["black"] else '')+'>'+escape(h)+'</th>' for h in t["h"])+'</tr></thead><tbody>')
@@ -1012,7 +1020,9 @@ def _draw_pdf(c,t,tag,geo,header,footer):
         for hh,cells in weekly_header_cells(t):
             for j,n,label,bg,color,size in cells:
                 xx=x0+sum(widths[:j]);ww=sum(widths[j:j+n])
-                rect(xx,top-hh,ww,hh,bg);txt(label,xx,top-hh,ww,hh,font="Helvetica-Bold",size=size,color=color)
+                rect(xx,top-hh,ww,hh,bg)
+                lines=label.split("\n");line_h=hh/len(lines)
+                for i,line in enumerate(lines):txt(line,xx,top-(i+1)*line_h,ww,line_h,font="Helvetica-Bold",size=size,color=color)
             top-=hh
     x=x0
     for ww,name in zip(widths,t["h"]):
@@ -1143,7 +1153,9 @@ def _draw_png(t,tag,geo,scale,header,footer):
         for hh,cells in weekly_header_cells(t):
             for j,n,label,bg,color,size in cells:
                 xx=x0+sum(widths[:j]);ww=sum(widths[j:j+n])
-                rect(xx,top,ww,hh,bg);txt(label,xx,top,ww,hh,bold=True,size=size,color=color)
+                rect(xx,top,ww,hh,bg)
+                lines=label.split("\n");line_h=hh/len(lines)
+                for i,line in enumerate(lines):txt(line,xx,top+i*line_h,ww,line_h,bold=True,size=size,color=color)
             top+=hh
     x=x0
     for ww,name in zip(widths,t["h"]):
