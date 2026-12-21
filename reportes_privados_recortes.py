@@ -307,9 +307,8 @@ def build(db,d,a,b,r,where,args,previous):
             adjustment=d.get("proyeccion_pct")
             return rate if adjustment is None or rate is None else max(-1.0,rate*adjustment/100)
         manual_variations=d.get("section_variations",{})
-        def adjusted_trend(g,rate):
-            manual=manual_variations.get(g)
-            return automatic_trend(rate) if manual is None else manual/100
+        sections={}
+        month_days=monthrange(y,mm)[1]
         def projection_stock(v):
             ex,sug,bad=v
             return [ex,sug,ex/sug if ex is not None and sug is not None and sug>0 else None]
@@ -320,14 +319,22 @@ def build(db,d,a,b,r,where,args,previous):
                 v24=hist["total24"];v25=hist["total25"]
                 old24=sum(hist["daily24"][:day]) if day else None
                 old25=sum(hist["daily25"][:day]) if day else None
-            rate=growth(real,old25);factor=adjusted_trend(g,rate)
-            proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==monthrange(y,mm)[1] else None
+            rate=growth(real,old25);factor=automatic_trend(rate)
+            proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==month_days else None
             goal=historic.get(g,{}).get("meta") if historic else None
-            if day==monthrange(y,mm)[1] and real is not None:proj=real
+            if day==month_days and real is not None:proj=real
+            # El porcentaje editable corresponde al cierre del mes completo, no a los días pendientes.
+            minimum=max(-100,(real/v25-1)*100) if v25 and v25>0 and real is not None else None
+            editable=bool(0<day<month_days and minimum is not None and minimum<=1000 and old25 is not None and v25>old25)
+            manual=manual_variations.get(g)
+            sections[g]=dict(group=g,automatic=growth(proj,v25),manual=manual if editable else None,minimum=minimum,editable=editable)
+            if manual is not None and editable:
+                if manual<minimum-1e-9:raise ValueError(f"{g}: la proyección no puede ser menor que la venta real acumulada (mínimo {minimum:.2f}%).")
+                proj=max(real,v25*(1+manual/100))
             return [g,v24,v25,goal,old24,old25,real,growth(real,old24),rate,growth(real,goal),proj,growth(proj,v25),growth(proj,goal),*projection_stock(ii.get((g,),(None,)*3))]
         heads=["SECCIÓN","Venta 24 Total mes","Venta 25 Total mes","PPTO 26","Venta Día 24","Venta Día 25","Venta Día 26","Var % 24 vs 26","Var % 25 vs 26","Alcance PPTO","Proy","Proy vs 25 %","Proy vs PPTO %","EX","SUG 7","DDI"]
         rows=[(calc(g),"") for g in groups]
-        d["projection_sections"]=[dict(group=r[0],automatic=automatic_trend(r[8]),manual=manual_variations.get(r[0])) for r,_ in rows]
+        d["projection_sections"]=list(sections.values())
         def sumrow(label,rr):
             vals=[None]*16;vals[0]=label
             for j in (1,2,3,4,5,6,10,13,14):
@@ -342,7 +349,7 @@ def build(db,d,a,b,r,where,args,previous):
         ajuste=100 if ajuste is None else ajuste
         summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; días restantes: tendencia de cada sección × "+f"{ajuste:g}%"+" (límite inferior -100%). — sin fuente histórica o meta homologada."
         if any(section["manual"] is not None for section in d["projection_sections"]):
-            summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+f"; días restantes: variaciones manuales por sección, demás tendencia × {ajuste:g}%. — sin fuente histórica o meta homologada."
+            summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+f"; Proy vs 25 % manual = crecimiento del mes completo; demás secciones: tendencia × {ajuste:g}%. — sin fuente histórica o meta homologada."
         summary["note"]+=" DDI = EX / SUG 7 sin redondear; corte provisional."
         summary["center"]=True;summary["projection_summary"]=True
         daily=[]
@@ -351,7 +358,9 @@ def build(db,d,a,b,r,where,args,previous):
             projected_days=[]
             hist=historic.get(g,{})
             actual=val(a26,g);base=sum(hist["daily25"][:day]) if hist and day else val(a25,g)
-            factor=adjusted_trend(g,growth(actual,base))
+            factor=automatic_trend(growth(actual,base))
+            manual=sections[g]["manual"]
+            future_weights={}
             for dd in range(1,monthrange(y,mm)[1]+1):
                 vals=[]
                 for yr in (y-2,y-1,y):
@@ -366,12 +375,26 @@ def build(db,d,a,b,r,where,args,previous):
                         oldrows=sales(oldday,oldday,keys) if oldday else {}
                         if family=="OTROS" and historic:oldrows=aggregate(oldrows)
                         oldrow=oldrows.get((g,));prior=hist["daily25"][dd-1] if hist else oldrow[0] if oldrow else None
+                        if manual is not None and prior is not None:
+                            future_weights[dd-1]=prior
                         amount=prior*(1+factor) if prior is not None and factor is not None and day and actual is not None else None;pieces=None
                         if amount is not None:projected_days.append(dd-1)
                     vals.extend([dt,pieces,amount])
                 rr.append((vals,"projection" if dd-1 in projected_days else ""))
+            if manual is not None:
+                # Distribución del importe pendiente según el histórico diario, conservando el cierre elegido.
+                projected_total=next(row[10] for row,kind in rows if not kind and row[0]==g)
+                remaining=max(0,projected_total-actual)
+                weights=sum(future_weights.values())
+                if weights<=0:raise ValueError(f"{g}: histórico diario insuficiente para distribuir la proyección manual.")
+                for index in range(day,month_days):
+                    values,_=rr[index]
+                    weight=future_weights.get(index)
+                    values[8]=remaining*weight/weights if weight is not None else None
+                    rr[index]=(values,"projection" if weight is not None else "")
             dt=table("VER DETALLE · "+g,["DÍA","PZAS","VENTA $"]*3,["t","n","$"]*3,rr,[(str(y-2),3),(str(y-1),3),(str(y),3)])
-            dt["note"]="Morado: venta proyectada en pesos; "+("variación manual " if g in manual_variations else "tendencia ajustada ")+(f"{factor:.1%}" if factor is not None else "sin datos")+". Piezas futuras no estimadas; venta real conservada."
+            rate_note=f"crecimiento de cierre manual {manual:g}% vs 2025" if manual is not None else "tendencia ajustada "+(f"{factor:.1%}" if factor is not None else "sin datos")
+            dt["note"]="Morado: venta proyectada en pesos; "+rate_note+". Piezas futuras no estimadas; venta real conservada."
             daily.append(dt)
         return [summary,*daily,detail]
     if r=="disney":
@@ -806,15 +829,19 @@ def advance_png(advance):
     dr.rectangle((0,0,w-1,h-1),outline="#172c32",width=3);dr.line((left,46,left,h),fill="#172c32",width=2)
     buf=BytesIO();im.save(buf,format="PNG");return buf.getvalue()
 
-def html(t,tag,links,tabs):
+def html(t,tag,links,tabs,projection_inputs=None,projection_form_id=None):
     t=with_store_suffix(t)
     widths=layout(t);natural=ceil(sum(widths)*1.36);spans,skip=row_spans(t)
+    if projection_inputs and projection_form_id:
+        tabs=f'<button type="submit" form="{escape(projection_form_id,quote=True)}">Aplicar proyección</button>'+tabs
     out=[CSS,'<section id=rc-view><div class=rc-actions>',tabs,links,'<button id=rc-fit type=button>Ver hoja completa</button><button id=rc-full type=button>Pantalla completa</button></div><div class=rc-fit-note>Ajusta al ancho, a la hoja completa o amplía para leer. Gira el móvil para tener más espacio.</div><div class=rc-sheet><h2>',escape(t["title"]),'</h2><p class=rc-note>',escape(tag),'</p>',advance_html(t['advance']) if t.get('advance') else '', '<div class=rc-viewport><div class=rc-scale><table class=rc-matrix data-width="',str(natural),'" data-center="',('1' if t.get('center') else '0'),'"><colgroup>']
     if t.get("scorecard_excel"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #666;text-align:center;vertical-align:middle}#rc-view .rc-matrix th{background:#dceaf4}#rc-view .rc-matrix tr.sc-score td{font-size:17px;font-weight:bold}#rc-view .rc-matrix tr.sc-weight td{font-weight:bold}#rc-view .rc-matrix td.sc-block{padding:2px;position:relative;overflow:hidden}#rc-view .rc-matrix .sc-block-label{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:10px;font-weight:bold;line-height:1.15}#rc-view .rc-matrix td.sc-label{text-align:left;padding-left:5px;font-weight:normal;overflow-wrap:normal;word-break:normal}#rc-view .rc-matrix tr.sc-gap td,#rc-view .rc-matrix tr.sc-innergap td{height:8px;padding:0;border-color:#ddd}#rc-view .rc-matrix tr.sc-nombre td{height:34px;overflow-wrap:normal;word-break:normal;font-weight:normal}#rc-view .rc-matrix tr.sc-score td{height:28px}#rc-view .rc-matrix tr.sc-cluster td,#rc-view .rc-matrix tr.sc-nomina td,#rc-view .rc-matrix tr.sc-puesto td{font-size:11px}#rc-view .rc-matrix tr.sc-weight td.sc-label,#rc-view .rc-matrix tr.sc-budget td.sc-label,#rc-view .rc-matrix tr.sc-ddi_score td.sc-label{font-weight:bold}</style>"
-    if t.get("projection_summary"):out[0]+="<style>#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:2px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}</style>"
+    if t.get("projection_summary"):out[0]+="<style>#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:2px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}#rc-view .rc-projection-input{display:flex;align-items:center;justify-content:flex-end;gap:1px;border:1px dashed #65809c;border-radius:3px;padding:0 2px;background:#ffffff66}#rc-view .rc-projection-input:focus-within{outline:2px solid #1769e8}#rc-view .rc-projection-input input{width:100%;min-width:0;border:0;background:transparent;padding:1px;color:inherit;font:inherit;text-align:right;appearance:textfield;-moz-appearance:textfield}#rc-view .rc-projection-input input:focus{outline:0}#rc-view .rc-projection-input input::placeholder{color:inherit;opacity:1}#rc-view .rc-projection-input input::-webkit-inner-spin-button,#rc-view .rc-projection-input input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}#rc-view .rc-projection-input input:not(:placeholder-shown){font-weight:bold}</style>"
     if t.get("executive_compact"):out[0]+="<style>#rc-view .rc-matrix{font-size:10px;line-height:1.12}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:2px 3px;border:1px solid #a5a5a5;white-space:nowrap;overflow-wrap:normal}#rc-view .rc-matrix th{background:#b4c6e7;color:#111}#rc-view .rc-matrix tr.sc-total td{border-top:2px solid #19365c;border-bottom:1px solid #19365c}#rc-view .rc-matrix tr.sc-grand td{border-top:4px double #19365c}@media(max-width:700px){#rc-view .rc-matrix{font-size:10px}#rc-view .rc-matrix td,#rc-view .rc-matrix th{padding:1px 3px}}</style>"
     if t.get("weekly_header"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #111;color:#111}#rc-view .rc-matrix thead th{background:#fff;color:#111;white-space:normal;line-height:1.2}#rc-view .rc-matrix .weekly-title{padding:5px 2px;font-weight:bold}#rc-view .rc-matrix .weekly-summary{padding:6px 2px;font-weight:bold}#rc-view .rc-matrix .weekly-footer{text-align:left;font-size:18px;font-weight:bold;padding:4px 5px}</style>"
     if t.get("store_suffix"):out[0]+="<style>#rc-view .rc-matrix td:last-child,#rc-view .rc-matrix thead tr:last-child th:last-child{text-align:center;font-weight:bold;border-left:2px solid #19365c}#rc-view .rc-matrix td:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}#rc-view .rc-matrix thead th:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}</style>"
+    if projection_inputs:
+        out.insert(1,'<p class="muted" style="margin:4px 0">Edita <strong>Proy vs 25 %</strong> en cada sección y pulsa Aplicar proyección. Vacío = tendencia automática; subtotales y total se calculan solos.</p>')
     for w in widths:out.append(f'<col style="width:{w/sum(widths)*100:.5f}%">')
     out.append('</colgroup><thead>')
     if t.get("weekly_header"):
@@ -839,6 +866,8 @@ def html(t,tag,links,tabs):
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
             border_css="border-color:#666" if t.get("scorecard_excel") else "border-color:#111" if t.get("lenceria_original") else ""
             content=escape(fmt(v,f))
+            if projection_inputs and t.get("projection_summary") and not k and j==11:
+                content=projection_inputs.get(r[0],content)
             cls="rc-text" if f=="t" else ""
             if t.get("scorecard_excel"):
                 if j==0 and v:

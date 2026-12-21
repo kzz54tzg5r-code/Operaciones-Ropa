@@ -266,7 +266,8 @@ def prev(v):
     except ValueError:return d.replace(year=d.year-1,day=28).isoformat()
 def options(items,value):
     return "".join(f'<option value="{e(v)}" {"selected" if v==value else ""}>{e(n)}</option>' for v,n in items)
-SECTION_VARIATION_PREFIX="variacion_seccion_"
+SECTION_VARIATION_PREFIX="proyeccion_seccion_"
+PROJECTION_FORM_ID="rc-projection-filters"
 def parse_section_variations(values):
     result={}
     for group,value in (values or {}).items():
@@ -283,16 +284,20 @@ def request_section_variations(request):
     return {name[len(SECTION_VARIATION_PREFIX):]:value for name,value in request.query_params.items() if name.startswith(SECTION_VARIATION_PREFIX)}
 
 def projection_section_controls(d):
-    sections=d.get("projection_sections",[])
-    if not sections:return ""
-    inputs=[]
-    for section in sections:
+    inputs={}
+    for section in d.get("projection_sections",[]):
+        if not section["editable"]:continue
         group=section["group"];rate=section["automatic"];manual=section["manual"]
         automatic="Sin tendencia disponible" if rate is None else f"Automática: {rate:.1%}"
-        text="" if manual is None else str(manual)
+        value="" if manual is None else str(manual)
         hint="" if rate is None else f"{rate*100:.1f}"
-        inputs.append(f'<label>{e(group)}<input type="number" name="{e(SECTION_VARIATION_PREFIX+group)}" min="-100" max="1000" step="any" inputmode="decimal" placeholder="{e(hint)}" value="{e(text)}" aria-label="Variación manual de {e(group)} (%)"><span class="muted">{e(automatic)}{(" · Manual" if manual is not None else "")}</span></label>')
-    return '<div style="flex:1 0 100%;grid-column:1/-1;min-width:0;border-top:1px solid #c8d2df;padding-top:12px"><strong>Variación manual por sección (%)</strong><p class="muted" style="margin:5px 0 10px">En blanco se conserva la tendencia automática. El porcentaje manual sustituye el ajuste general solo en esa sección para los días pendientes. Captúralo y pulsa Consultar.</p><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px">'+''.join(inputs)+'</div></div>'
+        minimum=section["minimum"]
+        help_text=f"{automatic}. Vacío restaura la proyección automática. Mínimo: {minimum:.2f}% (venta real acumulada)."
+        inputs[group]=(f'<span class="rc-projection-input"><input type="number" form="{PROJECTION_FORM_ID}" '
+                       f'name="{e(SECTION_VARIATION_PREFIX+group)}" min="{minimum}" max="1000" step="any" inputmode="decimal" '
+                       f'placeholder="{e(hint)}" value="{e(value)}" title="{e(help_text)}" '
+                       f'aria-label="Proy vs 25 % de {e(group)}"><span aria-hidden="true">%</span></span>')
+    return inputs
 
 def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None,disney_scope="gral",section_variations=None):
     proyeccion_pct=None if proyeccion_pct is None or str(proyeccion_pct).strip()=="" else float(proyeccion_pct)
@@ -478,7 +483,10 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
 })();</script>"""
         if reporte=="proyecciones":
             form=form.replace("<button>Consultar</button>",f'<label>Ajuste % de tendencia<input type="number" name="proyeccion_pct" min="0" max="1000" step="1" title="100% conserva tendencia real; 50% aplica la mitad a los días pendientes" value="{e(str(proyeccion_pct)) if proyeccion_pct is not None else "100"}"></label><button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
-            form=form.replace("</form>",projection_section_controls(d)+"</form>",1)
+            form=form.replace('<form class=',f'<form id="{PROJECTION_FORM_ID}" class=',1)
+            if vista!=0:
+                hidden="".join(f'<input type="hidden" name="{e(SECTION_VARIATION_PREFIX+section["group"])}" value="{e(section["manual"])}">' for section in d.get("projection_sections",[]) if section["manual"] is not None)
+                form=form.replace("</form>",hidden+"</form>",1)
         out=nav+'<h1>'+e(REPORTS[reporte])+'</h1>'+('' if reporte=="basicos" else '<p class=notice>Información real agregada de revisión, no cierre oficial. Metas, canales y corte de inventario pendientes de conciliación.</p>')+form
         if "blocked" in d:return html("Reportes",out+'<p class=panel>'+e(d["blocked"])+'</p>')
         v,p,dev,c=d["total"];o=d["old"][0];ex,tr,inv,s7,bad=d["inventory"];profit=v-c if v is not None and c is not None else None
@@ -501,7 +509,10 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
                 tabs=f'<a class="btn primary" href="/reportes-comerciales?{e(urlencode(dict(params,vista=0)))}">Volver al resumen</a>'+''.join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables) if j>0)
         links="".join(f'<a class=btn href="/reportes-comerciales/archivo?{e(urlencode(dict(params,vista=vista,formato=ext)))}">Descargar {label}</a>' for ext,label in (("pdf","PDF · 1 hoja"),("png","recorte PNG")))
 
-        out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
+        if reporte=="proyecciones" and vista==0:
+            out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs,projection_inputs=projection_section_controls(d),projection_form_id=PROJECTION_FORM_ID)
+        else:
+            out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
         return html("Reportes",out)
     @m.app.get("/reportes-comerciales/archivo")
     def archivo(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str="",mundo:str="gral"):
