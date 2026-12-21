@@ -280,8 +280,30 @@ def parse_section_variations(values):
     if len(result)>100:raise ValueError("Demasiadas secciones ajustadas")
     return result
 
-def request_section_variations(request):
+def parse_total_projection(value):
+    if value is None or not str(value).strip():return None
+    try:pct=float(value)
+    except (TypeError,ValueError):raise ValueError("Porcentaje total inválido")
+    if not math.isfinite(pct) or not -100<=pct<=1000:raise ValueError("Porcentaje total fuera de rango (-100 a 1000%)")
+    return pct
+
+def request_section_variations(request,reset_for_total_change=False):
+    # Changing the total starts a new scenario; later edits to individual rows can retain that target.
+    previous=request.query_params.get("proyeccion_total_anterior")
+    if reset_for_total_change and previous is not None:
+        if parse_total_projection(previous)!=parse_total_projection(request.query_params.get("proyeccion_total_pct")):return {}
     return {name[len(SECTION_VARIATION_PREFIX):]:value for name,value in request.query_params.items() if name.startswith(SECTION_VARIATION_PREFIX)}
+
+def projection_total_control(d):
+    target=d.get("proyeccion_total_pct");rate=d.get("projection_total_rate")
+    value="" if target is None else str(target)
+    hint="" if rate is None else f"{rate*100:.1f}"
+    minimum=d.get("projection_total_min")
+    minimum=-100 if minimum is None else max(-100,minimum)
+    return (f'<label>Porcentaje total vs 25 (%)<input type="number" name="proyeccion_total_pct" '
+            f'min="{minimum}" max="1000" step="any" inputmode="decimal" placeholder="{e(hint)}" value="{e(value)}" '
+            'title="Crecimiento del TOTAL CC al cierre vs 2025. Cambiarlo redistribuye por tendencia; dejarlo vacío restaura la tendencia."></label>'
+            f'<input type="hidden" name="proyeccion_total_anterior" value="{e(value)}">')
 
 def projection_section_controls(d):
     inputs={}
@@ -299,10 +321,8 @@ def projection_section_controls(d):
                        f'aria-label="Proy vs 25 % de {e(group)}"><span aria-hidden="true">%</span></span>')
     return inputs
 
-def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None,disney_scope="gral",section_variations=None):
-    proyeccion_pct=None if proyeccion_pct is None or str(proyeccion_pct).strip()=="" else float(proyeccion_pct)
-    if proyeccion_pct is not None and (not math.isfinite(proyeccion_pct) or not 0<=proyeccion_pct<=1000):raise ValueError("Porcentaje fuera de rango")
-    if proyeccion_pct is not None:proyeccion_pct=math.floor(proyeccion_pct+0.5)
+def query_data(db,a,b,r,f,t,cut,proyeccion_total_pct=None,disney_scope="gral",section_variations=None):
+    proyeccion_total_pct=parse_total_projection(proyeccion_total_pct) if r=="proyecciones" else None
     validate_date(a);validate_date(b)
     if r=="proyecciones":a=date.fromisoformat(b).replace(day=1).isoformat()
     f=report_family(r,f)
@@ -390,7 +410,7 @@ def query_data(db,a,b,r,f,t,cut,proyeccion_pct=None,disney_scope="gral",section_
 
     result["familia"]=f
     result["tienda"]=t
-    result["proyeccion_pct"]=proyeccion_pct
+    result["proyeccion_total_pct"]=proyeccion_total_pct
     if r=="proyecciones":result["section_variations"]=parse_section_variations(section_variations)
     result["recortes"]=build(db,result,a,b,r,where,args,(x,y))
     return result
@@ -422,7 +442,7 @@ def install(m,legacy_imports=False):
     @m.app.get("/menu",include_in_schema=False)
     def menu_route(request:Request):return menu(m,request)
     @m.app.get("/reportes-comerciales",include_in_schema=False)
-    def page(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_pct:str="",modo_periodo:str="",mundo:str="gral"):
+    def page(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,proyeccion_total_pct:str="",modo_periodo:str="",mundo:str="gral"):
         u=actor(m,request)
         if reporte in REMOVED:return RedirectResponse("/reportes-comerciales/comprador-mensual?"+urlencode(dict(tipo="vero" if reporte=="ropa_mensual" else "lenceria")),status_code=303,headers=HEADERS)
         if reporte not in REPORTS:raise HTTPException(404,"Reporte no disponible")
@@ -450,9 +470,9 @@ def install(m,legacy_imports=False):
         if not dest.is_file():
             return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. No se muestran datos ficticios.</p><section class=panel><h2>Primera carga de información real</h2><p>Abre el centro de carga y selecciona el paquete comercial .jsonl.gz.</p><a class="btn primary" href="/reportes-comerciales/administracion">Ir al centro de carga</a></section>')
         try:
-            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo,request_section_variations(request))
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_total_pct,mundo,request_section_variations(request,reset_for_total_change=True))
         except ValueError as ex:raise HTTPException(422,str(ex))
-        proyeccion_pct=d.get("proyeccion_pct")
+        proyeccion_total_pct=d.get("proyeccion_total_pct")
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<span class="rc-calendar"><input type=date name=inicio value="{e(inicio)}"></span></label><label>Hasta<span class="rc-calendar"><input type=date name=fin value="{e(fin)}"></span></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
         if reporte=="basicos":
             form=f'<form class="filters panel"><input type=hidden name=reporte value="basicos"><input type=hidden name=inicio value="{inicio}"><input type=hidden name=fin value="{fin}"><input type=hidden name=familia value="ROPA"><input type=hidden name=vista value="{vista}"><label>Histórico hasta el mes<span class="rc-calendar"><input type=month value="{fin[:7]}" onchange="this.form.inicio.value=this.value+\'-01\';this.form.fin.value=this.value+\'-01\'"></span></label><label>Tienda<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte inventario<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
@@ -482,7 +502,7 @@ function sync(apply){
 m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync(true));n.addEventListener("change",()=>sync(true));f.addEventListener("submit",()=>sync(true));sync(false);
 })();</script>"""
         if reporte=="proyecciones":
-            form=form.replace("<button>Consultar</button>",f'<label>Ajuste % de tendencia<input type="number" name="proyeccion_pct" min="0" max="1000" step="1" title="100% conserva tendencia real; 50% aplica la mitad a los días pendientes" value="{e(str(proyeccion_pct)) if proyeccion_pct is not None else "100"}"></label><button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
+            form=form.replace("<button>Consultar</button>",projection_total_control(d)+f'<button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
             form=form.replace('<form class=',f'<form id="{PROJECTION_FORM_ID}" class=',1)
             if vista!=0:
                 hidden="".join(f'<input type="hidden" name="{e(SECTION_VARIATION_PREFIX+section["group"])}" value="{e(section["manual"])}">' for section in d.get("projection_sections",[]) if section["manual"] is not None)
@@ -499,7 +519,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         params=dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=d["cut"],mundo=mundo)
         if modo_periodo:params["modo_periodo"]=modo_periodo
         if reporte=="proyecciones":
-            if proyeccion_pct is not None:params["proyeccion_pct"]=proyeccion_pct
+            if proyeccion_total_pct is not None:params["proyeccion_total_pct"]=proyeccion_total_pct
             params.update({SECTION_VARIATION_PREFIX+section["group"]:section["manual"] for section in d.get("projection_sections",[]) if section["manual"] is not None})
         tabs="".join(f'<a class="btn {"primary" if j==vista else ""}" href="/reportes-comerciales?{e(urlencode(dict(params,vista=j)))}">{e(t["title"])}</a>' for j,t in enumerate(tables)) if len(tables)>1 else ""
         if reporte=="proyecciones" and len(tables)>1:
@@ -515,7 +535,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
             out+=matrix_html(tables[vista],note(d,inicio,fin,tienda,familia),links,tabs)
         return html("Reportes",out)
     @m.app.get("/reportes-comerciales/archivo")
-    def archivo(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_pct:str="",mundo:str="gral"):
+    def archivo(request:Request,inicio:str="",fin:str="",reporte:str="ejecutivo",familia:str="TODAS",tienda:str="TODAS",corte:str="",vista:int=0,formato:str="pdf",proyeccion_total_pct:str="",mundo:str="gral"):
         actor(m,request)
         familia=report_family(reporte,familia)
         if not inicio and not fin:
@@ -539,7 +559,7 @@ m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync
         if formato not in ("pdf","png"):raise HTTPException(422,"Formato inválido")
         from reportes_privados_recortes import pdf,png,note
         try:
-            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_pct,mundo,request_section_variations(request))
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_total_pct,mundo,request_section_variations(request))
             if "blocked" in d:raise HTTPException(409,d["blocked"])
             tables=d["recortes"]
             if not 0<=vista<len(tables):raise ValueError("Vista inválida")

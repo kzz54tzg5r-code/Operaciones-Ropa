@@ -6,10 +6,10 @@ from urllib.parse import urlencode
 from starlette.requests import Request
 
 from reportes_privados_integracion import (
-    parse_section_variations, projection_section_controls, query_data,
+    parse_section_variations, projection_section_controls, projection_total_control, parse_total_projection, query_data,
     request_section_variations, SECTION_VARIATION_PREFIX,
 )
-from reportes_privados_recortes import pdf, png, html
+from reportes_privados_recortes import pdf, png, html, fmt
 
 class ProjectionSectionTest(unittest.TestCase):
     def setUp(self):
@@ -33,7 +33,7 @@ class ProjectionSectionTest(unittest.TestCase):
         return {row[0]:row for row,_ in result["recortes"][0]["rows"]}
     def test_default_manual_reset_and_totals(self):
         base=self.rows(self.run_report())
-        self.assertEqual(base,self.rows(self.run_report({},100)))
+        self.assertEqual(base,self.rows(self.run_report({},25)))
         self.assertEqual(base,self.rows(self.run_report({"ROPA DAMA":""})))
         d=self.run_report({"ROPA DAMA":"10"})
         rows=self.rows(d)
@@ -61,7 +61,7 @@ class ProjectionSectionTest(unittest.TestCase):
         self.assertTrue(pdf(d["recortes"][0],"Prueba").startswith(b"%PDF"))
         self.assertTrue(png(d["recortes"][0],"Prueba").startswith(b"\x89PNG"))
     def test_ol_manual_zero_negative_and_global(self):
-        d=self.run_report({"CALCETINES":"0","PERFUMES":"-37.5"},50,"OTROS")
+        d=self.run_report({"CALCETINES":"0","PERFUMES":"-37.5"},None,"OTROS")
         rows=self.rows(d)
         self.assertNotIn("NAVIDAD",rows)
         self.assertEqual(rows["CALCETINES"][10],3000)
@@ -69,7 +69,46 @@ class ProjectionSectionTest(unittest.TestCase):
         self.assertEqual(rows["TOTAL CC"][10],4875)
         rows=self.rows(self.run_report({"ROPA DAMA":"0"},50))
         self.assertEqual(rows["ROPA DAMA"][10],3000)
-        self.assertEqual(rows["ROPA CABALLERO"][10],3562.5)
+        self.assertEqual(rows["ROPA CABALLERO"][10],5000)
+    def test_total_target_by_tendency_and_pinned_sections(self):
+        # Distinct tendencies, different historical amounts and different real sales.
+        self.db.execute("UPDATE v SET pesos=200 WHERE familia='ROPA' AND grupo='ROPA CABALLERO' AND fecha LIKE '2025-%'")
+        self.db.execute("UPDATE v SET pesos=220 WHERE familia='ROPA' AND grupo='ROPA CABALLERO' AND fecha LIKE '2026-%'")
+        self.db.execute("UPDATE v SET pesos=150 WHERE familia='ROPA' AND grupo='ROPA INFANTIL' AND fecha LIKE '2026-%'")
+        base=self.rows(self.run_report())
+        d=self.run_report(adjustment=30.5)
+        rows=self.rows(d)
+        self.assertAlmostEqual(rows["TOTAL CC"][11],0.305)
+        self.assertAlmostEqual(rows["TOTAL CC"][10],rows["TOTAL CC"][2]*1.305)
+        factors=[(rows[g][10]-rows[g][6])/(base[g][10]-base[g][6]) for g in self.groups]
+        for f in factors:self.assertAlmostEqual(f,factors[0])
+        for i,g in enumerate(self.groups,1):
+            self.assertEqual(rows[g][:10],base[g][:10])
+            self.assertAlmostEqual(sum(r[8] for r,_ in d["recortes"][i]["rows"]),rows[g][10])
+        self.assertIn('value="30.5"',projection_total_control(d))
+        self.assertIn('placeholder="30.5"',projection_total_control(d))
+        self.assertIn('name="proyeccion_total_pct"',projection_total_control(d))
+        self.assertIn('objetivo TOTAL CC 30.5%',d["recortes"][0]["note"])
+        pinned=self.rows(self.run_report({"ROPA DAMA":"20"},30.5))
+        self.assertAlmostEqual(pinned["ROPA DAMA"][11],0.20)
+        self.assertAlmostEqual(pinned["TOTAL CC"][11],0.305)
+        self.assertAlmostEqual(sum(pinned[g][10] for g in self.groups),pinned["TOTAL CC"][10])
+        with self.assertRaisesRegex(ValueError,"menor que la venta real"):
+            self.run_report(adjustment=-99)
+        with self.assertRaisesRegex(ValueError,"No hay secciones automáticas"):
+            self.run_report({g:"25" for g in self.groups},30)
+        # Changing target clears existing manual parameters; editing a section without changing target retains it.
+        q={SECTION_VARIATION_PREFIX+"ROPA DAMA":"20","proyeccion_total_pct":"30.5","proyeccion_total_anterior":"25"}
+        request=Request({"type":"http","query_string":urlencode(q).encode()})
+        self.assertEqual(request_section_variations(request,reset_for_total_change=True),{})
+        q["proyeccion_total_anterior"]="30.50"
+        request=Request({"type":"http","query_string":urlencode(q).encode()})
+        self.assertEqual(request_section_variations(request,reset_for_total_change=True),{"ROPA DAMA":"20"})
+        ol=self.run_report(adjustment=12.75,family="OTROS")
+        self.assertAlmostEqual(self.rows(ol)["TOTAL CC"][11],0.1275)
+        self.assertEqual(fmt(self.rows(ol)["TOTAL CC"][11],ol["recortes"][0]["k"][11]),"12.75%")
+        self.assertTrue(pdf(d["recortes"][0],"Prueba").startswith(b"%PDF"))
+        self.assertTrue(png(d["recortes"][0],"Prueba").startswith(b"\x89PNG"))
     def test_query_and_validation(self):
         query=urlencode({SECTION_VARIATION_PREFIX+"ROPA DAMA":"0",SECTION_VARIATION_PREFIX+"LENCERIA":"-12.5","proyeccion_pct":"100"})
         request=Request({"type":"http","query_string":query.encode()})
@@ -78,5 +117,6 @@ class ProjectionSectionTest(unittest.TestCase):
             self.run_report({"ROPA DAMA":"-50"})
         for invalid in ("nan","inf","-101","1001","texto"):
             with self.assertRaises(ValueError):parse_section_variations({"ROPA DAMA":invalid})
+            with self.assertRaises(ValueError):parse_total_projection(invalid)
 
 if __name__=="__main__":unittest.main()
