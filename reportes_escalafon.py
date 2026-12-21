@@ -123,7 +123,7 @@ def excel_formulas(row,k):
         37:guard(36,f'{avg}*{col(36)}$2')
     }
     return {n+k:"="+f for n,f in fs.items()}
-def metrics(dest,period):
+def metrics(dest,period,budget_reference=None):
     out={};warnings=[]
     if not dest.is_file():return out,["Sin base comercial cargada."]
     y,m=map(int,period.split("-")); old=f"{y-1}-{m:02d}"
@@ -136,6 +136,14 @@ def metrics(dest,period):
             if f.is_file():
                 for s,months in json.loads(f.read_text(encoding="utf-8")).get("stores",{}).items():
                     if f"{m:02d}" in months:targets.setdefault((canonical(s),"ROPA"),months[f"{m:02d}"])
+        # Los importes de referencia de OL son de la plantilla de ese mismo mes
+        # y nunca sustituyen una meta oficial de la base comercial.
+        if budget_reference:
+            used=0
+            for shop,value in budget_reference.get("rows",{}).items():
+                key=(canonical(shop),"OTROS")
+                if key not in targets:targets[key]=value;used+=1
+            if used:warnings.append(f"PPTO OL de referencia: {used} tiendas · {budget_reference.get('source','plantilla original')} · no es una meta oficial cargada.")
         sales={}
         for p in (old,period):
             yy,mm=map(int,p.split("-"));a=p+"-01";b=f"{p}-{monthrange(yy,mm)[1]:02d}"
@@ -247,7 +255,7 @@ def load_month(root,p):
 def safe_month(p):
     if not period_ok(p):raise HTTPException(422,"Mes inválido")
     return p
-def file_export(root,obj,period,values):
+def file_export(root,obj,period,values,budget_reference=None):
     from openpyxl import load_workbook
     from openpyxl.drawing.image import Image
     from openpyxl.utils import get_column_letter
@@ -256,6 +264,9 @@ def file_export(root,obj,period,values):
     heights={r["style"]:ws.row_dimensions[r["style"]].height or 54 for r in obj["rows"]}
     ws.delete_rows(4,max(1,ws.max_row-3))
     ws["N3"]="PPTO Mes";ws["AP3"]="PPTO Mes"
+    if budget_reference:
+        from openpyxl.comments import Comment
+        ws["AP3"].comment=Comment("Si no existe meta oficial de OL, PPTO de referencia del mismo mes: "+budget_reference.get("source","plantilla original"),"Operaciones Ropa")
     for k in (0,28):ws.cell(2,36+k).value=evaluation_weight(obj["head"],k)
     for i,(row,vals) in enumerate(zip(obj["rows"],values),4):
         for j,v in enumerate(vals,1):
@@ -363,7 +374,7 @@ def install(m,auth,layout,e):
     root=Path(m.DATA_ROOT)/"reportes_comerciales_independiente"/"escalafon"
     dest=root.parent/"agregado.sqlite"
     initialize_november(root)
-    from reportes_escalafon_modelos import install as install_models,load as load_models,PANEL as MODELS_PANEL
+    from reportes_escalafon_modelos import install as install_models,load as load_models,load_budget_reference,PANEL as MODELS_PANEL
     install_models(m,auth,root,snapshot)
     def write(request):
         auth(m,request,True)
@@ -381,12 +392,12 @@ def install(m,auth,layout,e):
         from reportes_privados_integracion import write_block
         can=not write_block(u)
         obj=load_month(root,p)
-        metrics_map,warnings=metrics(dest,p)
+        metrics_map,warnings=metrics(dest,p,load_budget_reference(root,p))
         model_counts,model_notes=load_models(root,p,dest)
         rows=obj["rows"]
         params=urlencode(dict(periodo=p))
         body='<nav><a class=btn href="/reportes-comerciales">Reportes</a><a class=btn href="/reportes-comerciales/scorecard/automatico">Scorecard</a><a class="btn primary" href="'+URL+'">Escalafón</a></nav><h1>Escalafón · Ropa y Otras Líneas</h1><form class=filters><label>Mes y año<span class="rc-calendar"><input type=month name=periodo value="'+p+'" required onchange="this.form.submit()"></span></label><a class=btn href="'+URL+'/excel?'+e(params)+'">Descargar Excel</a></form>'
-        body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto del mes por tienda y línea · Ropa a la izquierda y Otras Líneas a la derecha. Modelos únicos por ID padre: vigentes (Vigente / Próximo a salir), descatalogados (todo estatus Oferta / Outlet). Total con existencia física positiva; sin venta = venta neta cero en 30 días y existencia mayor a 5 piezas. — indica información no disponible. '+str(len(rows))+' registros.</p>'
+        body+='<p class=muted>Venta del mes y del mismo mes del año anterior · presupuesto del mes por tienda y línea · Ropa a la izquierda y Otras Líneas a la derecha. Modelos únicos por ID padre: vigentes (Vigente / Próximo a salir; Línea / Línea por inventario), descatalogados (todo estatus Oferta / Outlet; Descontinuado se excluye). Total con existencia física positiva; sin venta = venta neta cero en 30 días y existencia mayor a 5 piezas. — indica información no disponible. '+str(len(rows))+' registros.</p>'
         if obj.get("seed_partial_photos") and any(not row.get("photo") for row in rows):body+='<p class=muted>Plantilla inicial incorporada. Las fotos no recuperadas del Scorecard pueden completarse con clic en la celda.</p>'
         if warnings:body+='<p class=notice>'+e(" · ".join(warnings))+'</p>'
         if model_notes:body+='<p class=muted>'+e(' · '.join(model_notes))+'</p>'
@@ -496,8 +507,8 @@ def install(m,auth,layout,e):
     def export(request:Request,periodo:str):
         auth(m,request);p=safe_month(periodo);obj=load_month(root,p)
         if not obj["head"] or not (root/obj.get("template","estilo.xlsx")).is_file():raise HTTPException(409,"Importa el Excel original")
-        mm,_=metrics(dest,p);model_counts,_=load_models(root,p,dest);values=[calculate(r["v"],mm,obj["head"],model_counts) for r in obj["rows"]]
-        raw=file_export(root,obj,p,values)
+        reference=load_budget_reference(root,p);mm,_=metrics(dest,p,reference);model_counts,_=load_models(root,p,dest);values=[calculate(r["v"],mm,obj["head"],model_counts) for r in obj["rows"]]
+        raw=file_export(root,obj,p,values,reference)
         return Response(raw,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="ESCALAFON_ROPA_OL_{p}.xlsx"'})
 JS="""<script>
 (()=>{const p='__PERIOD__',api='/api/reportes-comerciales/escalafon',status=document.getElementById('status');

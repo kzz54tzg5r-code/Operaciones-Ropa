@@ -33,13 +33,25 @@ def validate(data, canonical):
                 raise ValueError("Control de ventas inválido")
             controls[k]=totals
         if set(controls)!=set(rows):raise ValueError("Falta control de ventas")
-        policy=g.get("policy",[])
-        if not isinstance(policy,list) or set(policy)-{"linea","descontinuado"}:raise ValueError("Política de estatus inválida")
+        policy=g.get("policy",["linea"])
+        if not isinstance(policy,list) or set(policy)!={"linea"}:raise ValueError("Política de estatus inválida")
         excluded=g.get("excluded",0);mixed=g.get("mixed",0)
         if any(type(n)!=int or n<0 or n>10000000 for n in (excluded,mixed)):raise ValueError("Controles inválidos")
         validated[f]={"rows":rows,"controls":controls,"policy":policy,"excluded":excluded,"mixed":mixed}
-    return {"version":VERSION,"period":p,"cut":cut,"sales_start":start.isoformat(),
+    result={"version":VERSION,"period":p,"cut":cut,"sales_start":start.isoformat(),
             "sales_end":end.isoformat(),"groups":validated}
+    ref=data.get("budget_reference")
+    if ref is not None:
+        if not isinstance(ref,dict) or not isinstance(ref.get("source"),str) or not 1<=len(ref["source"])<=200 or not 1<=len(ref["rows"])<=150:
+            raise ValueError("Referencia de metas inválida")
+        rates={}
+        for shop,amount in ref["rows"].items():
+            key=canonical(shop)
+            if not isinstance(shop,str) or key in rates or len(shop)>100 or type(amount) not in (int,float) or not math.isfinite(amount) or not 0<=amount<1e13:
+                raise ValueError("Presupuesto de referencia inválido")
+            rates[key]=amount
+        result["budget_reference"]={"source":ref["source"],"rows":rates}
+    return result
 
 def sales_controls(dest,start,end,canonical):
     results={}
@@ -56,6 +68,14 @@ def mismatches(obj,dest,canonical):
     central=sales_controls(dest,obj["sales_start"],obj["sales_end"],canonical)
     return [(s,f) for f,g in obj["groups"].items() for s,control in g["controls"].items() if not matches_control(control,central.get((s,f)))]
 
+def load_budget_reference(root,p):
+    """Sólo el mismo mes. Nunca se hereda ni se distribuye la meta de compañía."""
+    for path in sorted((root/"modelos"/"v2"/p).glob("*.json"),reverse=True):
+        obj=json.loads(path.read_text(encoding="utf-8"))
+        if obj.get("version")==VERSION and obj.get("period")==p and obj.get("budget_reference"):
+            return obj["budget_reference"]
+    return {}
+
 def load(root,p,dest=None):
     # Los cortes antiguos usaban temporada y >10 piezas: no se mezclan con la regla nueva.
     paths=sorted((root/"modelos"/"v2"/p).glob("*.json"),reverse=True)
@@ -64,7 +84,10 @@ def load(root,p,dest=None):
     for path in paths:
         obj=json.loads(path.read_text(encoding="utf-8"))
         if obj.get("version")!=VERSION or obj.get("period")!=p:continue
-        invalid=set(mismatches(obj,dest,canonical)) if dest is not None else set()
+        try:
+            invalid=set(mismatches(obj,dest,canonical)) if dest is not None else set()
+        except sqlite3.Error:
+            invalid={(s,f) for f,g in obj["groups"].items() for s in g["rows"]}
         for family,group in obj["groups"].items():
             if family in seen:continue
             seen.add(family)
@@ -75,7 +98,6 @@ def load(root,p,dest=None):
             note=f'{label}: existencia al {obj["cut"]} · ventas netas {obj["sales_start"]} a {obj["sales_end"]}'
             if obj["cut"][:7]!=p:note+=" (inventario de otro mes; referencia, no cierre histórico)"
             if "linea" in group.get("policy",[]):note+=" · Línea / Línea por inventario equiparados a vigentes"
-            if "descontinuado" in group.get("policy",[]):note+=" · Descontinuado incluido por autorización"
             if group["excluded"]:note+=f' · {group["excluded"]} modelos con otro estatus excluidos'
             if group["mixed"]:note+=f' · {group["mixed"]} modelos con estatus mixto asignados a descatalogados'
             notes.append(note+".")
@@ -104,21 +126,22 @@ def install(m,auth,root,snapshot):
             from reportes_escalafon import LOCK
             with LOCK:
                 current=json.loads(path.read_text(encoding="utf-8")) if path.exists() else data
-                current["groups"].update(data["groups"]);snapshot(path,current)
+                current["groups"].update(data["groups"])
+                if "budget_reference" in data:current["budget_reference"]=data["budget_reference"]
+                snapshot(path,current)
         except (ValueError,KeyError,TypeError,IndexError,AttributeError):raise HTTPException(422,"Conteos inválidos")
         except sqlite3.Error:raise HTTPException(422,"No se pudo validar contra la base de ventas cargada")
         return {"ok":True,"familias":list(data["groups"]),"corte":data["cut"],"periodo":data["period"]}
-PANEL=r"""<details class=panel><summary>Actualizar modelos desde existencias y ventas</summary><p>Selecciona el mes consultado, el corte real de existencias y el último día de ventas del periodo. Se necesitan los 30 días completos de venta por ID (Excel .xlsx). Si usas un inventario posterior, quedará identificado como referencia. Se validan las piezas y pesos del detalle contra la base de ventas cargada. Se guardan solamente los conteos y sus controles por tienda y línea, sin modificar las demás fuentes.</p><form id=esc-models class=filters><label>Mes del reporte<input type=month id=esc-period required></label><label>Último día de ventas<input type=date id=esc-sales-end required></label><label>Corte de existencias<span class="rc-calendar"><input type=date id=esc-cut required></span></label><label>Existencias Ropa / OL<input type=file id=esc-inv accept=".xlsx" multiple required></label><label>Ventas por ID (30 días)<input type=file id=esc-sales accept=".xlsx" multiple required></label><label><input type=checkbox id=esc-linea> Mi archivo usa Línea y Línea por inventario como vigentes</label><label><input type=checkbox id=esc-desc> Incluir también el estatus Descontinuado</label><button>Calcular e incorporar</button></form><p id=esc-model-status role=status></p><label>O incorporar conteos ya calculados (.json)<input type=file id=esc-prepared accept=".json"></label><button type=button id=esc-upload-prepared>Incorporar conteos</button></details><script>
-(()=>{const f=document.getElementById('esc-models');if(!f)return;const period=document.getElementById('esc-period'),salesEnd=document.getElementById('esc-sales-end'),cut=document.getElementById('esc-cut');period.value=document.querySelector('input[name=periodo]').value;function defaults(){const [y,m]=period.value.split('-').map(Number);if(!y||!m)return;const end=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);salesEnd.value=end;cut.value=end}defaults();period.onchange=defaults;const up=document.getElementById('esc-upload-prepared');up.onclick=async()=>{const status=document.getElementById('esc-model-status'),file=document.getElementById('esc-prepared').files[0];if(!file){status.textContent='Selecciona el JSON de conteos';return}up.disabled=true;try{const r=await fetch('/api/reportes-comerciales/escalafon/modelos',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.text()});const j=await r.json();if(!r.ok)throw Error(j.detail||'No se guardó');location.href='/reportes-comerciales/escalafon?periodo='+j.periodo}catch(e){status.textContent=e.message}finally{up.disabled=false}};f.onsubmit=e=>{e.preventDefault();const b=f.querySelector('button'),s=document.getElementById('esc-model-status');b.disabled=true;const w=new Worker('/api/reportes-comerciales/escalafon/modelos/worker');w.onerror=()=>{s.textContent='Error al iniciar el cálculo';w.terminate();b.disabled=false};w.onmessage=async({data:d})=>{if(d.type==='progress'){s.textContent=d.message;return}try{if(d.type==='error')throw Error(d.message);const r=await fetch('/api/reportes-comerciales/escalafon/modelos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d.result)});const j=await r.json();if(!r.ok)throw Error(j.detail||'No se guardó');location.href='/reportes-comerciales/escalafon?periodo='+j.periodo}catch(e){s.textContent=e.message}finally{w.terminate();b.disabled=false}};w.postMessage({period:period.value,sales_end:salesEnd.value,cut:cut.value,policy:[...(document.getElementById('esc-linea').checked?['linea']:[]),...(document.getElementById('esc-desc').checked?['descontinuado']:[])],inv:[...document.getElementById('esc-inv').files],sales:[...document.getElementById('esc-sales').files]})}})();
+PANEL=r"""<details class=panel><summary>Actualizar modelos desde existencias y ventas</summary><p>Selecciona el mes consultado, el corte real de existencias y el último día de ventas del periodo. Se necesitan los 30 días completos de venta por ID (Excel .xlsx). Si usas un inventario posterior, quedará identificado como referencia. Se validan las piezas y pesos del detalle contra la base de ventas cargada. Se guardan solamente los conteos y sus controles por tienda y línea, sin modificar las demás fuentes.</p><form id=esc-models class=filters><label>Mes del reporte<input type=month id=esc-period required></label><label>Último día de ventas<input type=date id=esc-sales-end required></label><label>Corte de existencias<span class="rc-calendar"><input type=date id=esc-cut required></span></label><label>Existencias Ropa / OL<input type=file id=esc-inv accept=".xlsx" multiple required></label><label>Ventas por ID (30 días)<input type=file id=esc-sales accept=".xlsx" multiple required></label><button>Calcular e incorporar</button></form><p id=esc-model-status role=status></p><label>O incorporar conteos ya calculados (.json)<input type=file id=esc-prepared accept=".json"></label><label>O pegar paquete JSON<textarea id=esc-paste rows=3 placeholder="Paquete de conteos validado"></textarea></label><button type=button id=esc-upload-prepared>Incorporar conteos</button></details><script>
+(()=>{const f=document.getElementById('esc-models');if(!f)return;const period=document.getElementById('esc-period'),salesEnd=document.getElementById('esc-sales-end'),cut=document.getElementById('esc-cut');period.value=document.querySelector('input[name=periodo]').value;function defaults(){const [y,m]=period.value.split('-').map(Number);if(!y||!m)return;const end=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);salesEnd.value=end;cut.value=end}defaults();period.onchange=defaults;const up=document.getElementById('esc-upload-prepared');up.onclick=async()=>{const status=document.getElementById('esc-model-status'),file=document.getElementById('esc-prepared').files[0],paste=document.getElementById('esc-paste').value.trim();if(!file&&!paste){status.textContent='Selecciona o pega el JSON de conteos';return}up.disabled=true;try{const r=await fetch('/api/reportes-comerciales/escalafon/modelos',{method:'POST',headers:{'Content-Type':'application/json'},body:paste||await file.text()});const j=await r.json();if(!r.ok)throw Error(j.detail||'No se guardó');location.href='/reportes-comerciales/escalafon?periodo='+j.periodo}catch(e){status.textContent=e.message}finally{up.disabled=false}};f.onsubmit=e=>{e.preventDefault();const b=f.querySelector('button'),s=document.getElementById('esc-model-status');b.disabled=true;const w=new Worker('/api/reportes-comerciales/escalafon/modelos/worker');w.onerror=()=>{s.textContent='Error al iniciar el cálculo';w.terminate();b.disabled=false};w.onmessage=async({data:d})=>{if(d.type==='progress'){s.textContent=d.message;return}try{if(d.type==='error')throw Error(d.message);const r=await fetch('/api/reportes-comerciales/escalafon/modelos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d.result)});const j=await r.json();if(!r.ok)throw Error(j.detail||'No se guardó');location.href='/reportes-comerciales/escalafon?periodo='+j.periodo}catch(e){s.textContent=e.message}finally{w.terminate();b.disabled=false}};w.postMessage({period:period.value,sales_end:salesEnd.value,cut:cut.value,policy:['linea'],inv:[...document.getElementById('esc-inv').files],sales:[...document.getElementById('esc-sales').files]})}})();
 </script>"""
 JS=r"""
 const store=x=>storeAliases[norm(x)]||norm(x);
 const key=(...a)=>JSON.stringify(a);
-function statusGroup(s,policy=[]){
+function statusGroup(s){
  let q=norm(s).replace(/[^A-Z0-9]+/g," ").trim();
  if(/\b(OFERTA|OUTLET)\b/.test(q))return 2;
- if(q==="VIGENTE"||q==="PROXIMO A SALIR"||(policy.includes("linea")&&["LINEA","LINEA POR INVENTARIO"].includes(q)))return 0;
- if(policy.includes("descontinuado")&&q==="DESCONTINUADO")return 2;
+ if(q==="VIGENTE"||q==="PROXIMO A SALIR"||["LINEA","LINEA POR INVENTARIO"].includes(q))return 0;
  return null;
 }
 function saleDay(v){
@@ -127,7 +150,7 @@ function saleDay(v){
  return dateOk(s)?s:dateSerial(v);
 }
 self.onmessage=async({data})=>{try{
- const {period,sales_end,cut,inv,sales,policy=[]}=data;
+ const {period,sales_end,cut,inv,sales}=data;const policy=["linea"];
  const validStores=new Set(Object.values(storeAliases));
  if(!dateOk(cut)||!dateOk(sales_end)||sales_end.slice(0,7)!==period||!inv.length||!sales.length)fail("Selecciona el mes, las fechas y ambos tipos de archivo");
  const end=Date.parse(sales_end),start=new Date(end-29*86400000).toISOString().slice(0,10);
@@ -137,13 +160,11 @@ self.onmessage=async({data})=>{try{
   if(!Object.values(h).some(x=>norm(x)==="EXISTENCIA TIENDA")){await it.return();continue}
   found=true;let c=["Tienda","Familia","ID_Art Padre","ID_Art","Existencia Tienda","Estatus"].map(x=>col(h,x));let fams=new Set();
   for await(const [nr,r] of it){if(!Object.keys(r).length)continue;let [s,f,p,a,ex,cat]=c.map(k=>r[k]);s=store(s);f=norm(f);p=id(p);a=id(a);ex=num(ex);
-   if(outsideInventory.has(f))continue;
-   if(!["ROPA","OTROS"].includes(f)||!s||s==="-"||!p||!a){if(ex)fail("Dimensión de existencia inválida en "+name+" fila "+nr);continue}
-   if(!validStores.has(s))continue;
-   if(ex>0&&["LINEA","LINEA POR INVENTARIO"].includes(norm(cat))&&!policy.includes("linea"))fail("El inventario usa Línea / Línea por inventario. Confirma si equivalen a vigentes antes de calcular.");
+   if(outsideInventory.has(f)||!validStores.has(s))continue;
+   if(!["ROPA","OTROS"].includes(f)||!p){if(ex)fail("Dimensión de existencia inválida en "+name+" fila "+nr);continue}
    fams.add(f);
-   let k=key(s,f,p),ak=key(s,f,a),old=arts.get(ak);if(old&&old!==k)fail("ID relacionado con dos padres");arts.set(ak,k);
-   let rec=models.get(k);if(!rec){rec={s,f,p,ex:0,sales:0,cats:new Set()};models.set(k,rec)}rec.ex+=ex;if(ex>0)rec.cats.add(statusGroup(cat,policy))
+   let k=key(s,f,p);if(a){let ak=key(s,f,a),old=arts.get(ak);if(old&&old!==k)fail("ID relacionado con dos padres");arts.set(ak,k)}
+   let rec=models.get(k);if(!rec){rec={s,f,p,ex:0,sales:0,cats:new Set()};models.set(k,rec)}rec.ex+=ex;if(ex>0)rec.cats.add(statusGroup(cat))
   }
   for(let f of fams){if(scope.has(f))fail("Familia de inventario duplicada");scope.add(f)}
  }if(!found)fail("No se reconoce existencia: "+file.name)}
@@ -156,9 +177,9 @@ self.onmessage=async({data})=>{try{
   for(const [day,keys] of daily){let match=keys.filter(k=>norm(hdr[k])==="VENTAS NETA PZS"),money=keys.filter(k=>norm(hdr[k])==="VENTA NETA EN $");if(match.length!==1||money.length!==1)fail("No se identifica venta neta en piezas y pesos del "+day);cols.push([day,match[0],money[0]])}
   if(!cols.length){await it.return();continue}
   const sc=["Tienda","Familia RLN","Id Art"].map(x=>col(hdr,x));const parent=Object.keys(hdr).find(k=>["ART PADRE","ID_ART PADRE","ID ART PADRE"].includes(norm(hdr[k])));sc.push(parent);let seen=new Set(),storeSeen=new Set();
-  for await(const [,r] of it){let [s,f,a,p]=sc.map(k=>r[k]);s=store(s);f=norm(f);a=id(a);p=id(p);if(!scope.has(f)||!validStores.has(s)||!a)continue;
+  for await(const [,r] of it){let [s,f,a,p]=sc.map(k=>r[k]);s=store(s);f=norm(f);a=id(a);p=id(p);if(!scope.has(f)||!validStores.has(s)||(!a&&!p))continue;
    seen.add(f);let sf=key(s,f);storeSeen.add(sf);
-   let k=arts.get(key(s,f,a))||key(s,f,p),rec=models.get(k),tot=controls.get(sf)||[0,0];
+   let k=(a&&arts.get(key(s,f,a)))||key(s,f,p),rec=models.get(k),tot=controls.get(sf)||[0,0];
    for(const [,c,money] of cols){let n=num(r[c]);tot[0]+=n;tot[1]+=num(r[money]);if(rec)rec.sales+=n}
    controls.set(sf,tot);
   }

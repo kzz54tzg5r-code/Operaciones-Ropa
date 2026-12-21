@@ -18,6 +18,11 @@ class EscalafonTests(unittest.TestCase):
             metrics,_=escalafon.metrics(dbpath,"2026-11")
             self.assertEqual(metrics[("VALLEJO","ROPA")],(100,220,300))
             self.assertEqual(metrics[("VALLEJO","OTROS")],(150,330,400))
+            ref={"rows":{"VALLEJO":555,"PUEBLA":222},"source":"plantilla de prueba"}
+            m,notes=escalafon.metrics(dbpath,"2026-11",ref)
+            self.assertEqual(m[("VALLEJO","OTROS")][2],400) # oficial tiene prioridad
+            self.assertEqual(m[("PUEBLA","OTROS")][2],222)
+            self.assertTrue(any("PPTO OL de referencia" in n for n in notes))
             vals=[None]*65;vals[0]="VALLEJO";vals[6]="ROPA";vals[5]="OTRAS LÍNEAS"
             counts={("VALLEJO","ROPA"):[10,2,5,1],("VALLEJO","OTROS"):[20,3,40,4]}
             out=escalafon.calculate(vals,metrics,model_counts=counts)
@@ -30,6 +35,7 @@ class EscalafonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             root=Path(t)/"escalafon";root.mkdir()
             d={"period":"2026-11","cut":"2026-12-18","sales_end":"2026-11-30","groups":{"ROPA":{"rows":{"VALLEJO":[10,2,6,1]},"controls":{"VALLEJO":[3,220]},"policy":["linea"]}}}
+            d["budget_reference"]={"source":"plantilla noviembre","rows":{"VALLEJO":300}}
             obj=modelos.validate(d,canonical)
             self.assertEqual(obj["sales_start"],"2026-11-01")
             path=root/"modelos"/"v2"/"2026-11"/"2026-11-30_2026-12-18.json";path.parent.mkdir(parents=True);path.write_text(json.dumps(obj))
@@ -38,6 +44,8 @@ class EscalafonTests(unittest.TestCase):
             counts,notes=modelos.load(root,"2026-11")
             self.assertEqual(counts[("VALLEJO","ROPA")],[10,2,6,1]);self.assertIn("referencia",notes[0])
             self.assertEqual(modelos.load(root,"2026-12")[0],{})
+            self.assertEqual(modelos.load_budget_reference(root,"2026-11")["rows"]["VALLEJO"],300)
+            self.assertEqual(modelos.load_budget_reference(root,"2026-12"),{})
             dbpath=Path(t)/"agregado.sqlite"
             with sqlite3.connect(dbpath) as db:
                 db.execute("CREATE TABLE v(fecha TEXT,tienda TEXT,familia TEXT,piezas REAL,pesos REAL)")
@@ -56,7 +64,7 @@ class EscalafonTests(unittest.TestCase):
 book=async (file)=>({sheets:new Map([['Sheet',null]]),rows:async function*(){for(let i=0;i<file.length;i++)yield [i+1,file[i]]}});
 const it=(f,p,a,ex,status)=>({A:'VALLEJO',B:f,C:p,D:a,E:ex,F:status});
 const inv=[{A:'Tienda',B:'Familia',C:'ID_Art Padre',D:'ID_Art',E:'Existencia Tienda',F:'Estatus'},
-it('ROPA','p1','a1',3,'Vigente'),it('ROPA','p1','a2',3,'Vigente'),
+it('ROPA','p1','a1',3,'Vigente'),it('ROPA','p1','-',3,'Vigente'),
 it('ROPA','p2','a3',5,'Próximo a salir'),it('ROPA','p3','a4',6,'Próximo a salir'),
 it('ROPA','p4','a5',7,'Oferta por descontinuar'),it('ROPA','p5','a6',8,'Outlet por descontinuar'),
 it('ROPA','p6','a7',6,'Vigente'),it('ROPA','p6','a8',1,'Oferta'),it('ROPA','p7','a9',10,'Otro'),
@@ -70,7 +78,7 @@ if(JSON.stringify(output.result.groups.ROPA.rows.VALLEJO)!=='[3,1,3,2]')throw Er
 if(JSON.stringify(output.result.groups.OTROS.rows.VALLEJO)!=='[0,0,1,1]')throw Error(JSON.stringify(output));
 if(output.result.groups.ROPA.mixed!==1||output.result.groups.ROPA.excluded!==1)throw Error(JSON.stringify(output));
 if(JSON.stringify(output.result.groups.ROPA.controls.VALLEJO)!=='[2,300]')throw Error(JSON.stringify(output));
-if(statusGroup('LINEA')!==null||statusGroup('LINEA',['linea'])!==0||statusGroup('DESCONTINUADO',['descontinuado'])!==2)throw Error('Política incorrecta');
+if(statusGroup('LINEA')!==0||statusGroup('LINEA POR INVENTARIO')!==0||statusGroup('DESCONTINUADO')!==null)throw Error('Política incorrecta');
 """
         with tempfile.TemporaryDirectory() as t:
             path=Path(t)/"worker.mjs";path.write_text(js)
