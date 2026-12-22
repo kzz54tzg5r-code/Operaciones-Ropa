@@ -1666,6 +1666,20 @@ def _clean_occurrence(value):
     return text
 
 
+# Nombres equivalentes inequívocos de las dos etapas, no coincidencias
+# por fragmentos (p. ej. "reubicación de mesas").
+_STAGE_EXACT_ALIASES = {
+    "acondicionado": "Acondicionado", "acondicionar": "Acondicionado",
+    "acondicionamiento": "Acondicionado", "habilitado": "Acondicionado",
+    "habilitar": "Acondicionado", "habilitacion": "Acondicionado",
+    "habilitacion de mercancia": "Acondicionado", "habilitacion de mercancias": "Acondicionado",
+    "habilitacion de piezas": "Acondicionado",
+    "ubicado": "Ubicado", "ubicar": "Ubicado", "ubicacion": "Ubicado",
+    "ubicacion de mercancia": "Ubicado", "ubicacion de mercancias": "Ubicado",
+    "ubicacion de piezas": "Ubicado",
+}
+
+
 def _activity_class(value):
     original=" ".join(str(value or "").split()).strip()
     n=normalize_col(original)
@@ -1673,11 +1687,47 @@ def _activity_class(value):
         return "Recolección de muertos"
     if "mantenimiento" in n and "mesa" in n:
         return "Mantenimiento Mesas"
+    if n in _STAGE_EXACT_ALIASES:
+        return _STAGE_EXACT_ALIASES[n]
     if "acondicion" in n or "habilitad" in n or n.startswith("habilitar"):
         return "Acondicionado"
     if n=="ubicado" or n.startswith("ubicar") or " ubicado" in f" {n}":
         return "Ubicado"
     return original
+
+
+def _reconcile_operational_stage(row):
+    """Reconocer alias inequívocos en filas publicadas sin volver a cargar Excel.
+
+    Mantener los importes de etapas ya reconocidos. Sólo completar registros
+    sin etapa que tienen un nombre válido, no reclasificar otras actividades.
+    Nunca convertir una entrada de mercancía en productividad de las etapas.
+    """
+    if any(float(row.get(k) or 0) != 0 for k in (
+        "acondicionado", "ubicado", "recolectadas", "muertos", "cajas", "probador",
+        "sistema_devoluciones", "sin_clasificar",
+    )):
+        return row
+    names = {_STAGE_EXACT_ALIASES.get(normalize_col(row.get(k) or ""))
+             for k in ("activity", "activity_original")}
+    names.discard(None)
+    if len(names) != 1:
+        return row
+    pieces = float(row.get("pieces") or 0)
+    if not math.isfinite(pieces) or pieces == 0:
+        return row
+    stage = names.pop()
+    fixed = dict(row)
+    fixed["activity"] = stage
+    fixed["acondicionado"] = pieces if stage == "Acondicionado" else 0.0
+    fixed["ubicado"] = pieces if stage == "Ubicado" else 0.0
+    fixed["productividad"] = pieces
+    return fixed
+
+
+def _stage_pieces(row):
+    """La misma cantidad usada en las columnas Acondicionado y Ubicado."""
+    return float(row.get("acondicionado") or 0) + float(row.get("ubicado") or 0)
 
 
 def _is_floor_dead_collection(value):
@@ -5860,7 +5910,7 @@ def operations(
         if end_date and (not d or d > end_date): return False
         return True
 
-    op=[r for r in op_all if in_period(r) and in_date_range(r)]
+    op=[_reconcile_operational_stage(r) for r in op_all if in_period(r) and in_date_range(r)]
     co=[r for r in co_all if in_period(r) and in_date_range(r)]
 
     if store and store!="Compañía":
@@ -5956,8 +6006,7 @@ def operations(
                 d[motive_key]+=pieces
                 d["recolectadas"]+=pieces
         d["recorridos"]+=float(r.get("recorridos") or 0)
-        if float(r.get("recolectadas") or 0)>0 or old_floor_input or float(r.get("acondicionado") or 0)>0 or float(r.get("ubicado") or 0)>0:
-            d["productividad_piezas"]+=float(r.get("pieces") or 0)
+        d["productividad_piezas"] += _stage_pieces(r)
 
     for r in conv_detail:
         s=r.get("store") or ""
@@ -6048,22 +6097,22 @@ def operations(
     # Productividad por colaborador.
     people={}
     for r in op:
-        act=normalize_col(r.get("activity","")); reason=normalize_col(r.get("reason",""))
-        # Centro Operativo: la productividad contra meta sólo reconoce
-        # piezas efectivamente acondicionadas o ubicadas. Recolección,
-        # cajas y probador no forman parte de este indicador.
-        productive=("acondicion" in act or "habilit" in act or "ubic" in act)
-        if not productive:
+        # Usar exactamente las cantidades que integran Acondicionado y Ubicado.
+        # No utilizar el texto de la actividad ni las piezas brutas.
+        pieces = _stage_pieces(r)
+        if not pieces or not math.isfinite(pieces):
             continue
         name=str(r.get("name") or "").strip()
         if not name or normalize_col(name) in ("nan","none","sin dato"):
             continue
         p=people.setdefault((name,r.get("store") or ""),{"name":name,"store":r.get("store") or "",
                           "pieces":0.0,"days":set(),"records":0})
-        p["pieces"]+=float(r.get("pieces") or 0); p["records"]+=1
+        p["pieces"]+=pieces; p["records"]+=1
         if r.get("date"): p["days"].add(r.get("date"))
     productivity=[]
     for p in people.values():
+        if p["pieces"] <= 0:
+            continue
         workdays=max(len(p["days"]),1)
         target=float(goals.get("productividad_diaria",784))*workdays
         productivity.append({

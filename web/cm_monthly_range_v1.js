@@ -153,15 +153,11 @@ async function renderMonthly(p,data,mode='monthly'){
   if(week?.current){params.set('start_date',week.start);params.set('end_date',week.end);}
   loading.textContent='Consultando '+month+'…';
   let payload=cached;if(!payload){try{payload=await rangeJSON('/api/operations?'+params);}catch(e){const warning=document.createElement('p');warning.textContent=month+': '+e.message+' — periodo no incluido en la descarga.';p.append(warning);continue;}}
-  const digitalParams=new URLSearchParams({period_type,period_value:month,store});
-  if(week?.current){digitalParams.set('start_date',week.start);digitalParams.set('end_date',week.end);}
-  let digital=null;
-  try{const dr=await fetch('/api/cm-productivity/report?'+digitalParams,{credentials:'same-origin',signal:AbortSignal.timeout(5000)});if(dr.ok)digital=await dr.json();}catch(_){}
   if(!p.isConnected||centerMode()!==mode)return;
   const request={...(window.OR448_CENTER_DATA?.request||{}),store,period_type,period_value:month,start_date:week?.start||'',end_date:week?.end||'',today:todayMX(),weeklyRange:weekly};
   const coverage=week?(payload.available_dates||[]).map(String).filter(d=>d>=week.start&&d<=week.end).sort().at(-1):null;
-  const noData=weekly&&!coverage&&payload.filtered_available!==true&&!(digital?.productivity||[]).some(r=>Number(r.pieces)>0);
-  const item={month:week?weekLabel(week):month,...(noData?{rows:[],total:null,note:'Sin información publicada para esta semana.'}:window.OR448_BUILD_SUMMARY(payload,digital,request))};
+  const noData=weekly&&!coverage&&payload.filtered_available!==true;
+  const item={month:week?weekLabel(week):month,...(noData?{rows:[],total:null,note:'Sin información publicada para esta semana.'}:window.OR448_BUILD_SUMMARY(payload,null,request))};
   if(week&&coverage&&coverage<week.end){item.note='Cobertura de datos hasta '+coverage+'. '+item.note;}
   items.push(item);
   loading.textContent='Preparando '+month+'…';

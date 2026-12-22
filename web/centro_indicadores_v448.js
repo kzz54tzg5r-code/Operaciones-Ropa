@@ -10,8 +10,7 @@ const numeric=v=>{if(v===null||v===undefined||v==='')return null;const n=Number(
 const fmt=v=>v==null?'—':Math.round(v).toLocaleString('es-MX');
 const pct=v=>v==null?'—':v.toFixed(1)+'%';
 const cls=v=>v==null?'unknown':v>=80?'good':v>=60?'medium':'low';
-const cache=new Map();
-let scheduled=false,activeSignature='';
+let scheduled=false;
 function setup(){
  const box=query('#operativoDynamicContent'),shell=box&&query('.ocl-shell',box),lanes=shell&&query('.ocl-lanes',shell);
  const payload=window.OR448_CENTER_DATA;
@@ -20,16 +19,8 @@ function setup(){
  let summary=query('.or448-summary',shell);
  if(summary&&summary.dataset.signature===sig)return;
  if(!summary){summary=node('section','or448-summary');summary.setAttribute('aria-label','Resumen por tiendas, indicadores y colaboradores con productividad');lanes.after(summary);}
- summary.dataset.signature=sig;activeSignature=sig;
- const cacheKey=[request.period_type,request.period_value,request.store].join('|');
- const saved=cache.get(cacheKey);
- paint(summary,payload.response,saved||null,saved?'':'Consultando productividad...');
- if(saved)return;
- const params=new URLSearchParams({period_type:request.period_type,period_value:request.period_value,store:request.store||'Compañía'});
- fetch('/api/cm-productivity/report?'+params.toString(),{credentials:'same-origin'})
- .then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()})
- .then(d=>{cache.set(cacheKey,d);if(activeSignature===sig&&summary.isConnected)paint(summary,payload.response,d,'')})
- .catch(e=>{console.warn('[V448] Reporte de productividad:',e);if(activeSignature===sig&&summary.isConnected)paint(summary,payload.response,null,'No se pudo consultar la captura digital; se utiliza el padrón productivo del reporte operativo.')});
+ summary.dataset.signature=sig;
+ paint(summary,payload.response,null,'');
 }
 function selectedPeriodDays(requestOverride){
  const req=requestOverride||window.OR448_CENTER_DATA?.request||{};
@@ -102,8 +93,8 @@ function buildSummary(data,digital,requestOverride){
  const goals=numeric(data?.metrics?.meta_recorridos);
  const storeGoal=goals&&all.length?goals/all.length:0;
  const routes=new Map((data?.score_by_store||[]).filter(r=>r&&r.store).map(r=>[norm(r.store),r]));
- // Una persona se cuenta una vez por tienda. Si hay captura digital en la
- // tienda, se sustituye la lectura Excel de esa tienda: nunca se suman ambas.
+ // Una persona se cuenta una vez por tienda usando la misma fuente que Acondicionado y Ubicado.
+ // La captura digital separada no reemplaza el padrón sin reconciliar también las etapas.
  const people=new Map();
  const configuredGoal=numeric(data?.goals?.productividad_diaria);
  const dailyGoal=configuredGoal>0?configuredGoal:784;
@@ -116,26 +107,12 @@ function buildSummary(data,digital,requestOverride){
  if(start&&coverage){const elapsed=Math.floor((Date.parse(coverage)-Date.parse(start))/86400000)+1;if(Number.isFinite(elapsed))days=Math.max(0,Math.min(days,elapsed));}
  const workdays=days-Math.floor(days/7);
  const periodGoal=dailyGoal*workdays;
- function put(records,origin){
-  for(const r of Array.isArray(records)?records:[]){
-   // Si la fuente entrega actividad detallada, contar sólo Acondicionado y Ubicado.
-   const activity=norm(r.activity||r.actividad||r.activity_name||'');
-   if(activity&&!(/acondicion|habilitad|ubicad|^ubicar/.test(activity)))continue;
-   if(!activity&&origin==='digital')continue;
-   const p=numeric(r.pieces);if(p==null||p<=0)continue;
-   const st=norm(r.store),person=norm(r.employee_no||r.name||r.employee_name);
-   if(!st||!person)continue;
-   const key=st+'|'+person;
-   if(!people.has(key))people.set(key,{store:st,pieces:p});
-   else if(activity)people.get(key).pieces+=p;
-  }
- }
- put(data?.productivity,'Excel');
- if(digital?.use_digital){
-  const rows=digital.productivity||[];
-  const digitalStores=new Set(rows.filter(r=>numeric(r.pieces)>0&&/acondicion|habilitad|ubicad|^ubicar/.test(norm(r.activity||r.actividad||r.activity_name||''))).map(r=>norm(r.store)));
-  for(const [key,r] of people)if(digitalStores.has(r.store))people.delete(key);
-  put(rows,'digital');
+ for(const r of Array.isArray(data?.productivity)?data.productivity:[]){
+  const p=numeric(r.pieces);if(p==null||p<=0)continue;
+  const st=norm(r.store),person=norm(r.employee_no||r.name||r.employee_name);
+  if(!st||!person)continue;
+  const key=st+'|'+person;
+  if(!people.has(key))people.set(key,{store:st,pieces:p});
  }
  const totals=new Map();
  for(const person of people.values()){
@@ -157,7 +134,10 @@ function buildSummary(data,digital,requestOverride){
   const route=routes.get(key),routeGoal=numeric(route?.recorridos_goal)??storeGoal;
   const recorridos=numeric(route?.recorridos_pct)??ratio(numeric(r.recorridos)||0,routeGoal);
   const score=scoreOf(acond,ubicado,recorridos);
-  const {collaborators=0,pieces=0}=totals.get(key)||{};
+  const stagePieces=(numeric(r.acondicionado)||0)+(numeric(r.ubicado)||0);
+  const observed=totals.get(key);
+  // Un padrón sin avance de etapas no puede mostrar productividad positiva.
+  const {collaborators=0,pieces=0}=stagePieces>0&&observed?observed:{};
   const productivityGoal=collaborators*periodGoal;
   const productivityPct=productivityGoal>0?ratio(pieces,productivityGoal):null;
   const {requiredCollaborators,additionalCollaborators,staffingDiagnosis,staffingDetail}=staffing(workload,periodGoal,collaborators,productivityPct);
@@ -367,14 +347,8 @@ async function renderPeriodTools(el,request){
    for(const item of payload.month_data||[]){
     const block=node('section','or448-month-block');
     const monthHeading=node('h4','',monthLabel(item.month));block.append(monthHeading);
-    let digital=null;
-    try{
-     const q=new URLSearchParams({period_type:'month',period_value:item.month,store});
-     const dr=await fetch('/api/cm-productivity/report?'+q.toString(),{credentials:'same-origin'});
-     if(dr.ok)digital=await dr.json();
-    }catch(e){console.warn('[V448] Captura digital mensual:',e);}
     const req={period_type:'month',period_value:item.month,store};
-    const summary=buildSummary(item.report||{stores:item.rows||[]},digital,req);
+    const summary=buildSummary(item.report||{stores:item.rows||[]},null,req);
     const {rows,note}=summary;
     if(summary.total)monthHeading.textContent=monthLabel(item.month)+' · Total ingresado: '+fmt(summary.total.ingresosPieces)+' pzas.';
     lastPdfPayload.push({month:item.month,...summary});
@@ -431,7 +405,7 @@ function paint(el,data,digital,message){
  const grid=node('div','or448-grid'),result=renderTable(summary);
  grid.append(result.card,readout(rows));el.append(grid);
  const foot=node('div','or448-footer');
- foot.append(node('span','',message||'El promedio y la productividad se calculan con las piezas registradas por colaborador. El score promedia los tres indicadores de operación con un máximo de 100% por indicador.'));
+ foot.append(node('span','',message||'El promedio y la productividad se calculan únicamente con las piezas acondicionadas y ubicadas del mismo registro operativo. El score promedia los tres indicadores de operación con un máximo de 100% por indicador.'));
  if(rows.length>10){
   const more=node('button','or448-more','Ver las '+rows.length+' tiendas');more.type='button';let opened=false;
   more.addEventListener('click',()=>{
