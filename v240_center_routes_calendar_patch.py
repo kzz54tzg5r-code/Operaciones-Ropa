@@ -561,9 +561,14 @@ body.v238-module-operativo #operPeriodMode{
     const vals=[...(meta?.available_dates||[]),...(meta?.available_weeks||[]),...(meta?.available_months||[])];
     return Array.from(new Set(vals.map(v=>String(v||'').slice(0,4)).filter(v=>/^\d{4}$/.test(v)))).sort();
   }
+  function currentMexicoWeek(){
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+3-(d.getUTCDay()+6)%7);
+    return d.getUTCFullYear()+'-W'+String(Math.ceil(((d-Date.UTC(d.getUTCFullYear(),0,1))/86400000+1)/7)).padStart(2,'0');
+  }
   function listFor(meta,mode){
     if(mode==='day')return [...(meta?.available_dates||[])];
-    if(mode==='week')return [...(meta?.available_weeks||[])];
+    if(mode==='week'){const current=currentMexicoWeek();return [...new Set([...(meta?.available_weeks||[]),current])].filter(w=>w<=current).sort();}
     if(mode==='month')return [...(meta?.available_months||[])];
     return yearsFrom(meta||{});
   }
@@ -651,12 +656,14 @@ body.v238-module-operativo #operPeriodMode{
     ms.value=mode;
     const list=listFor(meta||{},mode).filter(Boolean);
     let desired=reset?'':String(periodByMode[mode]||'');
+    if(mode==='week'&&!reset){try{if(OPER_PERIOD.type===mode&&list.includes(OPER_PERIOD.value))desired=OPER_PERIOD.value;}catch(_){}}
     if(!desired){
       try{if(OPER_PERIOD.type===mode)desired=String(OPER_PERIOD.value||'')}catch(_){}
     }
     if(!list.includes(desired))desired=list.at(-1)||'';
     const MONTH_NAMES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
     const displayList=list.map(v=>{
+      if(mode==='week'&&v===currentMexicoWeek())return [v,v+' · En curso'];
       if(mode!=='month')return [v,v];
       const mt=String(v).match(/^(\d{4})-(\d{2})$/);
       if(!mt)return [v,v];
@@ -697,7 +704,9 @@ body.v238-module-operativo #operPeriodMode{
     if(mode==='year'){
       return await api('/api/operations/year?year='+encodeURIComponent(value)+'&store='+encodeURIComponent(store)+'&area='+encodeURIComponent(area)+'&activity='+encodeURIComponent(activity)+'&compact=true&project_only=false',{timeoutMs:180000});
     }
-    return await api('/api/operations/project-scope-v151?store='+encodeURIComponent(store)+'&period_type='+encodeURIComponent(mode)+'&period_value='+encodeURIComponent(value)+'&area='+encodeURIComponent(area)+'&activity='+encodeURIComponent(activity)+'&compact=true',{timeoutMs:180000});
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const cutoff=mode==='week'&&value===currentMexicoWeek()?'&end_date='+encodeURIComponent(today):'';
+    return await api('/api/operations/project-scope-v151?store='+encodeURIComponent(store)+'&period_type='+encodeURIComponent(mode)+'&period_value='+encodeURIComponent(value)+'&area='+encodeURIComponent(area)+'&activity='+encodeURIComponent(activity)+'&compact=true'+cutoff,{timeoutMs:180000});
   }
   function centerHtml(data,mode,value){
     const mt=data?.center_card_metrics||data?.metrics||{},rec=data?.recovery_by_store||[],stores=data?.stores||[];

@@ -378,6 +378,11 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
     d.setUTCDate(d.getUTCDate()-1);
     return d.toISOString().slice(0,10);
   }
+  function currentMexicoWeek(){
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+3-(d.getUTCDay()+6)%7);
+    return d.getUTCFullYear()+'-W'+String(Math.ceil(((d-Date.UTC(d.getUTCFullYear(),0,1))/86400000+1)/7)).padStart(2,'0');
+  }
   function listFor(meta,mode){
     const newestFirst=arr=>[...new Set(arr.map(String).filter(Boolean))].sort().reverse();
     if(mode==='day'){
@@ -385,7 +390,14 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
       // Consultar sólo cierres publicados; no seleccionar fechas futuras sin datos.
       return newestFirst(actual);
     }
-    if(mode==='week')return newestFirst(meta.available_weeks||meta.weeks||[]);
+    if(mode==='week'){
+      const weeks=meta.available_weeks||meta.weeks||[];
+      if(active().view==='Centro Ejecutivo'){
+        const current=currentMexicoWeek();
+        return newestFirst([...weeks,current]).filter(w=>w<=current);
+      }
+      return newestFirst(weeks);
+    }
     if(mode==='month')return newestFirst(meta.available_months||meta.months||[]);
     if(mode==='year'){
       const direct=[...(meta.available_years||meta.years||[])].map(String).filter(Boolean);
@@ -399,6 +411,7 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
       const m=String(v||'').match(/^(\d{4})-(\d{2})$/);
       if(m)return (MONTHS[Number(m[2])-1]||m[2])+' '+m[1];
     }
+    if(mode==='week'&&active().view==='Centro Ejecutivo'&&v===currentMexicoWeek())return String(v)+' · En curso';
     if(mode==='day'){
       const actual=new Set((metaCache?.available_dates||metaCache?.dates||[]).map(String));
       return String(v||'')+(actual.has(String(v))?'':' · sin datos cargados');
@@ -586,7 +599,7 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
     const sel=q('#operPeriodSelect');
     const label=q('#operPeriodLabel')?.textContent||'';
     const correct=LABELS[info.mode]||'Periodo';
-    if(label!==correct||!sel||sel.options.length===0){
+    if(label!==correct||!sel||sel.options.length===0||(info.mode==='week'&&info.ctx.view==='Centro Ejecutivo'&&![...sel.options].some(o=>o.value===currentMexicoWeek()))){
       const preferred=String(sel?.value||'');
       await fillPeriod(info.mode,preferred,false);
     }else{

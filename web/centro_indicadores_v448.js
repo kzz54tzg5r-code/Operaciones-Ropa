@@ -85,9 +85,8 @@ function buildSummary(data,digital,requestOverride){
  const allowed=r=>!selected||selected==='compania'||norm(r.store)===selected;
  const monthMatch=period.match(/^(\d{4})[-/](\d{1,2})$/);
  let names=new Set((data?.project_stores||[]).map(x=>norm(typeof x==='string'?x:x?.store||x?.name)).filter(Boolean));
- if(/mes|month/.test(type)&&monthMatch){
-  const monthStart=monthMatch[1]+'-'+String(monthMatch[2]).padStart(2,'0')+'-01';
-  const monthEnd=new Date(Number(monthMatch[1]),Number(monthMatch[2]),0).toISOString().slice(0,10);
+ if((/mes|month/.test(type)&&monthMatch)||(req.weeklyRange&&req.end_date)){
+  const monthEnd=req.weeklyRange?req.end_date:new Date(Number(monthMatch[1]),Number(monthMatch[2]),0).toISOString().slice(0,10);
   const launches=Array.isArray(data?.project_store_launches)?data.project_store_launches:[];
   const cutoff='2026-11-15';
   names=new Set(launches.filter(x=>String(x.launch_date||'')<=monthEnd)

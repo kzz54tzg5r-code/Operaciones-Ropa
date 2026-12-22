@@ -6303,6 +6303,7 @@ async def download_operations_monthly_period_pdf(request: Request):
     except Exception:
         raise HTTPException(400, "No se recibieron los datos del reporte.")
     month_items = payload.get("months") if isinstance(payload, dict) else None
+    weekly = isinstance(payload, dict) and payload.get("period_type") == "week"
     if not isinstance(month_items, list) or not month_items:
         raise HTTPException(422, "Primero consulta un periodo mensual.")
     if len(month_items) > 36:
@@ -6310,7 +6311,7 @@ async def download_operations_monthly_period_pdf(request: Request):
     output = BytesIO()
     page_size = landscape(A4)
     doc = SimpleDocTemplate(output, pagesize=page_size, rightMargin=14, leftMargin=14,
-                            topMargin=18, bottomMargin=18, title="Resumen mensual por tiendas")
+                            topMargin=18, bottomMargin=18, title="Resumen semanal por tiendas" if weekly else "Resumen mensual por tiendas")
     styles = getSampleStyleSheet()
     title_style = styles["Heading2"]
     title_style.fontName = "Helvetica-Bold"
@@ -6423,7 +6424,7 @@ async def download_operations_monthly_period_pdf(request: Request):
                 if all(isinstance(gap, (int, float)) for gap in gaps) else None)
             table_data.append(report_line(total, "", total_style, legacy_additional))
         if not rows:
-            table_data.append([Paragraph("Sin tiendas disponibles para este mes.", small)] + [""] * (len(month_headers)-1))
+            table_data.append([Paragraph("Sin información disponible para esta semana." if weekly else "Sin tiendas disponibles para este mes.", small)] + [""] * (len(month_headers)-1))
         table = Table(table_data, colWidths=widths, repeatRows=1, splitByRow=0, hAlign="CENTER")
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#154A7F")),
@@ -6462,11 +6463,13 @@ async def download_operations_monthly_period_pdf(request: Request):
         heading = Paragraph(f"Resumen por tiendas · {month}{income_title}", title_style)
         # Medir y paginar cada bloque completo según el espacio restante.
         block = ([Spacer(1, 9)] if index else []) + [heading, Spacer(1, 5), table]
-        if has_total and item.get("note"):
+        if (has_total or weekly) and item.get("note"):
             block.extend([Spacer(1, 6), Paragraph(escape(str(item["note"])[:500]), note_style)])
         story.append(KeepTogether(block))
     doc.build(story)
     filename = f"Resumen_tiendas_{month_items[0].get('month','inicio')}_a_{month_items[-1].get('month','fin')}.pdf"
+    if weekly:
+        filename = "Resumen_semanal_por_tiendas.pdf"
     return Response(content=output.getvalue(), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
