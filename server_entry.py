@@ -518,7 +518,4 @@ _install_buen_fin(web_app)
 from reportes_privados_integracion import install as _install_reportes_privados
 _install_reportes_privados(web_app)
 
-from v500_interface_responsive import install as _install_v500_ui
-_install_v500_ui(web_app)
-
 app = web_app.app

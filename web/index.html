@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="es" class="or501-checking"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Operaciones Ropa</title>
 <meta name="theme-color" content="#123B73">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -453,8 +453,18 @@ html body #loginView .login-v15-card{
  }
 }
 </style>
-<style>.rc-mobile-entry{display:none}@media(max-width:900px){.rc-mobile-entry:not(.hidden){display:block;position:fixed;right:10px;top:9px;z-index:1200;background:#19365c;color:white;border:1px solid #ffffff70;border-radius:5px;padding:6px 8px;font-size:11px;text-decoration:none}}</style></head>
-<body>
+<style>.rc-mobile-entry{display:none}@media(max-width:900px){.rc-mobile-entry:not(.hidden){display:block;position:fixed;right:10px;top:9px;z-index:1200;background:#19365c;color:white;border:1px solid #ffffff70;border-radius:5px;padding:6px 8px;font-size:11px;text-decoration:none}}</style><style id="or501-boot-style">
+html.or501-checking body{background:#123b73!important}
+html.or501-checking #loginView{visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+#or-ui-session-check{display:none}
+html.or501-checking #or-ui-session-check{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#123b73;color:#fff;text-align:center;font:16px Arial,sans-serif;padding:24px}
+#or-ui-session-check strong{font-size:24px}
+#or-ui-session-check img{width:105px;height:auto}
+.or501-boot-progress{height:4px;width:150px;border-radius:8px;background:linear-gradient(90deg,#fff2 0 35%,#a6d7ff 35% 65%,#fff2 65%);background-size:220% 100%;animation:or501-wait 1.3s linear infinite}
+@keyframes or501-wait{to{background-position:-220% 0}}
+@media(prefers-reduced-motion:reduce){.or501-boot-progress{animation:none}}
+</style><script>setTimeout(function(){document.documentElement.classList.remove('or501-checking')},65000)</script><noscript><style>html.or501-checking #loginView{visibility:visible!important;opacity:1!important;pointer-events:auto!important}html.or501-checking #or-ui-session-check{display:none!important}</style></noscript></head>
+<body class="or-ui-v500 or-ui-v501"><div id="or-ui-session-check" role="status" aria-live="polite"><img src="/static/price_shoes_white.svg?v=403" alt="Price Shoes" width="105" height="60"><strong>Operaciones Ropa</strong><span>Abriendo tu sesión…</span><div class="or501-boot-progress" aria-hidden="true"></div></div>
 
 <section id="loginView" class="login-v15">
   <div class="login-v15-bg"></div>
@@ -1148,6 +1158,7 @@ async function enter(u){
   }
 
   await loadTabVisibility();
+  finishInterfaceBoot();
 
   // Accesos de colaboradores: vistas enfocadas a captura.
   if(u.role==='colaborador_lenceria'){
@@ -3859,7 +3870,8 @@ $('#saveLingerieChecklist')?.addEventListener('click',async()=>{
   finally{btn.disabled=false;btn.textContent='Guardar Top 10 de esta subcategoría'}
 });
 
-start().catch(e=>{document.getElementById('bootLoading')?.remove();$('#loginMsg').textContent=e.message});
+function finishInterfaceBoot(){document.documentElement.classList.remove('or501-checking');document.getElementById('or-ui-session-check')?.remove();}
+start().catch(e=>{document.getElementById('bootLoading')?.remove();$('#loginMsg').textContent=e.message}).finally(finishInterfaceBoot);
 </script><link rel="stylesheet" href="/static/compact_reports.css?v=413">
 <script src="/static/center_lanes.js?v=355" defer></script>
 <script src="/static/compact_reports.js?v=446" defer></script>
@@ -3988,4 +4000,4 @@ start().catch(e=>{document.getElementById('bootLoading')?.remove();$('#loginMsg'
   else install();
 })();
 </script>
-</body></html>
+<link rel="stylesheet" href="/static/ui_responsive_v501.css?v=501"><script defer src="/static/ui_responsive_v501.js?v=501"></script></body></html>

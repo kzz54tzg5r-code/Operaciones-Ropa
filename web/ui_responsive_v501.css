@@ -1,0 +1,277 @@
+/* V500: screen-only presentation, no data/permission/pdf changes. */
+@media screen {
+  html body.or-ui-v500,html body.or-ui-commercial {
+    --ui-navy:#123b73;--ui-blue:#0d61cb;--ui-line:#d4e1ee;--ui-surface:#f1f5f9;
+    -webkit-text-size-adjust:100%;text-size-adjust:100%;
+  }
+  .or-ui-v500 :is(button,a,input,select,textarea):focus-visible,
+  .or-ui-commercial :is(button,a,input,select,textarea):focus-visible {
+    outline:3px solid #1680e8!important;outline-offset:2px!important;
+  }
+  #or-ui-session-check {display:none}
+  body.or-ui-checking #loginView {visibility:hidden!important}
+  body.or-ui-checking #or-ui-session-check {
+    position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:14px;background:#123b73;color:white;
+    padding:24px;font-size:16px;text-align:center;
+  }
+  #or-ui-session-check img{width:105px;height:auto}
+  #or-ui-session-check strong{font-size:23px}
+  #or-ui-session-check span{color:#e1edff}
+  body.or-ui-commercial{background:var(--ui-surface);color:#16375c;margin:0}
+  body.or-ui-commercial>header{
+    background:var(--ui-navy);padding:12px max(20px,env(safe-area-inset-right,0px)) 12px max(20px,env(safe-area-inset-left,0px));
+    padding-top:max(12px,env(safe-area-inset-top,0px));min-height:66px;gap:12px
+  }
+  .or-ui-brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .or-ui-brand img{width:66px;height:auto;flex:none}
+  .or-ui-brand b{display:block;font-size:17px;line-height:1.2}
+  .or-ui-brand small{display:block;color:#deebfa;margin-top:3px;font-size:12px}
+  .or-ui-menu-link{display:flex;align-items:center;justify-content:center;min-height:44px;text-align:center;
+    padding:8px 12px;background:#ffffff15;border:1px solid #ffffff55;border-radius:9px;text-decoration:none;line-height:1.2}
+  body.or-ui-commercial>main{max-width:1800px;width:100%;min-width:0;padding:16px 20px max(24px,env(safe-area-inset-bottom,0px))}
+  body.or-ui-commercial main>h1{font-size:clamp(22px,3vw,28px);margin:14px 0;font-weight:750}
+  body.or-ui-commercial main>.panel{border-radius:11px;border-color:var(--ui-line)}
+  body.or-ui-commercial main>nav{
+    display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;padding:7px;margin:9px 0;
+    border:1px solid var(--ui-line);border-radius:10px;background:white;min-width:0;max-width:100%
+  }
+  body.or-ui-commercial main>nav>a.btn{
+    display:flex;align-items:center;justify-content:center;min-height:43px;flex:0 0 auto;
+    padding:8px 12px;border-color:var(--ui-line);border-radius:8px;font-weight:600;font-size:14px
+  }
+  body.or-ui-commercial main>nav>a.btn.primary{background:var(--ui-blue)!important;border-color:var(--ui-blue);color:white!important}
+  body.or-ui-commercial main>nav>a.btn:not(.primary):hover{background:#eff6ff}
+  body.or-ui-commercial .filters{gap:10px;min-width:0;max-width:100%}
+  body.or-ui-commercial .filters label{line-height:1.25}
+  body.or-ui-commercial .filters :is(input,select,button){border-radius:7px;min-height:42px}
+  body.or-ui-commercial .filters input[type=checkbox],body.or-ui-commercial .filters input[type=radio]{min-height:0}
+  body.or-ui-commercial .notice{border-radius:8px;line-height:1.4}
+  body.or-ui-commercial .or-ui-area-grid{max-width:1080px;margin:24px auto;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.or-ui-commercial.or-ui-area-menu>main{max-width:1120px;padding-top:32px}
+  body.or-ui-commercial.or-ui-area-menu .or-ui-area-grid>.panel{
+    display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:24px;
+    border-top:4px solid var(--ui-blue);box-shadow:0 4px 15px #123b730b;margin:0
+  }
+  .or-ui-area-grid>section h2{margin:0 0 12px;color:var(--ui-navy)}
+  .or-ui-area-grid>section p{font-size:15px;line-height:1.7;color:#46617c;margin:0 0 24px}
+  body.or-ui-commercial .or-ui-area-grid>section a{margin-top:auto;min-height:48px;width:100%;display:flex;align-items:center;justify-content:center;background:var(--ui-blue)!important;font-weight:bold}
+  .or-ui-v500 .or-ui-mobilebar,.or-ui-v500 .or-ui-backdrop,.or-ui-v500 .or-ui-close{display:none}
+  /* Keep the legacy rail's controls and event handlers, but make every label legible. */
+  html body.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs){
+    height:auto!important;min-height:66px!important;max-height:none!important;
+    padding:6px!important;gap:6px!important;scrollbar-width:thin!important;scrollbar-color:#a7c2dc #eef4fa!important;
+    overflow-x:auto!important;overflow-y:hidden!important;scroll-snap-type:x proximity!important
+  }
+  html body.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs)::-webkit-scrollbar{display:block!important;height:6px}
+  html body.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs)::-webkit-scrollbar-thumb{background:#a7c2dc;border-radius:8px}
+  html body.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs)>button{
+    flex:1 0 119px!important;width:auto!important;min-width:119px!important;max-width:none!important;
+    min-height:58px!important;height:auto!important;max-height:none!important;
+    padding:7px 6px!important;gap:5px!important;font-size:12px!important;line-height:1.2!important;overflow:visible!important
+  }
+  html body.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs) :is(.rt-tab-label,.v203-tab-label){
+    font-size:12px!important;line-height:1.2!important;max-height:none!important;display:block!important;
+    -webkit-line-clamp:unset!important;overflow:visible!important;white-space:normal!important
+  }
+  html body.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs)>button:is(.hidden,[hidden],[aria-hidden=true]){display:none!important}
+  html body.or-ui-v500 #appView .shell>.main{min-width:0!important;max-width:100%!important}
+  html body.or-ui-v500.or363-navigation #appView .main>.hero{min-height:58px!important;padding:10px 14px!important}
+  html body.or-ui-v500.or363-navigation #appView .main>.hero h1{font-size:clamp(18px,2vw,24px)!important;line-height:1.2!important;overflow-wrap:anywhere}
+  html body.or-ui-v500.or363-navigation #appView .main>.hero #heroSub{font-size:12px!important;line-height:1.3!important}
+  .or-ui-rail-help{display:none;align-items:center;justify-content:flex-end;gap:8px;color:#47637c;font-size:12px;margin:3px 0;min-width:0}
+  .or-ui-rail-help.or-ui-overflow{display:flex}
+  .or-ui-rail-help span{margin-right:auto}
+  .or-ui-rail-help button{display:grid!important;place-items:center;min-width:38px;min-height:34px;border:1px solid #c8d8e8!important;background:#fff!important;color:#123b73!important;border-radius:7px;padding:3px 9px!important;font-size:20px!important;line-height:1!important}
+  .or-ui-rail-help button:disabled{opacity:.35!important;cursor:default}
+  .or-ui-rail-help[hidden]{display:none!important}
+  @media (max-width:1100px){
+    body.or-ui-commercial main>nav:not([aria-label="Línea"]){flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin}
+    body.or-ui-commercial main>nav>a{scroll-snap-align:start}
+  }
+  @media (max-width:900px){
+    body.or-ui-commercial>main{padding:12px max(12px,env(safe-area-inset-right,0px)) max(24px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+    body.or-ui-commercial>header{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+    html body.or-ui-v500.or363-navigation #appView .shell{display:block!important;min-width:0!important;grid-template-columns:none!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>.main{padding:8px max(10px,env(safe-area-inset-right,0px)) max(24px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px))!important}
+    html body.or-ui-v500 #appView .or-ui-mobilebar{
+      display:flex!important;align-items:center;justify-content:space-between;gap:8px;
+      background:#123b73;color:white;border-radius:10px;padding:6px 10px;margin-bottom:8px;min-height:53px
+    }
+    .or-ui-mobilebar img{width:54px;height:auto;margin-left:auto}
+    .or-ui-mobilebar button{display:flex!important;align-items:center;gap:7px;border:1px solid #ffffff66!important;background:#ffffff14!important;color:white!important;font-weight:750;padding:8px 12px!important;border-radius:8px;min-height:44px;font-size:14px!important}
+    html body.or-ui-v500.or-ui-drawer-ready #appView>.rc-mobile-entry{display:none!important}
+    html body.or-ui-v500.or363-navigation.or-ui-drawer-ready #appView .shell>#sidebar{
+      position:fixed!important;inset:0 auto 0 0!important;display:flex!important;flex-direction:column!important;gap:6px!important;
+      width:min(320px,87vw)!important;min-width:0!important;max-width:min(320px,87vw)!important;
+      height:100vh!important;height:100dvh!important;max-height:100dvh!important;overflow:auto!important;z-index:2502!important;
+      padding:max(12px,env(safe-area-inset-top,0px)) 12px max(18px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))!important;
+      background:#123b73!important;color:white!important;box-shadow:0 0 30px #001b4555!important;
+      transform:translateX(-110%)!important;visibility:hidden!important;transition:transform .2s,visibility .2s!important
+    }
+    html body.or-ui-v500.or363-navigation.or-ui-drawer-open #appView .shell>#sidebar{transform:translateX(0)!important;visibility:visible!important}
+    html body.or-ui-v500.or-ui-drawer-open #appView .or-ui-backdrop{display:block!important;position:fixed;inset:0;background:#071c3e88;z-index:2501;border:0;padding:0}
+    html body.or-ui-v500.or-ui-drawer-ready #sidebar #sidebarToggle{display:none!important}
+    html body.or-ui-v500.or-ui-drawer-ready #sidebar .or-ui-close{display:block!important;align-self:flex-end;color:white;background:#ffffff1d;border:1px solid #ffffff50;border-radius:8px;min-height:44px;min-width:44px;font-size:22px}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar :is(.sidebrand-text,.group,.or-nav-section,.profile>b,.profile>small){display:block!important;color:white!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar .sidebrand{display:flex!important;justify-content:flex-start!important;align-items:center!important;gap:10px!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar .sidebrand img{width:62px!important;height:auto!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar :is(.nav,.ac-sidebar-entry){
+      display:flex!important;align-items:center!important;justify-content:flex-start!important;text-align:left!important;
+      gap:10px!important;min-height:48px!important;height:auto!important;max-width:100%!important;width:100%!important;
+      color:white!important;background:#ffffff10!important;font-size:15px!important;line-height:1.25!important;
+      padding:10px!important;border:0!important;border-radius:8px!important;white-space:normal!important
+    }
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar :is(.nav,.ac-sidebar-entry):is(.active,[aria-current=page]){background:#0d61cb!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar .ac-sidebar-entry{background:#a80863!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar :is(.nav,.ac-sidebar-entry) small{display:none!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar :is(.nav,.ac-sidebar-entry)::before{display:none!important;content:none!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar .profile{margin-top:auto!important;text-align:left!important;background:transparent!important;color:white!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar #logout{width:100%!important;min-height:44px!important;font-size:14px!important;color:white!important;background:#ffffff1a!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar #logout::before{display:none!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar > :is(.hidden,[hidden],[aria-hidden=true]){display:none!important}
+    html body.or-ui-v500.or363-navigation #appView .shell>#sidebar select{max-width:100%!important;min-height:44px!important;font-size:16px!important}
+    html body.or-ui-v500 #appView #operativoPeriodBar>.or-report-filter-grid{
+      display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important;
+      width:100%!important;max-width:100%!important;min-width:0!important;align-items:end!important
+    }
+    html body.or-ui-v500 #appView #operativoPeriodBar>.or-report-filter-grid>*{width:100%!important;max-width:100%!important;min-width:0!important}
+    html body.or-ui-v500 #appView #operativoPeriodBar>.or-report-filter-grid>.v266-period-view{grid-column:1/-1!important}
+    html body.or-ui-v500 #appView #operativoPeriodBar .or-fcontrol :is(select,input),
+    html body.or-ui-v500 #appView #globalFilters .filter :is(select,input){
+      font-size:16px!important;min-height:44px!important;width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important
+    }
+    html body.or-ui-v500 #appView #operativoPeriodBar .or-fcontrol label{font-size:12px!important;white-space:normal!important}
+    html body.or-ui-v500 #appView #operativoPeriodBar :is(#operPeriodApply,button){min-height:44px!important}
+    html body.or-ui-v500 #appView #operativoPeriodBar>.or-report-filter-grid>.hidden{display:none!important}
+    .or-ui-rail-help button{min-width:44px;min-height:44px}
+  }
+  @media (max-width:700px){
+    body.or-ui-commercial.or-ui-area-menu>main{padding-top:16px}
+    body.or-ui-commercial .or-ui-area-grid{grid-template-columns:minmax(0,1fr);margin:16px 0}
+    body.or-ui-commercial.or-ui-area-menu .or-ui-area-grid>.panel{padding:20px}
+    body.or-ui-commercial .or-ui-brand img{width:49px}
+    body.or-ui-commercial .or-ui-brand b{font-size:15px}
+    body.or-ui-commercial .or-ui-menu-link{font-size:12px;padding:7px 9px}
+    body.or-ui-commercial main>nav>a.btn{min-height:44px;font-size:14px}
+    body.or-ui-commercial .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    body.or-ui-commercial main>.panel a.btn{white-space:normal;text-align:center;line-height:1.3}
+    html body.or-ui-v500.or410-ui.or356-center-active #appView #page-operativo .ocl-shell[data-design="ultracompact-four"] .ocl-lanes{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
+    html body.or-ui-v500.or410-ui.or356-center-active #appView #page-operativo .ocl-shell[data-design="ultracompact-four"] .ocl-lane{padding:9px 7px!important;gap:7px!important}
+    html body.or-ui-v500.or410-ui.or356-center-active #appView #page-operativo .ocl-shell[data-design="ultracompact-four"] .ocl-lane h3{font-size:14px!important;line-height:1.25!important}
+    html body.or-ui-v500.or410-ui.or356-center-active #appView #page-operativo .ocl-shell[data-design="ultracompact-four"] :is(.ocl-label,.ocl-unit,.ocl-percent span,.ocl-route-percent span,.ocl-pending span){font-size:11px!important;line-height:1.25!important}
+    html body.or-ui-v500.or410-ui.or356-center-active #appView #page-operativo .ocl-shell[data-design="ultracompact-four"] :is(.ocl-number,.ocl-route-number){font-size:clamp(15px,4.4vw,22px)!important;letter-spacing:-.03em!important}
+    html body.or-ui-v500.or410-ui.or356-center-active #appView #page-operativo .ocl-shell[data-design="ultracompact-four"] :is(.ocl-percent b,.ocl-route-percent b,.ocl-pending b){font-size:14px!important;line-height:1.25!important}
+    html body.or-ui-v500.or410-ui.or356-center-active #appView #page-operativo .ocl-shell[data-design="ultracompact-four"] .ocl-detail-button{min-height:44px!important;height:auto!important;max-height:none!important;font-size:12px!important;padding:8px 5px!important;white-space:normal!important}
+    html body.or-ui-v500 #appView .main .hero .hero-greeting{max-width:100%;min-width:0}
+  }
+  @media (max-width:350px){
+    body.or-ui-commercial .filters{grid-template-columns:minmax(0,1fr)}
+    html body.or-ui-v500 #appView #operativoPeriodBar>.or-report-filter-grid{grid-template-columns:minmax(0,1fr)!important}
+  }
+  @media (prefers-reduced-motion:reduce){html body.or-ui-v500 #appView #sidebar{transition:none!important}}
+}
+@media print{.or-ui-rail-help,.or-ui-mobilebar,.or-ui-backdrop,.or-ui-close,#or-ui-session-check{display:none!important}}
+@media screen and (max-width:900px){
+  html body.or-ui-v500.or-ui-drawer-ready #appView #mobileMainNav{display:none!important}
+  html body.or-ui-v500.or-ui-drawer-ready #appView .main{
+    padding-top:max(8px,env(safe-area-inset-top,0px))!important;
+    padding-bottom:max(24px,env(safe-area-inset-bottom,0px))!important
+  }
+  .or-ui-mobilebar strong{font-size:15px;line-height:1.2;text-align:right}
+  html body.or-ui-v500.or-ui-drawer-open{overflow:hidden!important}
+}
+@media screen and (pointer:coarse){
+  body.or-ui-commercial .filters :is(input,select){font-size:16px;min-height:44px}
+  body.or-ui-commercial .filters :is(input[type=checkbox],input[type=radio]){min-height:0}
+  html body.or-ui-v500 #appView #operativoPeriodBar .or-fcontrol :is(select,input),
+  html body.or-ui-v500 #appView #globalFilters .filter :is(select,input){font-size:16px!important;min-height:44px!important}
+  html body.or-ui-v500 #appView #operativoPeriodBar :is(#operPeriodApply,button){min-height:44px!important}
+}
+/* V501: menu labels and SVGs survive the older collapsed-sidebar rules.
+   Only actual actions are hidden by role; decorative aria-hidden icons stay visible. */
+@media screen {
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry):not(.hidden):not([hidden]):not([aria-hidden=true]) {
+    align-items:center!important;gap:5px!important;
+    color:#f5faff!important;overflow:visible!important;
+    min-width:0!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry) > :is(.or-icon,.or501-icon,.ac-icon){
+    display:grid!important;visibility:visible!important;opacity:1!important;
+    place-items:center!important;position:static!important;
+    width:23px!important;height:23px!important;min-width:23px!important;flex:0 0 23px!important;
+    color:inherit!important;margin:0!important;padding:0!important;font-size:20px!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry) > :is(.or-icon,.or501-icon,.ac-icon) svg{
+    display:block!important;visibility:visible!important;opacity:1!important;
+    width:21px!important;height:21px!important;stroke:currentColor!important;color:inherit!important;fill:none!important
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry) > :is(.v176-nav-label,.or501-label){
+    display:block!important;visibility:visible!important;opacity:1!important;position:static!important;
+    color:inherit!important;white-space:normal!important;overflow-wrap:normal!important;
+    overflow:visible!important;text-overflow:clip!important;line-height:1.2!important;
+    max-width:100%!important;width:auto!important;height:auto!important;clip:auto!important;
+    clip-path:none!important;transform:none!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry):is(.active,[aria-current=page]){
+    color:#fff!important;background:#0d61cb!important
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > .ac-sidebar-entry:not(.hidden){
+    color:#fff!important;background:#a80863!important
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry):is(.hidden,[hidden],[aria-hidden=true]){display:none!important}
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar #viewRoleBox.hidden{display:none!important}
+  html body.or-ui-v501.or363-navigation #appView .main>.hero{background:#123b73!important;border-radius:10px!important}
+  html body.or-ui-v501.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs)>button{
+    border-radius:8px!important;font-weight:700!important;letter-spacing:normal!important;
+  }
+  body.or-ui-commercial main>nav>a.btn .or501-icon{display:inline-grid;place-items:center;flex:0 0 17px;width:17px;height:17px;color:inherit}
+  body.or-ui-commercial main>nav>a.btn .or501-icon svg{width:17px;height:17px;stroke:currentColor;fill:none}
+  body.or-ui-commercial main>nav>a.btn{gap:6px;font-size:13px;min-height:44px}
+  body.or-ui-commercial main>nav:not([aria-label="Línea"]){
+    flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:thin;
+  }
+  body.or-ui-commercial main>nav>a.btn{scroll-snap-align:start}
+  body.or-ui-commercial main>nav::-webkit-scrollbar{height:6px}
+  body.or-ui-commercial main>nav::-webkit-scrollbar-thumb{background:#a7c2dc;border-radius:10px}
+}
+@media screen and (min-width:901px){
+  html body.or-ui-v501.or363-navigation #appView .shell{grid-template-columns:98px minmax(0,1fr)!important}
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar{
+    width:98px!important;min-width:98px!important;max-width:98px!important;
+    height:100vh!important;height:100dvh!important;overflow-y:auto!important;
+    padding:10px 6px!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry):not(.hidden):not([hidden]):not([aria-hidden=true]){
+    display:flex!important;flex-direction:column!important;justify-content:center!important;
+    min-height:56px!important;height:auto!important;padding:7px 3px!important;
+    text-align:center!important;font-size:0!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry) > :is(.v176-nav-label,.or501-label){
+    font-size:11px!important;font-weight:700!important;text-align:center!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell:has(>#sidebar.or363-sidebar-open){grid-template-columns:246px minmax(0,1fr)!important}
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar.or363-sidebar-open{
+    width:246px!important;min-width:246px!important;max-width:246px!important;
+    box-shadow:none!important;padding:10px!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar.or363-sidebar-open > :is(.nav,.ac-sidebar-entry):not(.hidden):not([hidden]):not([aria-hidden=true]){
+    flex-direction:row!important;justify-content:flex-start!important;min-height:46px!important;
+    padding:9px 10px!important;gap:10px!important;text-align:left!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar.or363-sidebar-open > :is(.nav,.ac-sidebar-entry) > :is(.v176-nav-label,.or501-label){
+    font-size:14px!important;flex:1 1 auto!important;text-align:left!important;
+  }
+}
+@media screen and (max-width:900px){
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry) > :is(.v176-nav-label,.or501-label){
+    font-size:15px!important;font-weight:650!important;text-align:left!important;flex:1 1 auto!important;
+  }
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > :is(.nav,.ac-sidebar-entry):not(.hidden):not([hidden]):not([aria-hidden=true]){
+    flex-direction:row!important;justify-content:flex-start!important;gap:11px!important;
+  }
+}
+@media screen {
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > .nav:has(>.or-icon)>.or501-icon{display:none!important}
+  html body.or-ui-v501.or363-navigation #appView .shell>#sidebar > .nav:has(>.v176-nav-label)>.or501-label{display:none!important}
+}
