@@ -196,7 +196,7 @@ def build(db,d,a,b,r,where,args,previous):
             summary=week_line(None,"TOTAL GENERAL",c,o,i,goal,div(goal,global_goal),c[0])
             # Keep the global summary, without repeating the ranked stores.
             grand=table("TOTAL GENERAL",heads_week.copy(),kinds_week.copy(),[([None,"TOTAL"]+summary[2:],"total")],sem=(5,6,7,8,11),ddi=(14,))
-            grand.update(lenceria_original=True,calcetas_style=True,center=True,weekly_compact_footer=True,weekly_full_totals=True)
+            grand.update(lenceria_original=True,calcetas_style=True,center=True,weekly_compact_footer=True,weekly_full_totals=True,omit_pdf=True)
             weekly_header(grand,"TOTAL GENERAL",summary,"META DEL "+shown_period,b)
             grand["weekly_header"]["month"]=shown_period+" · VTA"
             sections.append(grand)
@@ -978,6 +978,9 @@ def render_blocks(t,tag,show_header=True):
 def pdf(t,tag):
     from reportlab.pdfgen import canvas
     from reportlab.lib.pagesizes import A4,A3,landscape
+    # Exclude only sections marked for the PDF; HTML and PNG continue to use the original report.
+    if t.get("sections"):
+        t=dict(t,sections=[section for section in t["sections"] if not section.get("omit_pdf")])
     # Compact tables already carry their name and period; do not repeat them in the PDF.
     blocks=render_blocks(t,tag,show_header=not t.get("weekly_compact_footer"))
     w=max(geo[1] for _,geo,_,_ in blocks);h=sum(geo[2] for _,geo,_,_ in blocks)

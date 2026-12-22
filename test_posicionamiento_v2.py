@@ -127,6 +127,18 @@ class SameDayReports(unittest.TestCase):
             pdf(c,"Prueba")
             self.assertTrue(draw.call_args.args[4])
 
+    def test_v2_pdf_omits_only_grand_total(self):
+        t=self.report("posicionamiento_v2",store="TODAS")
+        with patch("reportes_privados_recortes._draw_pdf",wraps=__import__("reportes_privados_recortes")._draw_pdf) as draw:
+            doc=pdf(t,"Prueba")
+            self.assertIn(b"/Count 1",doc)
+            self.assertEqual([call.args[1]["weekly_header"]["name"] for call in draw.call_args_list],list(ORDER))
+            self.assertEqual([len(call.args[1]["rows"]) for call in draw.call_args_list],[18]*7)
+            self.assertEqual([call.args[5] for call in draw.call_args_list],[False]*6+[True])
+        self.assertEqual(len(t["sections"]),8)
+        self.assertIn("TOTAL GENERAL",html(t,"Prueba","",""))
+        self.assertEqual(len(render_blocks(t,"Prueba")),8)
+
     def test_missing_prior_is_not_a_false_comparison(self):
         self.db.execute("DELETE FROM v WHERE fecha='2025-12-04' AND familia='OTROS'")
         for r in ("posicionamiento_v2","calcetas"):
