@@ -1,0 +1,57 @@
+/* V503: original desktop tables on phones/tablets, with a fit-to-width sheet view and readable original-size mode. Desktop and print are not changed. */
+.or503-sheet-tools{display:none}
+@media screen and (max-width:900px){
+  html body.or-ui-v501 #appView #page-operativo .or503-sheet-tools{
+    display:flex!important;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0 5px;min-width:0;max-width:100%;color:#173b70
+  }
+  html body.or-ui-v501 #appView #page-operativo .or503-sheet-tools button{
+    min-height:44px!important;padding:7px 11px!important;font-size:12px!important;line-height:1.2!important;
+    border:1px solid #cbd9e8!important;background:#fff!important;color:#173b70!important;border-radius:7px!important;
+    font-weight:650!important;white-space:normal!important;box-shadow:none!important
+  }
+  html body.or-ui-v501 #appView #page-operativo .or503-sheet-tools button[aria-pressed="true"]{background:#164d85!important;color:white!important;border-color:#164d85!important}
+  .or503-sheet-tools .or503-hint{font-size:11px;line-height:1.3;color:#57718e;flex:1 1 100%;margin:0}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet){
+    display:block!important;position:relative!important;width:100%!important;max-width:100%!important;min-width:0!important;
+    max-height:none!important;height:auto!important;overflow-x:auto!important;overflow-y:hidden!important;
+    overscroll-behavior-x:contain!important;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom!important;
+    scrollbar-width:auto!important;box-sizing:border-box!important
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)::-webkit-scrollbar{display:block!important;height:8px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)::-webkit-scrollbar-thumb{background:#9eafc1;border-radius:5px}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table{
+    display:table!important;table-layout:auto!important;width:max-content!important;min-width:var(--or503-table-width,1120px)!important;max-width:none!important;
+    margin:0!important;border-collapse:separate!important;border-spacing:0!important;
+    transform:none!important;transform-origin:top left!important;font-variant-numeric:tabular-nums!important
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table :is(th,td){
+    position:static!important;inset:auto!important;z-index:auto!important;
+    width:auto!important;min-width:80px!important;max-width:none!important;
+    padding:6px 7px!important;box-sizing:border-box!important;overflow:visible!important;text-overflow:clip!important;
+    font-size:12px!important;line-height:1.25!important;white-space:nowrap!important;
+    word-break:normal!important;overflow-wrap:normal!important;box-shadow:none!important
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table th{white-space:normal!important;vertical-align:middle!important}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):first-child:not([colspan]){min-width:43px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):nth-child(2):not([colspan]){min-width:125px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table :is(th,td)[colspan]{min-width:0!important}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table th.or-group-overlay-cell-v442{position:relative!important;padding:0!important;min-width:0!important;overflow:hidden!important}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table .or-group-band-v442{position:absolute!important;white-space:nowrap!important;overflow:hidden!important}
+  /* Keep entire sheet in view without changing its internal column widths. */
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)[data-or503-mode="fit"][data-or503-ready="1"]{
+    height:var(--or503-fit-height)!important;overflow:hidden!important;touch-action:pan-y pinch-zoom!important
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)[data-or503-mode="fit"][data-or503-ready="1"] > table{
+    transform:scale(var(--or503-scale,1))!important
+  }
+  html body.or-ui-v501 #appView #page-operativo :is(.or448-table-card,.or448-summary,.cm-range-table-wrap){min-width:0!important;max-width:100%!important}
+  /* Tabs retain their normal desktop labels; scroll rather than break words. */
+  html body.or-ui-v501 #appView :is(#operativoNav,#analysisNav,#v200OperationTabs)>button{
+    flex:0 0 auto!important;min-width:112px!important;max-width:none!important;width:auto!important;
+    padding:9px 12px!important;min-height:58px!important;white-space:normal!important;word-break:normal!important;overflow-wrap:normal!important
+  }
+  html body.or-ui-v501 #appView :is(#operativoNav,#analysisNav,#v200OperationTabs)>button *{word-break:normal!important;overflow-wrap:normal!important}
+  html body.or-ui-v501 #appView .or-ui-rail-help{gap:5px!important;font-size:11px!important;margin:2px 0!important}
+  html body.or-ui-v501 #appView .or-ui-rail-help button{min-width:44px!important;min-height:44px!important}
+}
+@media print{.or503-sheet-tools{display:none!important}}
