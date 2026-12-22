@@ -37,13 +37,13 @@ function weekStart(key){
 }
 function lastFourWeeks(key,today=todayMX()){
  const anchor=weekStart(key),now=new Date(today+'T00:00:00Z');if(!anchor||anchor>now)return [];
- return [3,2,1,0].map(i=>{
+ return [0,1,2,3].map(i=>{
   const start=new Date(anchor.getTime()-i*7*dayMS),end=new Date(start.getTime()+6*dayMS);
   const current=start<=now&&now<=end;
   return {key:weekKey(start),start:dateText(start),end:dateText(current?now:end),current};
  });
 }
-const weekLabel=w=>'Semana '+w.key.slice(-2)+' / '+w.key.slice(0,4)+' · '+w.start.split('-').reverse().join('/')+' al '+w.end.split('-').reverse().join('/')+(w.current?' · En curso':'');
+const weekLabel=w=>'Semana '+w.key.slice(-2)+' / '+w.key.slice(0,4)+' · '+w.start.split('-').reverse().join('/')+' al '+w.end.split('-').reverse().join('/')+(w.current?' · SEMANA EN CURSO':'');
 const selectedWeek=()=>{const value=String(q('#operPeriodSelect')?.value||'').replace(/-S(?=\d{2}$)/i,'-W');return weekStart(value)?value:weekKey(new Date(todayMX()+'T00:00:00Z'));};
 const months=()=>{
  const meta=typeof OPSDATA!=='undefined'?OPSDATA:null;
@@ -87,7 +87,7 @@ function install(){
  const label=mode==='weekly'?'Resumen semanal por tiendas':mode==='monthly'?'Resumen mensual por tiendas':'Reporte anual por periodo';
  const instructions=controls.querySelector('.cm-range-head span');
  const weeks=mode==='weekly'?lastFourWeeks(week):[];
- const description=mode==='weekly'?(weeks.length?'Últimas 4 semanas: '+weeks[0].key+' a '+weeks.at(-1).key+' · según la semana seleccionada':'Selecciona una semana ISO válida.'):'Selecciona el inicio y el cierre del periodo';
+ const description=mode==='weekly'?(weeks.length?'Últimas 4 semanas: '+weeks.at(-1).key+' a '+weeks[0].key+' · según la semana seleccionada':'Selecciona una semana ISO válida.'):'Selecciona el inicio y el cierre del periodo';
  if(instructions.textContent!==description)instructions.textContent=description;
  const head=controls.querySelector('.cm-range-head b');if(head.textContent!==label)head.textContent=label;
  const source=q('#operPeriodSelect');
@@ -114,7 +114,7 @@ function panel(){let p=q('#cmMonthlyRangeResult');if(!p){p=document.createElemen
 async function run(mode){
  if(centerMode()!==mode)return;
  const weekly=mode==='weekly',weeks=weekly?lastFourWeeks(selectedWeek()):[];
- const start=weekly?weeks[0]?.key:q('#cmRangeStart')?.value,end=weekly?weeks.at(-1)?.key:q('#cmRangeEnd')?.value;if(!start||!end)return;
+ const start=weekly?weeks.at(-1)?.key:q('#cmRangeStart')?.value,end=weekly?weeks[0]?.key:q('#cmRangeEnd')?.value;if(!start||!end)return;
  const p=panel();p.innerHTML='<p class="cm-range-loading">Consultando '+(weekly?'las cuatro semanas':'los meses seleccionados')+'…</p>';
  const store=q('#operStoreSelect')?.value||'Compañía';
  try{
