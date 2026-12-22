@@ -91,7 +91,9 @@ CSS="""*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;color:#1
 @media print{header,nav,form,button,.no-print{display:none!important}.scroll{max-height:none}body{background:white}}"""
 def e(v):return escape(str(v),quote=True)
 def html(title,body):
-    return HTMLResponse('<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'+e(title)+'</title><style>'+CSS+'</style><header><div><b>PRICE SHOES</b><br>Operaciones Ropa</div><a href="/menu">Menú principal</a></header><main>'+body+'</main><script src="/static/pwa_install.js"></script></html>',headers=HEADERS)
+    area_menu=title=="Seleccionar área"
+    brand='<div class="or-ui-brand"><img src="/static/price_shoes_white.svg?v=403" alt="Price Shoes"><div><b>Operaciones Ropa</b><small>'+('Áreas de trabajo' if area_menu else 'Reportes comerciales')+'</small></div></div>'
+    return HTMLResponse('<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#123b73"><title>'+e(title)+'</title><style>'+CSS+'</style><link rel="stylesheet" href="/static/ui_responsive_v500.css?v=1"></head><body class="or-ui-commercial'+(' or-ui-area-menu' if area_menu else '')+'"><header>'+brand+('' if area_menu else '<a class="or-ui-menu-link" href="/menu">Menú principal</a>')+'</header><main>'+body+'</main><script src="/static/pwa_install.js"></script><script defer src="/static/ui_responsive_v500.js?v=1"></script></body></html>',headers=HEADERS)
 def write_block(u):
     if u.get("must_change_password"):return "Actualiza tu contraseña"
     if u.get("view_role") or u.get("real_role",u["role"])!=u["role"]:return "Vista temporal activa. Vuelve a tu rol real desde Operativo."
@@ -114,7 +116,7 @@ def menu(m,request):
     if not u or u.get("must_change_password"):return RedirectResponse("/?area=operativo",status_code=303,headers=HEADERS)
     m.require_user(request)
     if u["role"] not in READ:return RedirectResponse("/?area=operativo",status_code=303,headers=HEADERS)
-    return html("Seleccionar área",'<h1>Selecciona tu área de trabajo</h1><p>Bienvenido, '+e(u["username"])+'</p><div class=grid><section class="panel hero"><h2>OPERATIVO</h2><p>Cambios y Muertos · Operación · Productividad · Recorridos · Análisis Comercial · Bonos · Checklist</p><a class="btn primary" href="/?area=operativo">Entrar a Operativo</a></section><section class="panel hero"><h2>REPORTES</h2><p>Centro Ejecutivo · Posicionamiento OL · Lencería Ropa · Calcetas OL · Disney Ropa/OL · Básicos Ropa · Levi’s Ropa · Proyecciones Ropa/OL</p><a class="btn primary" href="/reportes-comerciales">Entrar a Reportes</a></section></div>')
+    return html("Seleccionar área",'<h1>Selecciona tu área de trabajo</h1><p>Bienvenido, '+e(u["username"])+'</p><div class="grid or-ui-area-grid"><section class="panel hero"><h2>Operativo</h2><p>Cambios y Muertos · Operación · Productividad · Recorridos · Análisis Comercial · Bonos · Checklist</p><a class="btn primary" href="/?area=operativo">Entrar a Operativo</a></section><section class="panel hero"><h2>Reportes</h2><p>Centro Ejecutivo · Posicionamiento OL · Lencería Ropa · Calcetas OL · Disney Ropa/OL · Básicos Ropa · Levi’s Ropa · Proyecciones Ropa/OL</p><a class="btn primary" href="/reportes-comerciales">Entrar a Reportes</a></section></div>')
 def open_db(path):
     return sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)
 def validate_date(v):
