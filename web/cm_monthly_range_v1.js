@@ -44,7 +44,7 @@ function lastFourWeeks(key,today=todayMX()){
  });
 }
 const weekLabel=w=>'Semana '+w.key.slice(-2)+' / '+w.key.slice(0,4)+' · '+w.start.split('-').reverse().join('/')+' al '+w.end.split('-').reverse().join('/')+(w.current?' · En curso':'');
-const selectedWeek=()=>{const value=q('#operPeriodSelect')?.value;return weekStart(value)?value:weekKey(new Date(todayMX()+'T00:00:00Z'));};
+const selectedWeek=()=>{const value=String(q('#operPeriodSelect')?.value||'').replace(/-S(?=\d{2}$)/i,'-W');return weekStart(value)?value:weekKey(new Date(todayMX()+'T00:00:00Z'));};
 const months=()=>{
  const meta=typeof OPSDATA!=='undefined'?OPSDATA:null;
  const source=q('#operPeriodSelect');

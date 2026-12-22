@@ -394,7 +394,7 @@ html body #operativoPeriodBar #operPeriodModeWrap{display:none!important}
       const weeks=meta.available_weeks||meta.weeks||[];
       if(active().view==='Centro Ejecutivo'){
         const current=currentMexicoWeek();
-        return newestFirst([...weeks,current]).filter(w=>w<=current);
+        return newestFirst([...weeks,current].map(w=>String(w).replace(/-S(?=\d{2}$)/i,'-W'))).filter(w=>w<=current);
       }
       return newestFirst(weeks);
     }

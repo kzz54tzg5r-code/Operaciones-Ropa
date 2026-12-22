@@ -568,7 +568,7 @@ body.v238-module-operativo #operPeriodMode{
   }
   function listFor(meta,mode){
     if(mode==='day')return [...(meta?.available_dates||[])];
-    if(mode==='week'){const current=currentMexicoWeek();return [...new Set([...(meta?.available_weeks||[]),current])].filter(w=>w<=current).sort();}
+    if(mode==='week'){const current=currentMexicoWeek();return [...new Set([...(meta?.available_weeks||[]),current].map(w=>String(w).replace(/-S(?=\d{2}$)/i,'-W')))].filter(w=>w<=current).sort();}
     if(mode==='month')return [...(meta?.available_months||[])];
     return yearsFrom(meta||{});
   }
