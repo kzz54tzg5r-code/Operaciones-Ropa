@@ -35,5 +35,14 @@ def read(m,kind,period,start,end,result,fifo):
             legacy[st]+=max(float(r.get("dev_pzs") or 0),0)
     for (day,st),dev in fresh.items():new[st]+=max(dev,0)
     delta={st:new[st]-legacy[st] for st in new}
-    mismatch=any(abs(max(v,0)-before[k])>.001 for k,v in fresh.items())
-    return dict(delta=delta,days=sorted({day for day,_ in fresh}),dev=sum(new.values()),mismatch=mismatch,covered=len(fresh))
+    # Informar por tienda las diferencias, sin sustituir ni editar el FIFO.
+    mismatches=defaultdict(list)
+    covered_days=defaultdict(list)
+    for (day,st),dev in fresh.items():
+        covered_days[st].append(day)
+        if abs(max(dev,0)-before[day,st])>.001:
+            mismatches[st].append(day)
+    return dict(delta=delta,days=sorted({day for day,_ in fresh}),dev=sum(new.values()),
+                mismatch=bool(mismatches),covered=len(fresh),
+                covered_by_store={st:sorted(days) for st,days in covered_days.items()},
+                mismatch_by_store={st:sorted(days) for st,days in mismatches.items()})
