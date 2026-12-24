@@ -123,7 +123,7 @@ def validate_date(v):
     if not isinstance(v,str) or date.fromisoformat(v).isoformat()!=v:raise ValueError("Fecha inválida")
     return v
 def import_package(source,dest,username,replace,fuente='agregado'):
-    if fuente not in ('agregado','ventas','metas','existencias'):raise ValueError('Fuente desconocida')
+    if fuente not in ('agregado','ventas','metas','existencias','recuperacion'):raise ValueError('Fuente desconocida')
     if fuente=="agregado" and dest.exists() and not replace:raise ValueError("Ya existe una carga; autoriza su sustitución")
     free=shutil.disk_usage(dest.parent).free
     if free<RESERVE+100*1024*1024:raise ValueError("Espacio insuficiente: se protege el histórico operativo (reserva 200 MB)")
@@ -177,6 +177,10 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                 db.execute("INSERT INTO "+k+" VALUES("+",".join("?" for _ in values)+")",values)
                 if sum(counts.values())%5000==0 and shutil.disk_usage(dest.parent).free<RESERVE:raise ValueError("Reserva de disco insuficiente")
             if not done:raise ValueError("Paquete incompleto")
+            from reportes_recuperacion_fifo import KEY as fifo_key,validate as validate_fifo,merge as merge_fifo,supplement
+            if fuente=="recuperacion":
+                return supplement(dest,db,meta,username)
+            fifo_new,fifo_weeks=validate_fifo(meta,db) if fuente in ("ventas","agregado") else ({},set())
             from reportes_oferta_inventario import validate as validate_oferta,merge as merge_oferta,KEY as oferta_key
             oferta_scope=validate_oferta(meta,db,fuente)
             from reportes_basicos_modelo import validate as validate_basic,merge as merge_basic,KEY as basic_key
@@ -234,6 +238,8 @@ def import_package(source,dest,username,replace,fuente='agregado'):
                     meta[oferta_key]=merge_oferta(old,original,oferta_scope)
                 if chosen:
                     if chosen=="v":
+                        meta[fifo_key]=merge_fifo(old,fifo_new,fifo_weeks,db)
+                        meta_result["recuperacion_dias"]=len({d for d,s in fifo_new});meta_result["recuperacion_dev"]=sum(r[2] for r in fifo_new.values());meta_result["recuperacion_pzs"]=sum(r[3] for r in fifo_new.values())
                         meta[vero_key]=merge_vero(old,vero_obj,vero_scope)
                         incoming_missing=original.get("ventas_costo_no_disponible",[])
                         if not isinstance(incoming_missing,list) or any(not isinstance(d,str) or d not in vero_scope for d in incoming_missing):raise ValueError("Cobertura de Venta Costo no disponible inválida")

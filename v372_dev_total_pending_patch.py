@@ -321,10 +321,13 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
             if commercial_dev["mismatch"]:
                 meta["source_warning"]="DEV operativas enlazadas a ventas ROPA. Conversión y recuperación conservan el FIFO histórico; falta detalle por ID/color para los días nuevos o diferentes."
                 meta["conversion_pendiente_conciliacion"]=True
+        if commercial_dev and commercial_dev.get("verified_by_store") and not commercial_dev["mismatch"]:
+            meta["source_warning"]="Recuperación FIFO conciliada por ID/color de ventas ROPA. Importes estimados por ticket semanal o costo mayoreo; no equivalen a reembolsos contables."
+            meta["conversion_pendiente_conciliacion"]=False
         meta["fifo_restored_from_published_data"] = restored
         if restored:
             meta["source_ready"] = True
-            if not meta.get("conversion_pendiente_conciliacion"):meta["source_warning"] = ""
+            if not meta.get("conversion_pendiente_conciliacion") and not (commercial_dev or {}).get("verified_by_store"):meta["source_warning"] = ""
         elif rec_dev == 0 and unseen > 0 and not meta.get("conversion_pendiente_conciliacion"):
             meta["source_warning"] = (
                 "Existen DEV en el Excel publicado para el periodo, pero no se "
@@ -336,6 +339,7 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
     operational_by_store = {_key(row.get("store")): row for row in store_rows}
     covered_by = (commercial_dev or {}).get("covered_by_store", {})
     mismatch_by = (commercial_dev or {}).get("mismatch_by_store", {})
+    verified_by = (commercial_dev or {}).get("verified_by_store", {})
     from reportes_dev_enlace import key as commercial_key
     for row in recovery_rows:
         name = row.get("store")
@@ -351,10 +355,13 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
             meta.get("source_ready") and not meta.get("source_warning")
         ))
         dev = max(_number(op.get("dev_pzs", historical_dev)), 0.0) if known else None
-        recovery_known = known and not mismatched
+        verified=verified_by.get(st)
+        recovery_known = known and not mismatched and (verified is None or abs(verified[0]-dev)<=.001)
         fields = ("converted_pieces","conversion_pct","return_value","recovered_value",
                   "recovery_pct","pending_pieces","pending_value")
         display = {f: _number(row.get(f)) if recovery_known else None for f in fields}
+        if recovery_known and verified is not None:
+            display.update(converted_pieces=verified[1],return_value=verified[2],recovered_value=verified[3])
         display.update(dev_pzs=dev, fifo_dev_pzs=historical_dev,
                        fifo_converted_pieces=_number(row.get("converted_pieces")),
                        coverage_status="conciliado" if recovery_known else ("pendiente" if known else "sin_fuente"),
@@ -368,6 +375,8 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
             display["recovery_pct"] = recovered_value / val * 100 if val else None
             display["pending_pieces"] = max(dev-n,0)
             display["pending_value"] = max(val-recovered_value,0)
+            if verified is not None and verified[4]>0:
+                for f in ("return_value","recovered_value","recovery_pct","pending_value"):display[f]=None
         row["recovery_v505"] = display
     if restored:
         print(f"[V372-DEV] {kind}:{period} DEV recuperadas desde FIFO precalculado: {matched:.0f}; "
