@@ -43,7 +43,12 @@ def merge(old,new,scope,chosen):
 
 def read(db):
     row=db.execute("SELECT json FROM meta").fetchone()
-    return json.loads(row[0]).get(KEY,{}) if row else {}
+    if not row:return {}
+    meta=json.loads(row[0])
+    data=dict(meta.get(KEY,{}))
+    from reportes_basicos_diciembre25 import KEY as dec_key
+    if dec_key in meta:data[dec_key]=meta[dec_key]
+    return data
 
 def cuts(data):
     return sorted(set(data.get("i",{}).get("dates",[]))|({"2026-12-07"} if seed() else set()),reverse=True)

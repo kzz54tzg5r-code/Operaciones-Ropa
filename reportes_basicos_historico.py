@@ -40,6 +40,7 @@ def load():
 
 def build(a,b,shop,data=None,cut=""):
     from reportes_basicos_modelo import current
+    from reportes_basicos_diciembre25 import comparable
     data=data or {}
     from reportes_privados_recortes import table,total,growth
     end=date.fromisoformat(b)
@@ -58,14 +59,14 @@ def build(a,b,shop,data=None,cut=""):
     def summed(stores,original):
         return original if shop=="TODAS" else total([stores[n] for n in names],14)
     msg="Histórico mensual del Excel original; diciembre según Modelo. DDI = EX TOTAL / SUG 7. Inventario: "+(cut or "sin corte disponible")+". 14 modelos visibles; 17 tiendas."
-    rows=[];details=[];summaries=[];coverage=set()
+    rows=[];details=[];summaries=[];coverage=set();prior_covered=set()
     for code,label in MODELS:
         stores,prior,original=history[code]
         model_rows={}
-        inv_rows=[]
+        inv_rows=[];model_days=set()
         for n in names:
             dec,days,inv=current(data,2026,12,code,n,cut)
-            if count==8:coverage.update(days)
+            if count==8:coverage.update(days);model_days.update(days)
             v=extract(stores[n])
             if count==8:v[-2:]=dec
             model_rows[n]=(v,inv);inv_rows.append(inv[:2])
@@ -80,10 +81,13 @@ def build(a,b,shop,data=None,cut=""):
         for rank,n in enumerate(ordered,1):
             v,inv=model_rows[n];detail.append(([rank,n,*v,*sum_pair(v),*inv],""))
         detail.append(([None,"TOTAL 2026",*sums,*sum_pair(sums),*stock],"grand"))
-        if shop=="TODAS":
-            old=extract(prior)
+        if shop=="TODAS" or count==8:
+            old=extract(prior) if shop=="TODAS" else [None,None]*count
+            if count==8:
+                old[-2:]=comparable(data,model_days,code,names)
+                if all(v is not None for v in old[-2:]):prior_covered.add(code)
             detail.append(([None,"TOTAL 2025",*old,*sum_pair(old),None,None,None],"total"))
-            v=[None if not old[i] else f"{growth(sums[i],old[i]):.1%}" if sums[i] is not None else None for i in range(len(sums))]
+            v=[None if not old[i] or sums[i] is None else f"{growth(sums[i],old[i]):.1%}" for i in range(len(sums))]
             oldpair=sum_pair(old);newpair=sum_pair([sums[i] if old[i] is not None else None for i in range(len(sums))])
             v.extend([f"{growth(newpair[j],oldpair[j]):.1%}" if oldpair[j] and newpair[j] is not None else None for j in range(2)])
             detail.append(([None,"% VAR",*v,None,None,None],"variation"))
@@ -93,5 +97,8 @@ def build(a,b,shop,data=None,cut=""):
     rows.append((["TOTAL",*sums,*sum_pair(sums),ex,sug,ex/sug if ex is not None and sug and sug>0 else None],"grand"))
     t=table("BÁSICOS OTOÑO · RESUMEN POR MODELO",["MODELO"]+headers+["EX TOTAL","SUG 7","DDI"],["t"]+["$","n"]*pairs+["n","n","n"],rows,[("",1)]+bands+[("INVENTARIO",3)],black=True,ddi=(len(headers)+3,))
     suffix=(" Diciembre: "+str(len(coverage))+" días disponibles hasta "+max(coverage)+".") if coverage else (" Diciembre sin datos por modelo." if count==8 else "")
+    if count==8 and coverage:
+        if len(prior_covered)==len(MODELS):suffix+=" Comparativo diciembre 2025: mismos días. % VAR total compara únicamente periodos con dato 2025."
+        else:suffix+=" Diciembre 2025: "+str(len(prior_covered))+" de 14 modelos con comparativo disponible; — = sin detalle comparable."
     for tab in [t,*details]:tab["note"]=msg+suffix;tab["center"]=True
     return [t,*details]
