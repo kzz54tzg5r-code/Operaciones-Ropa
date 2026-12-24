@@ -2469,12 +2469,28 @@ function fmtMoneyThousandsCell(value){
   return '$'+Math.round(amount/1000).toLocaleString('es-MX');
 }
 function recoveryTable(rows){
-  const ordered=[...(rows||[])].sort((a,b)=>
+  const view=(rows||[]).map(r=>({...r,...(r.recovery_v505||{})}));
+  const present=v=>v!=null && Number.isFinite(Number(v));
+  const n=v=>present(v)?fmt(v):'Sin dato';
+  const m=v=>present(v)?fmtMoneyThousandsCell(v):'Sin dato';
+  const pc=v=>present(v)?pct(v):'Sin dato';
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const ordered=view.sort((a,b)=>
+    Number(present(b.conversion_pct))-Number(present(a.conversion_pct)) ||
     Number(b.conversion_pct||0)-Number(a.conversion_pct||0) ||
-    Number(b.recovery_pct||0)-Number(a.recovery_pct||0)
-  );
-  return `<div class="tablewrap"><table class="table"><thead><tr><th>#</th><th>Tienda</th><th>Dev Pzs</th><th>Pzas recuperadas</th><th>Conversión</th><th>Valor DEV (miles $)</th><th>Recup. (miles $)</th><th>Recup. %</th><th>Pend. Pzs</th><th>Pend. (miles $)</th></tr></thead><tbody>
-  ${ordered.map((r,i)=>`<tr class=""><td><b>#${i+1}</b></td><td><b>${r.store}</b></td><td>${fmt(r.dev_pzs)}</td><td>${fmt(r.converted_pieces)}</td><td><b>${pct(r.conversion_pct)}</b></td><td>${fmtMoneyThousandsCell(r.return_value)}</td><td>${fmtMoneyThousandsCell(r.recovered_value)}</td><td>${pct(r.recovery_pct)}</td><td>${fmt(r.pending_pieces)}</td><td>${fmtMoneyThousandsCell(r.pending_value)}</td></tr>`).join('')}</tbody></table></div>`;
+    Number(b.dev_pzs||0)-Number(a.dev_pzs||0));
+  if(!ordered.length)return '<div class="infoempty">Sin datos para el periodo consultado.</div>';
+  const sum=f=>ordered.every(r=>present(r[f]))?ordered.reduce((t,r)=>t+Number(r[f]),0):null;
+  const dev=sum('dev_pzs'),converted=sum('converted_pieces'),value=sum('return_value'),recovered=sum('recovered_value');
+  const ratio=(a,b)=>present(a)&&present(b)&&b>0?a/b*100:null;
+  const pending=ordered.filter(r=>r.coverage_status==='pendiente').length;
+  const missing=ordered.filter(r=>r.coverage_status==='sin_fuente').length;
+  const last=ordered.map(r=>r.commercial_last_day||'').sort().pop();
+  const label=ordered.length===1?'TOTAL TIENDA':'TOTAL '+(ordered.length===17?'COMPAÑÍA':'CONSULTADO');
+  const note=(pending||missing)?'<div class="note" style="margin:4px 0 8px">DEV: base comercial cuando está disponible'+(last?' (corte '+esc(last)+')':'')+'. Sin dato: recuperación no verificable por ID/color en el periodo'+(pending?' · '+pending+' tiendas pendientes de conciliación':'')+(missing?' · '+missing+' sin fuente confirmada':'')+'. El FIFO histórico se conserva completo.</div>':'';
+  return note+`<div class="tablewrap"><table class="table" data-recovery-v505="1"><thead><tr><th>#</th><th>Tienda</th><th>Dev Pzs</th><th>Pzas recuperadas</th><th>Conversión</th><th>Valor DEV (miles $)</th><th>Recup. (miles $)</th><th>Recup. %</th><th>Pend. Pzs</th><th>Pend. (miles $)</th></tr></thead><tbody>
+  ${ordered.map((r,i)=>`<tr><td><b>#${i+1}</b></td><td><b>${esc(r.store)}</b></td><td>${n(r.dev_pzs)}</td><td>${n(r.converted_pieces)}</td><td><b>${pc(r.conversion_pct)}</b></td><td>${m(r.return_value)}</td><td>${m(r.recovered_value)}</td><td>${pc(r.recovery_pct)}</td><td>${n(r.pending_pieces)}</td><td>${m(r.pending_value)}</td></tr>`).join('')}
+  <tr style="background:#dbe9f9;font-weight:700;border-top:2px solid #194b7d"><td></td><td>${label}</td><td>${n(dev)}</td><td>${n(converted)}</td><td>${pc(ratio(converted,dev))}</td><td>${m(value)}</td><td>${m(recovered)}</td><td>${pc(ratio(recovered,value))}</td><td>${n(sum('pending_pieces'))}</td><td>${m(sum('pending_value'))}</td></tr></tbody></table></div>`;
 }
 function recoveryStoreImpactTable(rows){
   const ordered=[...(rows||[])].filter(r=>Number(r.dev_pzs||0)>0||Number(r.converted_pieces||0)>0)
