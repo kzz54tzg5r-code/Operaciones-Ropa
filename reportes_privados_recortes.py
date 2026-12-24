@@ -282,8 +282,32 @@ def build(db,d,a,b,r,where,args,previous):
             def aggregate(data):return {("OTRAS LINEAS",):total(list(data.values()),len(next(iter(data.values()))))} if data else {}
             f24,f25,a24,a25,a26,ii=map(aggregate,(f24,f25,a24,a25,a26,ii))
         def val(data,g):return data.get((g,),(None,))[0]
-        def automatic_trend(rate):
-            return None if rate is None else max(-1.0,rate)
+        from reportes_proyeccion_combinada import combined_forecast,daily_weights,allocate
+        # Una consulta diaria por año y ámbito, en lugar de repetir consultas por sección.
+        day_rows={}
+        loaded={}
+        for yr in (y-2,y-1,y):
+            aa,zz=dates(yr)
+            if yr==y:zz=actual_end or aa
+            loaded[yr]={q[0] for q in db.execute("SELECT DISTINCT fecha FROM v WHERE familia=? AND fecha BETWEEN ? AND ?",(family,aa,zz))}
+            source=sales(aa,zz,["fecha",group_expr()]) if yr!=y or actual_end else {}
+            if family=="OTROS" and historic:
+                by_date=defaultdict(list)
+                for (dt,g),values in source.items():by_date[dt].append(values)
+                source={(dt,"OTRAS LINEAS"):total(values,4) for dt,values in by_date.items()}
+            day_rows[yr]=source
+        def observation(yr,dd,g):
+            if dd>monthrange(yr,mm)[1]:return None,None
+            dt=f"{yr}-{mm:02d}-{dd:02d}"
+            if yr==y and dd>day:return None,None
+            row=day_rows[yr].get((dt,g))
+            value,pieces=(row[0],row[1]) if row else ((0,0) if dt in loaded[yr] else (None,None))
+            hist=historic.get(g,{})
+            series=hist.get("daily24" if yr==y-2 else "daily25") if yr!=y else None
+            if series is not None and dd<=len(series):value=series[dd-1]
+            return value,pieces
+        def series(yr,g):return [observation(yr,dd,g)[0] for dd in range(1,monthrange(yr,mm)[1]+1)]
+        profiles={}
         total_target=d.get("proyeccion_total_pct")
         manual_variations=d.get("section_variations",{})
         sections={}
@@ -298,13 +322,18 @@ def build(db,d,a,b,r,where,args,previous):
                 v24=hist["total24"];v25=hist["total25"]
                 old24=sum(hist["daily24"][:day]) if day else None
                 old25=sum(hist["daily25"][:day]) if day else None
-            rate=growth(real,old25);factor=automatic_trend(rate)
-            proj=real+(v25-old25)*(1+factor) if None not in (real,v25,old25,factor) else real if day==month_days else None
+            rate=growth(real,old25)
+            current,prior,older=series(y,g),series(y-1,g),series(y-2,g)
+            proj,factors=combined_forecast(real,old25,v25,old24,v24,day,month_days,current,prior)
+            weights=daily_weights(y,mm,day,month_days,older,prior)
+            profiles[g]=(weights,factors)
+            if proj is not None and day<month_days and proj>real and not allocate(proj-real,weights):
+                proj=None
             goal=historic.get(g,{}).get("meta") if historic else None
             if day==month_days and real is not None:proj=real
             # El porcentaje editable corresponde al cierre del mes completo, no a los días pendientes.
             minimum=max(-100,(real/v25-1)*100) if v25 and v25>0 and real is not None else None
-            editable=bool(0<day<month_days and minimum is not None and minimum<=1000 and old25 is not None and v25>old25)
+            editable=bool(0<day<month_days and minimum is not None and minimum<=1000 and old25 is not None and v25>old25 and any(w is not None and w>0 for w in weights.values()))
             manual=manual_variations.get(g)
             sections[g]=dict(group=g,automatic=growth(proj,v25),manual=manual if editable else None,minimum=minimum,editable=editable)
             if manual is not None and editable:
@@ -318,6 +347,7 @@ def build(db,d,a,b,r,where,args,previous):
         historical_total=sum(r[2] for r,_ in rows) if rows and all(r[2] is not None for r,_ in rows) else None
         actual_total=sum(r[6] for r,_ in rows) if rows and all(r[6] is not None for r,_ in rows) else None
         d["projection_total_min"]=growth(actual_total,historical_total)*100 if historical_total and actual_total is not None else None
+        d["projection_total_editable"]=bool(d["projection_total_min"] is not None and any(v["editable"] for v in sections.values()))
         distributed=set()
         if total_target is not None:
             if historical_total is None or historical_total<=0 or actual_total is None:
@@ -367,60 +397,40 @@ def build(db,d,a,b,r,where,args,previous):
         rate_precision=max(1,min(8,-Decimal(str(total_target)).normalize().as_tuple().exponent)) if total_target is not None else 1
         rate_format="%" if rate_precision==1 else "%"+str(rate_precision)
         summary=table("RESUMEN · PROYECCIONES",heads,["t","$","$","$","$","$","$","%","%","%","$",rate_format,"%","n","n","n"],rows,bands=(("",1),("VENTA ACUMULADA",2),("META",1),("VENTA AL DÍA QUE VAMOS",3),("",3),("PROYECCIÓN",3),("EXISTENCIA",3)),sem=(7,8,9,11,12),ddi=(15,),yellow=(10,))
-        summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; cierre según tendencia real por sección."
+        summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+"; proyección combinada: 7 días 35%, 14 días 25%, acumulado 20%, participación histórica 2024/25 20%. Los pesos se redistribuyen si falta un factor válido."
         if total_target is not None:
-            summary["note"]="Venta real al corte "+str(actual_end or "sin datos")+f"; objetivo TOTAL CC {total_target:g}% vs 2025, distribuido según la tendencia de las secciones."
+            summary["note"]+=f" Objetivo TOTAL CC {total_target:g}% vs año anterior, distribuido por pronóstico combinado de las secciones."
             if any(section["manual"] is not None for section in d["projection_sections"]):summary["note"]+=" Se respetan ajustes manuales."
         elif any(section["manual"] is not None for section in d["projection_sections"]):
             summary["note"]+=" Proy vs 25 % manual = crecimiento del mes completo."
         summary["note"]+=" — sin fuente histórica o meta homologada."
+        low_stock=[r[0] for r,k in rows if not k and r[15] is not None and r[15]<month_days-day]
+        if day and day<month_days and low_stock:summary["note"]+=" Alerta: DDI inferior a días pendientes en "+", ".join(low_stock)+"; indicador global, no límite de venta."
         summary["note"]+=" DDI = EX / SUG 7 sin redondear; corte provisional."
         summary["center"]=True;summary["projection_summary"]=True
         daily=[]
         for g in groups:
             rr=[]
-            projected_days=[]
-            hist=historic.get(g,{})
-            actual=val(a26,g);base=sum(hist["daily25"][:day]) if hist and day else val(a25,g)
-            factor=automatic_trend(growth(actual,base))
+            actual=val(a26,g)
             manual=sections[g]["manual"]
-            redistribute=manual is not None or g in distributed
-            future_weights={}
-            for dd in range(1,monthrange(y,mm)[1]+1):
+            weights,factors=profiles[g]
+            projected_total=next(row[10] for row,kind in rows if not kind and row[0]==g)
+            projected=allocate(max(0,projected_total-actual),weights) if projected_total is not None and actual is not None and day<month_days else {}
+            if projected_total is not None and actual is not None and projected_total>actual and not projected:
+                raise ValueError(f"{g}: histórico diario insuficiente para distribuir la proyección.")
+            for dd in range(1,month_days+1):
                 vals=[]
                 for yr in (y-2,y-1,y):
-                    aa,zz=dates(yr)
                     dt=f"{yr}-{mm:02d}-{dd:02d}" if dd<=monthrange(yr,mm)[1] else None
-                    data=sales(dt,dt,keys) if dt else {}
-                    if family=="OTROS" and historic:data=aggregate(data)
-                    row=data.get((g,));amount=row[0] if row else None;pieces=row[1] if row else None
-                    if hist and yr in (y-2,y-1):amount=hist["daily24" if yr==y-2 else "daily25"][dd-1]
-                    if yr==y and dd>day:
-                        oldday=f"{y-1}-{mm:02d}-{dd:02d}" if dd<=monthrange(y-1,mm)[1] else None
-                        oldrows=sales(oldday,oldday,keys) if oldday else {}
-                        if family=="OTROS" and historic:oldrows=aggregate(oldrows)
-                        oldrow=oldrows.get((g,));prior=hist["daily25"][dd-1] if hist else oldrow[0] if oldrow else None
-                        if redistribute and prior is not None:
-                            future_weights[dd-1]=prior
-                        amount=prior*(1+factor) if prior is not None and factor is not None and day and actual is not None else None;pieces=None
-                        if amount is not None:projected_days.append(dd-1)
+                    amount,pieces=observation(yr,dd,g)
+                    if yr==y and dd>day:amount=projected.get(dd);pieces=None
                     vals.extend([dt,pieces,amount])
-                rr.append((vals,"projection" if dd-1 in projected_days else ""))
-            if redistribute:
-                # Distribución del importe pendiente según el histórico diario, conservando el cierre elegido.
-                projected_total=next(row[10] for row,kind in rows if not kind and row[0]==g)
-                remaining=max(0,projected_total-actual)
-                weights=sum(future_weights.values())
-                if weights<=0 and remaining>0:raise ValueError(f"{g}: histórico diario insuficiente para distribuir la proyección.")
-
-                for index in range(day,month_days):
-                    values,_=rr[index]
-                    weight=future_weights.get(index)
-                    values[8]=remaining*weight/weights if weight is not None and weights>0 else 0.0 if remaining==0 else None
-                    rr[index]=(values,"projection" if weight is not None else "")
+                rr.append((vals,"projection" if dd in projected else ""))
             dt=table("VER DETALLE · "+g,["DÍA","PZAS","VENTA $"]*3,["t","n","$"]*3,rr,[(str(y-2),3),(str(y-1),3),(str(y),3)])
-            rate_note=f"crecimiento de cierre manual {manual:g}% vs 2025" if manual is not None else f"distribución del objetivo total {total_target:g}%; cierre sección {sections[g]['automatic']:.1%}" if g in distributed else "tendencia ajustada "+(f"{factor:.1%}" if factor is not None else "sin datos")
-            dt["note"]="Morado: venta proyectada en pesos; "+rate_note+". Piezas futuras no estimadas; venta real conservada."
+            rate_note=f"crecimiento de cierre manual {manual:g}% vs año anterior" if manual is not None else f"distribución del objetivo total {total_target:g}%" if g in distributed else "pronóstico combinado"
+            factor_labels={7:"7 días",14:"14 días","month":"acumulado","history":"histórico"}
+            factors_note=", ".join(f"{factor_labels[k]}: {v-1:+.1%}" for k,v in factors.items())
+            dt["note"]="Morado: venta proyectada en pesos; "+rate_note+". Distribución diaria por fechas comerciales y día de semana del histórico 2024/25 cuando disponible. "+("Factores de venta pendiente: "+factors_note+". " if factors_note else "")+"Piezas futuras no estimadas; venta real conservada."
             daily.append(dt)
         return [summary,*daily,detail]
     if r=="disney":
@@ -891,7 +901,7 @@ def html(t,tag,links,tabs,projection_inputs=None,projection_form_id=None):
     if t.get("weekly_header"):out[0]+="<style>#rc-view .rc-matrix td,#rc-view .rc-matrix th{border:1px solid #111;color:#111}#rc-view .rc-matrix thead th{background:#fff;color:#111;white-space:normal;line-height:1.2}#rc-view .rc-matrix .weekly-title{padding:5px 2px;font-weight:bold}#rc-view .rc-matrix .weekly-summary{padding:6px 2px;font-weight:bold}#rc-view .rc-matrix .weekly-footer{text-align:left;font-size:18px;font-weight:bold;padding:4px 5px}</style>"
     if t.get("store_suffix"):out[0]+="<style>#rc-view .rc-matrix td:last-child,#rc-view .rc-matrix thead tr:last-child th:last-child{text-align:center;font-weight:bold;border-left:2px solid #19365c}#rc-view .rc-matrix td:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}#rc-view .rc-matrix thead th:last-child{position:sticky;right:0;z-index:2;background-clip:padding-box}</style>"
     if projection_inputs:
-        out.insert(1,'<p class="muted" style="margin:4px 0">Cambia <strong>Porcentaje total vs 25 (%)</strong> y pulsa Consultar para repartir el objetivo por tendencia y reiniciar los ajustes individuales. Después puedes fijar secciones en <strong>Proy vs 25 %</strong>: las demás se redistribuyen para mantener el total. Vacío = automático.</p>')
+        out.insert(1,'<p class="muted" style="margin:4px 0">Proyección combinada automática. Edita <strong>Proy vs 25 %</strong> en TOTAL CC o por sección y pulsa Aplicar proyección. El total se reparte según el pronóstico de las secciones no fijadas, respetando los ajustes manuales. Vacío = automático.</p>')
     # The existing toolbar and viewport apply to every table in the report.
     out.append('<div class=rc-viewport><div class=rc-scale>')
     if t.get("sections"):
@@ -936,7 +946,7 @@ def _html_matrix(t,widths,projection_inputs):
             span=f' rowspan="{spans[i]}"' if j==0 and i in spans else ''
             border_css="border-color:#666" if t.get("scorecard_excel") else "border-color:#111" if t.get("lenceria_original") else ""
             content=escape(fmt(v,f))
-            if projection_inputs and t.get("projection_summary") and not k and j==11:
+            if projection_inputs and t.get("projection_summary") and (not k or k=="grand") and j==11:
                 content=projection_inputs.get(r[0],content)
             cls="rc-text" if f=="t" else ""
             if t.get("scorecard_excel"):

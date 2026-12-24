@@ -309,6 +309,15 @@ def projection_total_control(d):
 
 def projection_section_controls(d):
     inputs={}
+    if d.get("projection_total_editable"):
+        target=d.get("proyeccion_total_pct");rate=d.get("projection_total_rate")
+        value="" if target is None else str(target)
+        hint="" if rate is None else f"{rate*100:.1f}"
+        minimum=max(-100,d["projection_total_min"])
+        title="Objetivo de cierre TOTAL CC vs año anterior. Vacío restaura el pronóstico combinado."
+        inputs["TOTAL CC"]=(f'<span class="rc-projection-input"><input type="number" form="{PROJECTION_FORM_ID}" '
+            f'name="proyeccion_total_pct" min="{minimum}" max="1000" step="any" inputmode="decimal" '
+            f'placeholder="{e(hint)}" value="{e(value)}" title="{e(title)}" aria-label="Proy vs 25 % TOTAL CC"><span aria-hidden="true">%</span></span>')
     for section in d.get("projection_sections",[]):
         if not section["editable"]:continue
         group=section["group"];rate=section["automatic"];manual=section["manual"]
@@ -472,7 +481,7 @@ def install(m,legacy_imports=False):
         if not dest.is_file():
             return html("Reportes",nav+'<h1>Reportes Comerciales</h1><p class=notice>Sin base publicada. No se muestran datos ficticios.</p><section class=panel><h2>Primera carga de información real</h2><p>Abre el centro de carga y selecciona el paquete comercial .jsonl.gz.</p><a class="btn primary" href="/reportes-comerciales/administracion">Ir al centro de carga</a></section>')
         try:
-            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_total_pct,mundo,request_section_variations(request,reset_for_total_change=True))
+            with closing(open_db(dest)) as db:d=query_data(db,inicio,fin,reporte,familia,tienda,corte,proyeccion_total_pct,mundo,request_section_variations(request))
         except ValueError as ex:raise HTTPException(422,str(ex))
         proyeccion_total_pct=d.get("proyeccion_total_pct")
         form=f'<form class="filters panel"><input type=hidden name=reporte value="{e(reporte)}"><input type=hidden name=vista value="{vista}"><label>Desde<span class="rc-calendar"><input type=date name=inicio value="{e(inicio)}"></span></label><label>Hasta<span class="rc-calendar"><input type=date name=fin value="{e(fin)}"></span></label><label>Familia<select name=familia>{options([("TODAS","Todas"),("ROPA","Ropa"),("OTROS","Otras Líneas")] if reporte=="ejecutivo" else [(familia,"Ropa" if familia=="ROPA" else "Otras Líneas")],familia)}</select></label><label>Tienda/canal<select name=tienda>{options([(s,s) for s in ["TODAS"]+d["stores"]],tienda)}</select></label><label>Corte provisional<select name=corte>{options([(s,s) for s in d["cuts"]],d["cut"])}</select></label><button>Consultar</button></form>'
@@ -504,7 +513,8 @@ function sync(apply){
 m.addEventListener("change",()=>sync(true));w.addEventListener("change",()=>sync(true));n.addEventListener("change",()=>sync(true));f.addEventListener("submit",()=>sync(true));sync(false);
 })();</script>"""
         if reporte=="proyecciones":
-            form=form.replace("<button>Consultar</button>",projection_total_control(d)+f'<button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer tendencia</a>')
+            total_control=projection_total_control(d) if vista!=0 and d.get("projection_total_editable") else ""
+            form=form.replace("<button>Consultar</button>",total_control+f'<button>Consultar</button><a class=btn href="/reportes-comerciales?{e(urlencode(dict(inicio=inicio,fin=fin,reporte=reporte,familia=familia,tienda=tienda,corte=corte)))}">Restablecer proyección automática</a>')
             form=form.replace('<form class=',f'<form id="{PROJECTION_FORM_ID}" class=',1)
             if vista!=0:
                 hidden="".join(f'<input type="hidden" name="{e(SECTION_VARIATION_PREFIX+section["group"])}" value="{e(section["manual"])}">' for section in d.get("projection_sections",[]) if section["manual"] is not None)
