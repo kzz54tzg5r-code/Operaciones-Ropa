@@ -32,27 +32,39 @@
  function table(records){
   const wrap=el('div','or373-scroll'),t=el('table','table or373-table');
   t.setAttribute('aria-label','Recuperación por tienda por periodo');
-  const headers=['#','Tienda','Dev pzs','Recup. pzs','Conv. %','Valor DEV (miles $)','Recup. (miles $)','Recup. %','Pend. pzs','Pend. (miles $)'];
+  t.setAttribute('data-recovery-v505','1');
+  const known=v=>v!=null&&Number.isFinite(Number(v));
+  const pcs=v=>known(v)?pieces(v):'Sin dato';
+  const cash=v=>known(v)?money(v):'Sin dato';
+  const percent=v=>known(v)?Number(v).toFixed(1)+'%':'Sin dato';
+  const headers=['#','Tienda','Dev Pzs','Pzas recuperadas','Conversión','Valor DEV (miles $)','Recup. (miles $)','Recup. %','Pend. Pzs','Pend. (miles $)'];
   const head=el('thead'),headRow=el('tr');
   headers.forEach(x=>headRow.append(el('th',null,x)));
   head.append(headRow);t.append(head);
   const body=el('tbody');
-  const sorted=[...records].sort((a,b)=>number(b.dev_pzs)-number(a.dev_pzs)||String(a.store).localeCompare(String(b.store),'es'));
+  const sorted=records.map(r=>({...r,...(r.recovery_v505||{})})).sort((a,b)=>number(b.conversion_pct)-number(a.conversion_pct)||number(b.dev_pzs)-number(a.dev_pzs)||String(a.store).localeCompare(String(b.store),'es'));
+  function append(values,cls){
+   const row=el('tr',cls||'');
+   values.forEach((v,j)=>row.append(el('td',j===1?'or373-store':'',v)));
+   body.append(row);return row;
+  }
   if(!sorted.length){
    const tr=el('tr'),td=el('td',null,'Sin registros de recuperación para las tiendas permitidas');
    td.colSpan=headers.length;tr.append(td);body.append(tr);
   }
-  sorted.forEach((r,i)=>{
-   const row=el('tr',r.is_project?'or373-project':'');
-   const values=[
-    '#'+(i+1),r.store,pieces(r.dev_pzs),pieces(r.converted_pieces),
-    number(r.conversion_pct).toFixed(1)+'%',money(r.return_value),
-    money(r.recovered_value),number(r.recovery_pct).toFixed(1)+'%',
-    pieces(r.pending_pieces),money(r.pending_value)
-   ];
-   values.forEach((v,j)=>{const cell=el('td',j===1?'or373-store':'',v);row.append(cell)});
-   body.append(row);
-  });
+  sorted.forEach((r,i)=>append(['#'+(i+1),r.store,pcs(r.dev_pzs),pcs(r.converted_pieces),percent(r.conversion_pct),cash(r.return_value),cash(r.recovered_value),percent(r.recovery_pct),pcs(r.pending_pieces),cash(r.pending_value)],r.is_project?'or373-project':''));
+  if(sorted.length){
+    const sum=k=>sorted.every(r=>known(r[k]))?sorted.reduce((a,r)=>a+Number(r[k]),0):null;
+    const d=sum('dev_pzs'),c=sum('converted_pieces'),v=sum('return_value'),r=sum('recovered_value');
+    const ratio=(a,b)=>known(a)&&known(b)&&b>0?a/b*100:null;
+    const total=append(['',sorted.length===1?'TOTAL TIENDA':sorted.length===17?'TOTAL COMPAÑÍA':'TOTAL CONSULTADO',pcs(d),pcs(c),percent(ratio(c,d)),cash(v),cash(r),percent(ratio(r,v)),pcs(sum('pending_pieces')),cash(sum('pending_value'))]);
+    total.style.cssText='background:#dbe9f9;font-weight:700;border-top:2px solid #194b7d';
+    const incomplete=sorted.filter(x=>x.coverage_status==='pendiente'||x.coverage_status==='sin_fuente').length;
+    if(incomplete){
+      const last=sorted.map(x=>x.commercial_last_day||'').sort().pop();
+      wrap.append(el('p','or373-sub','DEV: base comercial'+(last?' (corte '+last+')':'')+'. Sin dato: recuperación no verificable por ID/color en '+incomplete+' tienda(s). El FIFO histórico se conserva.'));
+    }
+  }
   t.append(body);wrap.append(t);return wrap;
  }
  function makeBox(container){
@@ -72,6 +84,7 @@
   if(!heading)return false;
   const next=heading.nextElementSibling;
   if(!next?.querySelector('table'))return false;
+  if(!next.querySelector('[data-recovery-v505]')){next.remove();heading.remove();return false;}
   const rows=next.querySelectorAll('tbody tr');
   if(!rows.length)return false;
   const panel=makeBox(target);
