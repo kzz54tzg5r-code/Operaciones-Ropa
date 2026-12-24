@@ -330,6 +330,45 @@ def reconcile_result(result, fifo=(), kind="all", period="", start="", end="", c
                 "Existen DEV en el Excel publicado para el periodo, pero no se "
                 "identificaron tiendas coincidentes dentro del alcance autorizado."
             )
+    # V505: vista de recuperación reconciliada. Mantiene los campos FIFO
+    # legados intactos para no modificar los indicadores ni el histórico.
+    # Los campos desconocidos son null, nunca un cero simulado.
+    operational_by_store = {_key(row.get("store")): row for row in store_rows}
+    covered_by = (commercial_dev or {}).get("covered_by_store", {})
+    mismatch_by = (commercial_dev or {}).get("mismatch_by_store", {})
+    from reportes_dev_enlace import key as commercial_key
+    for row in recovery_rows:
+        name = row.get("store")
+        st = commercial_key(canon(name) if callable(canon) else name)
+        op = operational_by_store.get(_key(name), {})
+        historical_dev = _number(row.get("dev_pzs"))
+        covered = covered_by.get(st, [])
+        mismatched = mismatch_by.get(st, [])
+        # Si no hay ningún lote ni fuente confirmada para esta tienda, no
+        # presentar el cero heredado como una devolución real.
+        known = bool(covered or historical_dev > 0 or (
+            not commercial_dev and isinstance(meta, dict) and
+            meta.get("source_ready") and not meta.get("source_warning")
+        ))
+        dev = max(_number(op.get("dev_pzs", historical_dev)), 0.0) if known else None
+        recovery_known = known and not mismatched
+        fields = ("converted_pieces","conversion_pct","return_value","recovered_value",
+                  "recovery_pct","pending_pieces","pending_value")
+        display = {f: _number(row.get(f)) if recovery_known else None for f in fields}
+        display.update(dev_pzs=dev, fifo_dev_pzs=historical_dev,
+                       fifo_converted_pieces=_number(row.get("converted_pieces")),
+                       coverage_status="conciliado" if recovery_known else ("pendiente" if known else "sin_fuente"),
+                       commercial_days=len(covered), mismatch_days=len(mismatched),
+                       commercial_last_day=covered[-1] if covered else "")
+        if recovery_known:
+            n = display["converted_pieces"]
+            val = display["return_value"]
+            recovered_value = display["recovered_value"]
+            display["conversion_pct"] = n / dev * 100 if dev else None
+            display["recovery_pct"] = recovered_value / val * 100 if val else None
+            display["pending_pieces"] = max(dev-n,0)
+            display["pending_value"] = max(val-recovered_value,0)
+        row["recovery_v505"] = display
     if restored:
         print(f"[V372-DEV] {kind}:{period} DEV recuperadas desde FIFO precalculado: {matched:.0f}; "
               f"fuera de alcance={unseen:.0f}", flush=True)
