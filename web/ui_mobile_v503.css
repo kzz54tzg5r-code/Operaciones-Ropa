@@ -309,3 +309,16 @@
   .or510-filter-summary{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#516b88}
   html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or510-filter-strip .or509-filter-toggle{width:auto!important;flex:0 0 auto;margin:0!important;padding:4px 8px!important}
 }
+
+/* V511: one mobile drawer, and a real collapsed filter region even with older rules. */
+@media screen and (max-width:900px){
+  html body.or-ui-v500.or-ui-drawer-ready #orMobileMenuBtn,
+  html body.or-ui-v500.or-ui-drawer-ready .or-drawer-backdrop{display:none!important}
+  html body.or-ui-v500.or-ui-drawer-ready.or-ui-drawer-open #appView #sidebar#sidebar{
+    position:fixed!important;left:0!important;right:auto!important;top:0!important;bottom:0!important;
+    display:flex!important;transform:translateX(0)!important;visibility:visible!important;z-index:2502!important;
+  }
+}
+@media screen and (max-width:600px){
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoPeriodBar#operativoPeriodBar.or509-collapsed>.or-report-filter-grid{display:none!important}
+}

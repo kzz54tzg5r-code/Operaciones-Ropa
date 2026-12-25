@@ -82,25 +82,27 @@
  const sourceRows=t=>[...Array.from(t.tBodies).flatMap(b=>Array.from(b.rows)),...Array.from(t.tFoot?.rows||[])].filter(r=>{const style=getComputedStyle(r);return style.display!=='none'&&style.visibility!=='hidden';});
  const rankedHeader=headers=>/tienda|sucursal/.test(clean(headers[1]?.textContent))&&/rank|posici[oó]n|^#$/i.test(clean(headers[0]?.textContent));
  const logicalCells=r=>Array.from(r.cells).flatMap(c=>Array(c.colSpan||1).fill(c));
- function canRead(table,headers){
-   return headers.every(c=>c.colSpan===1&&c.rowSpan===1&&getComputedStyle(c).display!=='none'&&getComputedStyle(c).visibility!=='hidden')&&sourceRows(table).length>0&&
-     sourceRows(table).every(r=>logicalCells(r).length===headers.length&&[...r.cells].every((c,i)=>c.rowSpan===1&&(c.colSpan===1||(rankedHeader(headers)&&i===0&&c.colSpan===2))))&&
+ function canRead(table,headers,rows=sourceRows(table)){
+   const ranked=rankedHeader(headers);
+   return headers.every(c=>c.colSpan===1&&c.rowSpan===1&&getComputedStyle(c).display!=='none'&&getComputedStyle(c).visibility!=='hidden')&&rows.length>0&&
+     rows.every(r=>logicalCells(r).length===headers.length&&[...r.cells].every((c,i)=>c.rowSpan===1&&(c.colSpan===1||(ranked&&i===0&&c.colSpan===2))))&&
      !table.querySelector('a[href],[role="button"],[onclick],[tabindex="0"],img,canvas,svg');
  }
  // Render only the selected columns from the original read-only report; never change
  // the original table, its sort order, filters, export DOM or backend data.
  function reading(state,force=false){
-   if(state.mode!=='blocks'||!phone.matches||!state.reader)return;
+   if(state.mode!=='blocks'||!phone.matches||!state.reader||(!force&&!state.dirty))return;
+   state.dirty=false;
    const {table,reader,ranked}=state;
    const headers=[...table.tHead.rows[table.tHead.rows.length-1].cells],rows=sourceRows(table);
-   if(!canRead(table,headers)){state.modeSwitch('original');return;}
+   if(!canRead(table,headers,rows)){state.modeSwitch('original');return;}
    const first=ranked?2:1, count=2;
    const groups=Math.ceil((headers.length-first)/count);
    state.group=Math.min(state.group||0,groups-1);
    const start=first+state.group*count,end=Math.min(start+count,headers.length);
    const selected=Array.from({length:end-start},(_,i)=>start+i);
    const indexes=[...Array.from({length:first},(_,i)=>i),...selected];
-   const signature=state.group+'|'+headers.map(label).join('|')+'|'+rows.map(row=>indexes.map(i=>logicalCells(row)[i].innerHTML).join('|')).join('~');
+   const signature=state.group+'|'+headers.map(c=>c.textContent).join('|')+'|'+rows.map(row=>{const cells=logicalCells(row);return indexes.map(i=>cells[i].innerHTML).join('|');}).join('~');
    if(!force&&signature===state.signature)return;
    state.signature=signature;
    const controls=make('div','or509-group-controls');
@@ -138,9 +140,22 @@
    rows.forEach(r=>grid.append(row(logicalCells(r),false,r.parentElement.tagName==='TFOOT')));
    reader.replaceChildren(controls,grid);
  }
+ const filterDisplays=new WeakMap();
+ function syncFilterCollapse(bar){
+   const grid=bar?.querySelector(':scope > .or-report-filter-grid');
+   if(!grid)return;
+   if(phone.matches&&bar.classList.contains('or509-collapsed')){
+     if(!filterDisplays.has(grid))filterDisplays.set(grid,[grid.style.getPropertyValue('display'),grid.style.getPropertyPriority('display')]);
+     if(grid.style.getPropertyValue('display')!=='none'||grid.style.getPropertyPriority('display')!=='important')grid.style.setProperty('display','none','important');
+   }else if(filterDisplays.has(grid)){
+     const [value,priority]=filterDisplays.get(grid);filterDisplays.delete(grid);
+     if(value)grid.style.setProperty('display',value,priority);else grid.style.removeProperty('display');
+   }
+ }
  function installFilters(){
    const bar=doc.getElementById('operativoPeriodBar'), brand=bar?.querySelector('.or-report-filter-brand');
    if(!bar||!brand)return;
+   syncFilterCollapse(bar);
    const summaryText=()=>{
      const shop=doc.getElementById('operStoreSelect'),period=doc.getElementById('operPeriodSelect');
      const direct=[period,shop].map(e=>label(e?.selectedOptions?.[0])).filter(Boolean).join(' · ');
@@ -154,8 +169,10 @@
    caption.append(make('strong','','Filtros del reporte'),summary);
    const toggle=make('button','or509-filter-toggle','Ocultar filtros');
    toggle.type='button';toggle.setAttribute('aria-expanded','true');
-   toggle.onclick=()=>{const collapsed=bar.classList.toggle('or509-collapsed');toggle.textContent=collapsed?'Mostrar filtros':'Ocultar filtros';toggle.setAttribute('aria-expanded',String(!collapsed));};
+   toggle.onclick=()=>{const collapsed=bar.classList.toggle('or509-collapsed');toggle.textContent=collapsed?'Mostrar filtros':'Ocultar filtros';toggle.setAttribute('aria-expanded',String(!collapsed));syncFilterCollapse(bar);};
    strip.append(caption,toggle);bar.prepend(strip);
+   const grid=bar.querySelector(':scope > .or-report-filter-grid');
+   if(grid)new MutationObserver(()=>syncFilterCollapse(bar)).observe(grid,{attributes:true,attributeFilter:['style']});
  }
 
  function dimensions(state){
@@ -178,12 +195,12 @@
  }
  function register(table){
    const wrap=table.parentElement;
+   let state=states.get(table);
+   if(state&&state.wrap===wrap){if(state.mode==='blocks'&&!phone.matches)state.modeSwitch('original');dimensions(state);reading(state);return;}
    if(!wrap?.matches(wrappers)||table.querySelector('input,select,textarea,button,[contenteditable="true"]'))return;
    const headers=Array.from(table.tHead?.rows[table.tHead.rows.length-1]?.cells||[]);
    if(headers.length<7)return;
    const ranked=rankedHeader(headers);
-   let state=states.get(table);
-   if(state){if(state.mode==='blocks'&&!phone.matches)state.modeSwitch('original');dimensions(state);reading(state);return;}
    if(wrap.querySelectorAll(':scope > table').length!==1)return;
    const previous=byWrap.get(wrap);
    if(previous&&previous.table!==table){previous.observer?.disconnect();previous.tools.remove();previous.reader?.remove();}
@@ -202,7 +219,7 @@
    tools.append(fit,actual,focusButton,hint);wrap.before(tools);
    const reader=readable?make('div','or509-reader'):null;
    if(reader){reader.setAttribute('data-html2canvas-ignore','true');wrap.after(reader);}
-   state={table,wrap,tools,reader,ranked,focusButton,scale:null,fitHeight:null,mode:'original',group:0};states.set(table,state);byWrap.set(wrap,state);
+   state={table,wrap,tools,reader,ranked,focusButton,dirty:true,scale:null,fitHeight:null,mode:'original',group:0};states.set(table,state);byWrap.set(wrap,state);
    function mode(value){
      if(value==='blocks'&&!reader)value='original';
      state.mode=value;
@@ -223,6 +240,7 @@
    mode(phone.matches&&readable?'blocks':'original');
  }
  let frame=0;
+ const generated='.or503-sheet-tools,.or509-reader,.or510-report-dialog,.or510-filter-strip';
  function scan(){
    if(frame||!media.matches)return;
    frame=requestAnimationFrame(()=>{frame=0;const r=root();if(r){installFilters();r.querySelectorAll('table').forEach(t=>{if(t.offsetWidth)register(t);});}});
@@ -230,10 +248,30 @@
  function init(){
    const r=root();if(!r)return;
    new MutationObserver(records=>{
-     if(media.matches&&records.some(record=>(record.type==='childList'||record.type==='characterData')&&!(record.target.nodeType===1?record.target:record.target.parentElement)?.closest('.or503-sheet-tools,.or509-reader,.or509-filter-toggle')&&(record.type==='characterData'||[...record.addedNodes,...record.removedNodes].some(n=>n.nodeType===1&&(n.matches?.('table,thead,tbody,tr')||n.querySelector?.('table'))||record.target.closest?.('td,th,tbody,thead,tfoot')))))scan();
-   }).observe(r,{childList:true,subtree:true,characterData:true});
-   if(media.addEventListener)media.addEventListener('change',scan);else media.addListener(scan);
-   r.addEventListener('click',scan,{passive:true});r.addEventListener('change',scan,{passive:true});doc.addEventListener('report-tabs-visibility-changed',scan);window.addEventListener('resize',scan,{passive:true});window.addEventListener('pageshow',scan);scan();
+     if(!media.matches)return;
+     let relevant=false;
+     for(const rec of records){
+       const node=rec.target.nodeType===1?rec.target:rec.target.parentElement;
+       if(!node||node.closest(generated))continue;
+       const table=node.closest('table');
+       if(rec.type==='attributes'){
+         // Row visibility changes (e.g. Ver las 17 tiendas) are real data-view changes.
+         if(!table||!node.matches('tr,tbody,thead,td,th'))continue;
+       }
+       if(table){const state=states.get(table);if(state)state.dirty=true;relevant=true;continue;}
+       if(rec.type==='childList'&&[...rec.addedNodes,...rec.removedNodes].some(n=>n.nodeType===1&&!n.closest?.(generated)&&(n.matches?.('table')||n.querySelector?.('table'))))relevant=true;
+     }
+     if(relevant)scan();
+   }).observe(r,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','hidden','aria-hidden']});
+   const changed=()=>{syncFilterCollapse(doc.getElementById('operativoPeriodBar'));scan();};
+   if(media.addEventListener)media.addEventListener('change',changed);else media.addListener(changed);
+   if(phone.addEventListener)phone.addEventListener('change',changed);else phone.addListener(changed);
+   r.addEventListener('click',e=>{
+     if(e.target.closest?.('#operativoNav,#analysisNav,#v200OperationTabs,[data-main],summary'))scan();
+   },{passive:true});
+   r.addEventListener('toggle',scan,true);
+   r.addEventListener('change',e=>{if(e.target.closest?.('#operativoPeriodBar'))installFilters();},{passive:true});
+   doc.addEventListener('report-tabs-visibility-changed',scan);window.addEventListener('resize',changed,{passive:true});window.addEventListener('pageshow',scan);scan();
  }
  if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

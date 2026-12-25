@@ -503,7 +503,7 @@ body.v238-module-operativo #operativoPeriodBar.v249-compact.v250-option9b{
     if(sel.innerHTML!==html)sel.innerHTML=html;
     sel.value=current;
     const label=q('label span:last-child',wrap);
-    if(label)label.textContent='Tipo de recolección';
+    if(label&&label.textContent!=='Tipo de recolección')label.textContent='Tipo de recolección';
   }
   function applyOperationalProfile(){
     const bar=q('#operativoPeriodBar');
@@ -657,9 +657,9 @@ body.v238-module-operativo #operativoPeriodBar.v249-compact.v250-option9b{
     const brand=q(':scope > .or-report-filter-brand',bar);
     if(brand){
       const icon=q('.or-report-filter-brand-icon',brand);
-      if(icon)icon.innerHTML=filterIcon;
+      if(icon&&icon.dataset.v250IconReady!=='1'){icon.innerHTML=filterIcon;icon.dataset.v250IconReady='1';}
       const small=q('small',brand);
-      if(small)small.textContent='Define la vista antes de consultar';
+      if(small&&small.textContent!=='Define la vista antes de consultar')small.textContent='Define la vista antes de consultar';
     }
 
     ensureQuickMode();
@@ -667,7 +667,7 @@ body.v238-module-operativo #operativoPeriodBar.v249-compact.v250-option9b{
     const grid=q(':scope > .or-report-filter-grid',bar);
     if(!grid)return;
     if(window.RopaCompact)return; // V335 owns geometry; profile/filter behavior above remains intact.
-    grid.style.setProperty('display','flex','important');
+    if(!(matchMedia('(max-width:600px)').matches&&bar.classList.contains('or509-collapsed')))grid.style.setProperty('display','flex','important');
     grid.style.setProperty('flex-wrap','nowrap','important');
     grid.style.setProperty('align-items','flex-end','important');
     grid.style.setProperty('gap','10px','important');
@@ -743,23 +743,29 @@ body.v238-module-operativo #operativoPeriodBar.v249-compact.v250-option9b{
       return;
     }
     if(e.target.closest?.('#operativoNav>button,#analysisNav>button,[data-main]')){
-      [0,40,140,400].forEach(ms=>setTimeout(apply,ms));
+      queueApply();
     }
   },true);
 
   document.addEventListener('change',e=>{
     if(['operPeriodMode','operPeriodSelect','operStoreSelect','operAreaSelect','operActivitySelect','week','store','section','catalog'].includes(e.target?.id||'')){
-      setTimeout(apply,0);
-      setTimeout(apply,120);
+      queueApply();
     }
   },true);
 
-  const observer=new MutationObserver(()=>setTimeout(apply,0));
+  let pending=0;
+  function queueApply(){
+    if(pending)return;
+    pending=setTimeout(()=>{pending=0;apply();},35);
+  }
+  const observer=new MutationObserver(records=>{
+    if(records.some(r=>!r.target.closest?.('.or510-filter-strip,.or503-sheet-tools,.or509-reader')))queueApply();
+  });
   function start(){
     const op=q('#operativoPeriodBar'),commercial=q('#globalFilters'),nav=q('#operativoNav'),anav=q('#analysisNav');
     [op,commercial,nav,anav].filter(Boolean).forEach(el=>observer.observe(el,{subtree:true,childList:true}));
     apply();
-    [120,400,900,1800].forEach(ms=>setTimeout(apply,ms));
+    setTimeout(queueApply,250);
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 

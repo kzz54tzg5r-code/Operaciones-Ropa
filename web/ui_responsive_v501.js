@@ -80,6 +80,8 @@
     aside.setAttribute('aria-label', 'Menú principal');
     function setOpen(open, restore = true) {
       open = open && mobile.matches && !app.classList.contains('hidden');
+      // Only the unified drawer may own the mobile backdrop.
+      body.classList.remove('or-mobile-drawer-open');
       const wasOpen = body.classList.contains('or-ui-drawer-open');
       body.classList.toggle('or-ui-drawer-open', open);
       toggle.setAttribute('aria-expanded', String(open));

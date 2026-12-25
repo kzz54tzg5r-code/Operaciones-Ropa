@@ -616,25 +616,33 @@ table th,table td{
 
   let timer=0;
   function queue(ms=40){
-    clearTimeout(timer);
-    timer=setTimeout(sync,ms);
+    if(timer)return;
+    timer=setTimeout(()=>{timer=0;sync();},ms);
   }
 
   document.addEventListener('click',e=>{
     if(e.target.closest?.('#operativoNav,#analysisNav,#v200OperationTabs,#operativoPeriodBar,#v161FilterBar,[data-main]')){
-      [0,60,180,420].forEach(ms=>setTimeout(sync,ms));
+      queue(45);
     }
   },false);
-  document.addEventListener('change',()=>[0,80,220].forEach(ms=>setTimeout(sync,ms)),false);
+  document.addEventListener('change',e=>{if(e.target.closest?.('#operativoPeriodBar,#v161FilterBar,#globalFilters'))queue(45);},false);
+  document.addEventListener('report-tabs-visibility-changed',()=>queue(45));
   window.addEventListener('resize',()=>queue(30),{passive:true});
-  window.addEventListener('orientationchange',()=>[60,220,520].forEach(ms=>setTimeout(sync,ms)),{passive:true});
+  window.addEventListener('orientationchange',()=>queue(80),{passive:true});
 
-  const observer=new MutationObserver(()=>queue(65));
+  const observer=new MutationObserver(records=>{
+    if(records.some(r=>{
+      const target=r.target.nodeType===1?r.target:r.target.parentElement;
+      if(!target||target.closest('.or503-sheet-tools,.or509-reader,.or510-filter-strip,.or510-report-dialog'))return false;
+      return target.closest('table,.kpi-grid,.cards,#operativoPeriodBar,#v161FilterGrid,#operativoNav,#analysisNav,#v200OperationTabs')||
+        [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.closest?.('.or503-sheet-tools,.or509-reader,.or510-filter-strip')&&(n.matches?.('table,.cards,.kpi-grid')||n.querySelector?.('table,.cards,.kpi-grid')));
+    }))queue(65);
+  });
   function start(){
     const root=q('.main')||document.body;
     if(root)observer.observe(root,{subtree:true,childList:true});
     sync();
-    [120,350,800,1600].forEach(ms=>setTimeout(sync,ms));
+    setTimeout(()=>queue(40),250);
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});

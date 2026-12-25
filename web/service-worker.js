@@ -1,10 +1,12 @@
-const CACHE_NAME = 'operaciones-ropa-runtime-safe-update-v510';
+const CACHE_NAME = 'operaciones-ropa-runtime-safe-update-v511';
 const STATIC_ASSETS = [
   '/static/ac_barcode.js?v=417',
   '/static/ac_scanner.js?v=417',
   '/static/offline.html',
-  '/static/ui_mobile_v503.css?v=510',
-  '/static/ui_mobile_v503.js?v=510',
+  '/static/ui_responsive_v501.css?v=501',
+  '/static/ui_responsive_v501.js?v=511',
+  '/static/ui_mobile_v503.css?v=511',
+  '/static/ui_mobile_v503.js?v=511',
   '/static/price_shoes_logo.png?v=395',
   '/static/app-icon-192.svg?v=403',
   '/static/app-icon-512.svg?v=403',
@@ -24,7 +26,7 @@ const STATIC_ASSETS = [
   '/static/navegacion_unificada_v363.css?v=3635',
   '/static/navegacion_unificada_v363.js?v=3635',
   '/static/detalle_operativo_opcion1_v365.css?v=365',
-  '/static/detalle_operativo_opcion1_v365.js?v=510',
+  '/static/detalle_operativo_opcion1_v365.js?v=511',
   '/static/recuperacion_visible_v373.css?v=373',
   '/static/recuperacion_visible_v373.js?v=373',
   '/static/colaboradores_sin_productividad_v400.css?v=400',

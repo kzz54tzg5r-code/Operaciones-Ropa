@@ -797,29 +797,37 @@ def install(m):
         if(table.classList.contains('v273-mobile-table'))restoreDesktop(table);
         return;
       }
-      if(mobileTablet)decorate(table);
+      if(mobileTablet){if(table.getClientRects().length)decorate(table);}
       else if(table.classList.contains('v273-mobile-table'))restoreDesktop(table);
     });
   }
 
   let timer=0;
   function queue(ms=30){
-    clearTimeout(timer);
-    timer=setTimeout(scan,ms);
+    if(timer)return;
+    timer=setTimeout(()=>{timer=0;scan();},ms);
   }
 
-  const observer=new MutationObserver(()=>queue(35));
+  const generated='.or503-sheet-tools,.or509-reader,.or510-filter-strip,.or510-report-dialog';
+  const observer=new MutationObserver(records=>{
+    if(records.some(r=>{
+      const target=r.target.nodeType===1?r.target:r.target.parentElement;
+      if(!target||target.closest(generated))return false;
+      return target.closest('table')||[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.closest?.(generated)&&(n.matches?.('table')||n.querySelector?.('table')));
+    }))queue(35);
+  });
   function start(){
     const root=document.querySelector('#appView')||document.body;
     observer.observe(root,{subtree:true,childList:true});
     scan();
-    [100,300,700,1400,2400].forEach(ms=>setTimeout(scan,ms));
+    setTimeout(()=>queue(30),250);
   }
 
-  document.addEventListener('click',()=>[40,160,400].forEach(ms=>setTimeout(scan,ms)),true);
-  document.addEventListener('change',()=>[40,160,400].forEach(ms=>setTimeout(scan,ms)),true);
+  document.addEventListener('click',e=>{if(e.target.closest?.('#operativoNav,#analysisNav,#v200OperationTabs,[data-main],summary'))queue(45);},true);
+  document.addEventListener('toggle',()=>queue(40),true);
+  document.addEventListener('report-tabs-visibility-changed',()=>queue(40));
   window.addEventListener('resize',()=>queue(20),{passive:true});
-  window.addEventListener('orientationchange',()=>[80,260,600].forEach(ms=>setTimeout(scan,ms)),{passive:true});
+  window.addEventListener('orientationchange',()=>queue(80),{passive:true});
   window.addEventListener('pageshow',()=>setTimeout(scan,80),{passive:true});
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});

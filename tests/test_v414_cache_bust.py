@@ -9,7 +9,7 @@ def test_bumped_css_and_pwa_cache_versions():
     href="/static/designs_25_approved_v410.css?v=414"
     assert HTML.count(href)==1
     assert WORKER.count("'"+href+"'")==1
-    assert "operaciones-ropa-runtime-safe-update-v510" in WORKER
+    assert "operaciones-ropa-runtime-safe-update-v511" in WORKER
     assert "designs_25_approved_v410.css?v=410" not in HTML
     assert "designs_25_approved_v410.css?v=410" not in WORKER
 
@@ -20,7 +20,9 @@ def test_corrected_capture_grid_is_in_versioned_asset():
 
 
 def test_mobile_sheet_assets_are_cache_busted_together():
+    assert "/static/ui_responsive_v501.js?v=511" in HTML
+    assert "/static/ui_responsive_v501.js?v=511" in WORKER
     for ext in ("css", "js"):
-        href = f"/static/ui_mobile_v503.{ext}?v=510"
+        href = f"/static/ui_mobile_v503.{ext}?v=511"
         assert HTML.count(href) == 1
         assert WORKER.count("'" + href + "'") == 1
