@@ -589,7 +589,7 @@ def install(m):
 
   function ensureUI(){
     const nav=q('#analysisNav');
-    if(nav&&!q('[data-sub="sellthrough"]',nav)){
+    if(nav&&!q('[data-sub="sellthrough"]',nav)&&!q('#v193SellBtn',nav)){
       const btn=document.createElement('button');
       btn.type='button';btn.className='switch';btn.dataset.sub='sellthrough';btn.dataset.tabKey='commercial.sellthrough';
       btn.innerHTML='<span class="v177-nav-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/><path d="M19 5 5 19"/></svg></span><span>Sell Through</span>';

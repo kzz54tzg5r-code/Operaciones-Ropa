@@ -308,7 +308,7 @@ def install(m):
                     perc_width=c.stringWidth(percentage,"Helvetica-Bold",9.6)
                     set_fill(MUTED)
                     c.setFont("Helvetica", 7.2)
-                    c.drawString(x + 18 + perc_width, yy + 35, "avance / meta")
+                    c.drawString(x + 18 + perc_width, yy + 35, "avance topado por tienda" if idx in (1,2) else "avance / meta")
                     set_fill("#E3EAF3")
                     c.roundRect(x + 12, yy + 25, card_w - 24, 5, 2, fill=1, stroke=0)
                     try:
@@ -474,237 +474,83 @@ def install(m):
             y -= 7
 
         def draw_store_indicators_table():
-            """V452: sustituir Recuperación por tienda por el resumen aprobado.
-
-            Igual que en Centro Operativo, el conteo se hace por colaborador
-            único con piezas positivas, separando tiendas con captura digital
-            de registros del reporte operativo para no duplicar la producción.
-            """
+            """Misma vista y recomendación de plantilla que el resumen V448 web."""
             nonlocal y
-            import unicodedata
-            from collections import defaultdict
-
-            def key(value):
-                text = unicodedata.normalize("NFKD", str(value or ""))
-                return " ".join(text.encode("ascii","ignore").decode().casefold().split())
-
-            # El reporte ya aplicó los permisos y filtros de tienda y periodo.
-            current_stores = list(project_stores or [])
-            if not current_stores:
+            from v512_center_summary import build_center_summary
+            summary_data = dict(data)
+            if not summary_data.get("goals"):
+                try:
+                    summary_data["goals"] = m.get_goals()
+                except Exception:
+                    pass
+            rows, total = build_center_summary(summary_data, period_type, period_value, scope)
+            if not rows:
                 return
-            allowed = {key(r.get("store")) for r in current_stores}
-            people = {}
-            # La meta diaria se toma de la configuración activa del proyecto;
-            # para periodos largos se suma por colaborador-día.
-            try:
-                daily_goal = _num(m.get_goals().get("productividad_diaria")) or 784.0
-            except Exception:
-                daily_goal = 784.0
-
-            for item in (data.get("productivity") or []):
-                if not isinstance(item, dict):
-                    continue
-                st = key(item.get("store"))
-                nm = key(item.get("employee_no") or item.get("name") or item.get("employee_name"))
-                pieces = _num(item.get("pieces"))
-                if st not in allowed or not nm or pieces <= 0:
-                    continue
-                # La respuesta operativa ya contiene un registro consolidado
-                # por colaborador y tienda.
-                days = max(1,int(_num(item.get("days"))))
-                target = _num(item.get("target")) or daily_goal*days
-                people[(st,nm)] = {
-                    "store":st, "pieces":pieces, "days":days,
-                    "target":target, "origin":"operativo"
-                }
-
-            # Aplicar el mismo criterio que la tabla web V448: si una tienda
-            # tiene capturas digitales, reemplazar la fuente operativa de esa
-            # tienda en vez de sumar ambas fuentes.
-            try:
-                from v400_missing_productivity_center_pdf import bounds
-                start, end = bounds(period_type, period_value)
-                with m.db() as con:
-                    names = [r.get("store") for r in current_stores if r.get("store")]
-                    marks = ",".join("?" for _ in names)
-                    captures = con.execute(
-                        "SELECT store,employee_no,employee_name,date,pieces,muertos,cajas,probador "
-                        "FROM cm_productivity_capture "
-                        "WHERE status='finished' AND date>=? AND date<=? "
-                        f"AND store IN ({marks})",
-                        (start.isoformat(),end.isoformat(),*names)
-                    ).fetchall() if names else []
-                digital = {}
-                for entry in captures:
-                    entry = dict(entry)
-                    st = key(entry.get("store"))
-                    nm = key(entry.get("employee_no") or entry.get("employee_name"))
-                    if st not in allowed or not nm:
-                        continue
-                    pieces = _num(entry.get("pieces"))
-                    if pieces <= 0:
-                        pieces = sum(_num(entry.get(t)) for t in ("muertos","cajas","probador"))
-                    if pieces <= 0:
-                        continue
-                    pk = (st,nm)
-                    d = digital.setdefault(pk,{"pieces":0.0,"dates":set()})
-                    d["pieces"] += pieces
-                    if entry.get("date"):
-                        d["dates"].add(str(entry["date"])[:10])
-                digital_stores = {st for st,_ in digital}
-                for pk in list(people):
-                    if pk[0] in digital_stores:
-                        del people[pk]
-                for (st,nm),item in digital.items():
-                    days = max(1,len(item["dates"]))
-                    people[(st,nm)] = {
-                        "store":st, "pieces":item["pieces"],"days":days,
-                        "target":daily_goal*days,"origin":"digital"
-                    }
-            except Exception as exc:
-                # No bloquear una descarga PDF porque el origen digital
-                # todavía no esté creado o se esté actualizando.
-                print("[V452-PDF] Productividad digital no disponible: "
-                      f"{type(exc).__name__}: {exc}", flush=True)
-
-            totals = defaultdict(lambda: {"people":0,"pieces":0.0,"target":0.0})
-            for person in people.values():
-                st = person["store"]
-                totals[st]["people"] += 1
-                totals[st]["pieces"] += person["pieces"]
-                totals[st]["target"] += person["target"]
-
-            route_lookup = {
-                key(item.get("store")): _num(item.get("recorridos_pct"))
-                for item in (data.get("score_by_store") or [])
-                if isinstance(item,dict) and item.get("store")
-            }
-            all_stores = [item for item in (data.get("stores") or []) if isinstance(item,dict)]
-            total_target = _num((data.get("metrics") or {}).get("meta_recorridos"))
-            route_target = total_target/len(all_stores) if all_stores else 0.0
-
-            result_rows = []
-            for item in current_stores:
-                st = key(item.get("store"))
-                total = _num(item.get("total_pzs") if item.get("total_pzs") is not None
-                             else item.get("ingresos"))
-                ac = (_num(item.get("pct_acondicionado"))
-                      if item.get("pct_acondicionado") is not None
-                      else (100*_num(item.get("acondicionado"))/total if total else 0.0))
-                ub = (_num(item.get("pct_ubicado"))
-                      if item.get("pct_ubicado") is not None
-                      else (100*_num(item.get("ubicado"))/total if total else 0.0))
-                route = route_lookup.get(
-                    st, 100*_num(item.get("recorridos"))/route_target if route_target else 0.0
-                )
-                score = sum(min(100.0,max(0.0,z)) for z in (ac,ub,route))/3.0
-                prod = totals[st]
-                count = prod["people"]
-                average = prod["pieces"]/count if count else None
-                pct_productivity = (100.0*prod["pieces"]/prod["target"]
-                                    if prod["target"] > 0 else None)
-                result_rows.append(
-                    (str(item.get("store") or ""),count,average,pct_productivity,
-                     ac,ub,route,score)
-                )
-
-            # Mantener ranking por Score, igual que en el resumen de pantalla.
-            result_rows.sort(key=lambda r: (-r[7],key(r[0])))
-            headers = [
-                "#","Tienda","Score %","Colabs. con\nproductividad",
-                "Pzas prom.\nx Colaborador","% Productividad\nvs Meta",
-                "% Acond.","% Ubicado","% Recorridos"
-            ]
-            fracs = [.045,.155,.11,.115,.12,.12,.11,.115,.11]
-            total_w = W - 2*M
-            widths = [total_w*f for f in fracs]
+            headers = ["#", "Tienda", "Score %", "Colabs. con\nproductividad",
+                       "Colabs. adic.\nrecomendados", "Total ingresado\n(pzas.)", "Pendiente\npor ubicar",
+                       "Pzas prom.\nx Colaborador", "% Prod.\nvs Meta", "Acond.\n(pzas. · %)",
+                       "Ubicado\n(pzas. · %)", "Recorridos\n(núm. · %)", "Diagnóstico\nplantilla"]
+            ratios = [3,10,6,7.5,7.5,8,8,8,8,8,8,8,12]
+            total_w = W-2*M
+            widths = [total_w*r/sum(ratios) for r in ratios]
             xs=[M]
             for width in widths[:-1]:
                 xs.append(xs[-1]+width)
-            head_h=30.0
-            row_h=14.0
-
-            def colors_for_percent(number):
-                if number >= 80:
-                    return "#D9F4E8","#007348"
-                if number >= 60:
-                    return "#FFF0D5","#925700"
-                return "#FFE0E5","#B9192D"
+            head_h,row_h=31.0,16.0
 
             def head():
                 nonlocal y
                 set_fill(BLUE_DARK)
                 c.roundRect(M,y-head_h+2,total_w,head_h,4,fill=1,stroke=0)
                 c.setFillColor(colors.white)
-                for i, label in enumerate(headers):
-                    draw_header_cell(xs[i],widths[i],y,head_h,label,
-                                     font_size=6.8,
-                                     align="left" if i == 1 else "center")
-                y -= head_h
+                for col,label in enumerate(headers):
+                    draw_header_cell(xs[col],widths[col],y,head_h,label,font_size=6.4,
+                                     align="left" if col==1 else "center")
+                y-=head_h
 
-            # Mantener el encabezado unido a las primeras filas. Nunca dejar
-            # un título huérfano ni crear una página por una tabla vacía.
-            ensure(18 + 18 + head_h + min(2,len(result_rows))*row_h + 5,
-                   "Resumen por tiendas")
-            section("Resumen por tiendas · indicadores %",size=14)
-            set_fill(MUTED)
-            c.setFont("Helvetica",7.5)
-            c.drawString(M,y,"Colaboradores con captura, productividad promedio y porcentajes del periodo")
-            y -= 17
-            head()
-            for idx,(store,count,average,prod_pct,ac,ub,route,score) in enumerate(result_rows,1):
-                if y-row_h < 25:
-                    new_page("Resumen por tiendas")
-                    head()
-                set_fill("#FFFFFF" if idx%2 else "#EAF2FC")
+            def maybe(v, formatter=n):
+                return "—" if v is None else formatter(v)
+
+            def additional(v):
+                return ("+" if v is not None and v>0 else "") + maybe(v)
+
+            ensure(18+13+head_h+min(2,len(rows))*row_h+5,"Resumen por tiendas")
+            section("Resumen por tiendas · indicadores",size=14)
+            set_fill(MUTED);c.setFont("Helvetica",7.0)
+            c.drawString(M,y,"Refuerzo positivo sólo si productividad ≥90%; ingresos nuevos excluyen arrastre; totales sin restar excedentes.")
+            y-=14;head()
+            result=[(f"#{i}",r,False) for i,r in enumerate(rows,1)]
+            if total is not None:
+                result.append(("",total,True))
+            for idx,(rank,row,is_total) in enumerate(result,1):
+                if y-row_h<25:
+                    new_page("Resumen por tiendas");head()
+                set_fill("#DFEDFC" if is_total else ("#FFFFFF" if idx%2 else "#EAF2FC"))
                 c.rect(M,y-row_h+2,total_w,row_h,fill=1,stroke=0)
-                values = [
-                    f"#{idx}",store,pc(score),str(count),
-                    n(average) if average is not None else "—",
-                    pc(prod_pct) if prod_pct is not None else "—",
-                    pc(ac),pc(ub),pc(route)
-                ]
-                for col,val in enumerate(values):
-                    if col in (3,4):
-                        bg,fg="#DEEBFF",TEXT
-                    elif col == 2:
-                        bg,fg=colors_for_percent(score)
-                    elif col == 5:
-                        if prod_pct is None:
-                            bg,fg="#EEF1F5",MUTED
-                        elif prod_pct >= 100:
-                            bg,fg="#D9F4E8","#007348"
-                        elif prod_pct >= 80:
-                            bg,fg="#FFF0D5","#925700"
-                        else:
-                            bg,fg="#FFE0E5","#B9192D"
-                    elif col >= 6:
-                        bg,fg=colors_for_percent((ac,ub,route)[col-6])
-                    else:
-                        bg,fg=None,TEXT
-                    if bg:
-                        set_fill(bg)
-                        c.roundRect(xs[col]+2,y-row_h+3,widths[col]-4,row_h-3,
-                                    3,fill=1,stroke=0)
-                    set_fill(fg)
-                    font="Helvetica-Bold" if col in (0,1,2,3,4,5) else "Helvetica"
-                    txt,size=fitted_cell(val,widths[col]-4,7.8,font)
+                vals=[rank,row["store"],pc(row["score"]),n(row["collaborators"]),additional(row["additionalCollaborators"]),
+                      n(row["ingresosPieces"]),n(row["pendingUbicar"]),maybe(row["average"]),maybe(row["productivityPct"],pc),
+                      f'{n(row["acondPieces"])} · {pc(row["acond"])}',
+                      f'{n(row["ubicadoPieces"])} · {pc(row["ubicado"])}',
+                      f'{n(row["recorridosPieces"])} · {pc(row["recorridos"])}',row["staffingDiagnosis"]]
+                for col,val in enumerate(vals):
+                    tone = TEXT
+                    if col in (2,8,9,10,11):
+                        check = row[{2:"score",8:"productivityPct",9:"acond",10:"ubicado",11:"recorridos"}[col]]
+                        if check is not None:
+                            good,medium=(100,80) if col==8 else (80,60)
+                            tone="#007348" if check>=good else "#925700" if check>=medium else "#B9192D"
+                    elif col==4 and row["additionalCollaborators"] is not None and row["additionalCollaborators"]>0:
+                        tone="#007348"
+                    set_fill(tone)
+                    font="Helvetica-Bold" if is_total or col in (0,1,2,3,4) else "Helvetica"
+                    text,size=fitted_cell(val,widths[col]-3,7.5,font)
                     c.setFont(font,size)
                     if col==1:
-                        c.drawString(xs[col]+5,y-9.5,txt)
+                        c.drawString(xs[col]+3,y-9.5,text)
                     else:
-                        c.drawCentredString(xs[col]+widths[col]/2,y-9.5,txt)
-                y -= row_h
-            y -= 5
-            if y>50:
-                set_fill(MUTED)
-                c.setFont("Helvetica",6.6)
-                c.drawString(
-                    M,y,
-                    "Prod. prom. = piezas / colaboradores. % Prod. vs Meta = piezas / "
-                    "meta acumulada por colaborador-día. Score operativo: indicadores topados a 100%."
-                )
-                y -= 11
+                        c.drawCentredString(xs[col]+widths[col]/2,y-9.5,text)
+                y-=row_h
+            y-=8
 
         def draw_operational_detail():
             nonlocal y
@@ -1040,8 +886,8 @@ def install(m):
         probador = _num(mt.get("probador"))
         cajas = _num(mt.get("cajas"))
         total_pzs = _num(mt.get("total_pzs") if mt.get("total_pzs") is not None else mt.get("ingresos"))
-        acond = _num(raw_mt.get("acondicionado", mt.get("acondicionado")))
-        ubicado = _num(raw_mt.get("ubicado", mt.get("ubicado")))
+        acond = _num(mt.get("acondicionado_registrado", raw_mt.get("acondicionado", mt.get("acondicionado"))))
+        ubicado = _num(mt.get("ubicado_registrado", raw_mt.get("ubicado", mt.get("ubicado"))))
         recorridos = _num(mt.get("recorridos"))
         meta_rec = _num(mt.get("meta_recorridos"))
         pending_prev = _num(mt.get("pendiente_anterior"))
@@ -1050,16 +896,17 @@ def install(m):
         pend_acond = _num(mt.get("pendiente_acondicionar")) if mt.get("pendiente_acondicionar") is not None else max(total_pzs-acond,0)
         pend_ub = _num(mt.get("pendiente_ubicar")) if mt.get("pendiente_ubicar") is not None else max(total_pzs-ubicado,0)
         total_pending = pend_acond + pend_ub
-        pct_ac = acond/total_pzs*100 if total_pzs else 0
-        pct_ub = ubicado/total_pzs*100 if total_pzs else 0
+        pct_ac = _num(mt.get("pct_acondicionado")) if mt.get("pct_acondicionado") is not None else (acond/total_pzs*100 if total_pzs else 0)
+        location_base = _num(mt.get("total_para_ubicar", total_pzs))
+        pct_ub = _num(mt.get("pct_ubicado")) if mt.get("pct_ubicado") is not None else (ubicado/location_base*100 if location_base else 0)
         pct_rec = _num(mt.get("pct_recorridos")) if mt.get("pct_recorridos") is not None else (recorridos/meta_rec*100 if meta_rec else 0)
 
         card_row([
-            ("Ingresado", "Mercancía ingresada en el periodo", "Ingresos",
-             n(total_pzs), None, None, "#00999F"),
-            ("En proceso", "Acondicionamiento de mercancía", "Acondicionado",
+            ("Ingresado", "Mercancía nueva del periodo", "Ingresos nuevos",
+             n(dev + muertos + probador + cajas), None, f"Carga para acond.: {n(total_pzs)} pzas", "#00999F"),
+            ("En proceso", "Acondicionamiento de mercancía", "Acondicionado registrado",
              n(acond), pc(pct_ac), f"{n(pend_acond)} pzas por acondicionar", PURPLE),
-            ("En piso", "Mercancía ubicada", "Ubicado",
+            ("En piso", "Mercancía ubicada", "Ubicado registrado",
              n(ubicado), pc(pct_ub), f"{n(pend_ub)} pzas por ubicar", BLUE),
             ("Recorridos", "Realizados frente a la meta", "Recorridos",
              f"{n(recorridos)} / {n(meta_rec)}", pc(pct_rec), None, ORANGE),

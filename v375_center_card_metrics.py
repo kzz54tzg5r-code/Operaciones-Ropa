@@ -30,18 +30,24 @@ def center_card_metrics(data):
     summary = dict(source)
     if not stores:
         for field in ("acondicionado", "ubicado", "pct_acondicionado",
-                      "pct_ubicado", "pendiente_acondicionar", "pendiente_ubicar"):
+                      "pct_ubicado", "pendiente_acondicionar", "pendiente_ubicar",
+                      "acondicionado_registrado", "ubicado_registrado"):
             summary[field] = 0.0
         return summary
 
     incoming = location_base = conditioned = located = pending_condition = pending_location = 0.0
+    conditioned_recorded = located_recorded = 0.0
     for row in stores:
         if not isinstance(row, dict):
             continue
         amount = _quantity(row.get("total_pzs", row.get("ingresos", 0)))
-        ac = min(_quantity(row.get("acondicionado")), amount)
+        actual_ac = _quantity(row.get("acondicionado"))
+        actual_ub = _quantity(row.get("ubicado"))
+        ac = min(actual_ac, amount)
         to_locate = _quantity(row.get("total_para_ubicar", amount))
-        ub = min(_quantity(row.get("ubicado")), to_locate)
+        ub = min(actual_ub, to_locate)
+        conditioned_recorded += actual_ac
+        located_recorded += actual_ub
         incoming += amount
         location_base += to_locate
         conditioned += ac
@@ -53,6 +59,10 @@ def center_card_metrics(data):
     summary["ingresos"] = incoming
     summary["acondicionado"] = conditioned
     summary["ubicado"] = located
+    # Actividad capturada: debe poder cotejarse con la suma de las filas.
+    # El avance y pendiente conservan el tope anterior por tienda.
+    summary["acondicionado_registrado"] = conditioned_recorded
+    summary["ubicado_registrado"] = located_recorded
     summary["pendiente_acondicionar"] = pending_condition
     summary["pendiente_ubicar"] = pending_location
     summary["pct_acondicionado"] = conditioned / incoming * 100.0 if incoming else 0.0

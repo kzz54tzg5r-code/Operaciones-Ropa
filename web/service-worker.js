@@ -1,4 +1,4 @@
-const CACHE_NAME = 'operaciones-ropa-runtime-safe-update-v511';
+const CACHE_NAME = 'operaciones-ropa-runtime-safe-update-v512';
 const STATIC_ASSETS = [
   '/static/ac_barcode.js?v=417',
   '/static/ac_scanner.js?v=417',
@@ -22,7 +22,7 @@ const STATIC_ASSETS = [
   '/static/ios_native.js',
   '/static/compact_reports.css?v=413',
   '/static/compact_reports.js?v=363',
-  '/static/center_lanes.js?v=354',
+  '/static/center_lanes.js?v=512',
   '/static/navegacion_unificada_v363.css?v=3635',
   '/static/navegacion_unificada_v363.js?v=3635',
   '/static/detalle_operativo_opcion1_v365.css?v=365',
@@ -46,8 +46,8 @@ const STATIC_ASSETS = [
   '/static/correccion_visual_v411.js?v=411',
   '/static/acordeon_jerarquico_v412.css?v=412',
   '/static/acordeon_jerarquico_v412.js?v=412',
-  '/static/centro_movil_paridad_v413.css?v=413',
-  '/static/center_lanes.js?v=373'
+  '/static/centro_movil_paridad_v413.css?v=445',
+  '/static/centro_indicadores_v448.js?v=512'
 ];
 
 const putInCache = async (request, response) => {

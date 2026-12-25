@@ -39,12 +39,12 @@ function staffing(workload,periodGoal,collaborators,productivityPct){
  const requiredCollaborators=periodGoal>0?Math.ceil(workload/periodGoal):null;
  const gap=requiredCollaborators==null?null:requiredCollaborators-collaborators;
  if(requiredCollaborators==null||productivityPct==null||!collaborators){
-  return {requiredCollaborators,additionalCollaborators:gap,staffingDiagnosis:'Validar plantilla',staffingDetail:'Sin productividad medible o días laborables: validar plantilla asignada y capturas.'};
+  return {requiredCollaborators,theoreticalGap:gap,additionalCollaborators:gap==null?null:Math.min(0,gap),staffingDiagnosis:'Validar plantilla',staffingDetail:'Sin productividad medible: no se recomienda refuerzo. Brecha teórica: '+fmt(gap)+'. Validar plantilla y capturas.'};
  }
  if(productivityPct<staffingThreshold){
-  return {requiredCollaborators,additionalCollaborators:gap,staffingDiagnosis:productivityPct<80?'Baja productividad':'Optimizar productividad',staffingDetail:'La productividad aún no alcanza el '+staffingThreshold+'% de la meta.'};
+  return {requiredCollaborators,theoreticalGap:gap,additionalCollaborators:Math.min(0,gap),staffingDiagnosis:productivityPct<80?'Baja productividad':'Optimizar productividad',staffingDetail:'La productividad aún no alcanza el '+staffingThreshold+'% de la meta. No se recomienda refuerzo. Brecha teórica: '+fmt(gap)+'.'};
  }
- return {requiredCollaborators,additionalCollaborators:gap,staffingDiagnosis:gap>0?'Evaluar refuerzo':'Capacidad suficiente',staffingDetail:gap>0?'Se necesitan '+fmt(requiredCollaborators)+' personas en total; '+fmt(collaborators)+' con productividad.':'La capacidad de los colaboradores con productividad cubre la carga del periodo.'};
+ return {requiredCollaborators,theoreticalGap:gap,additionalCollaborators:gap,staffingDiagnosis:gap>0?'Evaluar refuerzo':'Capacidad suficiente',staffingDetail:gap>0?'Se necesitan '+fmt(requiredCollaborators)+' personas en total; '+fmt(collaborators)+' con productividad.':'La capacidad de los colaboradores con productividad cubre la carga del periodo.'};
 }
 function totalRow(rows){
  if(!rows.length)return null;
@@ -140,11 +140,11 @@ function buildSummary(data,digital,requestOverride){
   const {collaborators=0,pieces=0}=stagePieces>0&&observed?observed:{};
   const productivityGoal=collaborators*periodGoal;
   const productivityPct=productivityGoal>0?ratio(pieces,productivityGoal):null;
-  const {requiredCollaborators,additionalCollaborators,staffingDiagnosis,staffingDetail}=staffing(workload,periodGoal,collaborators,productivityPct);
+  const {requiredCollaborators,theoreticalGap,additionalCollaborators,staffingDiagnosis,staffingDetail}=staffing(workload,periodGoal,collaborators,productivityPct);
   return {store:String(r.store),acond,ubicado,recorridos,score,collaborators,
     ingresosPieces:['dev_pzs','muertos','cajas','probador'].reduce((n,k)=>n+Math.max(0,numeric(r[k])||0),0),
     totalPieces:total,locationBase:toLocate,routeGoal,productivityPieces:pieces,productivityGoal,
-    average:collaborators?pieces/collaborators:null,requiredCollaborators,additionalCollaborators,staffingDiagnosis,
+    average:collaborators?pieces/collaborators:null,requiredCollaborators,theoreticalGap,additionalCollaborators,staffingDiagnosis,
     staffingDetail:staffingDetail+(currentDay?' Pendientes de hoy: '+fmt(pendingAcond)+' para habilitar y '+fmt(pendingLocate)+' para ubicar. Capacidad diaria completa de referencia.':' Carga inicial de '+fmt(total)+' para habilitar y '+fmt(toLocate)+' para ubicar.'),
     pendingUbicar:pendingLocate,
     acondPieces:numeric(r.acondicionado)||0,
@@ -153,8 +153,8 @@ function buildSummary(data,digital,requestOverride){
     productivityPct};
  }).sort((a,b)=>b.score-a.score||a.store.localeCompare(b.store,'es-MX'));
  const note=periodGoal>0
-  ? 'Ingresos nuevos = DEV + Muertos + Cajas + Probador, sin arrastre. '+ 'Plantilla requerida = '+(currentDay?'pendientes de ambas etapas (incluyen ingresos de hoy; capacidad de un día completo)':'carga inicial de ambas etapas')+' ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional: requeridos menos registrados (+ faltantes, - excedentes). Total: solo faltantes, sin descontar excedentes.'
-  : 'Sin días laborables registrados: validar plantilla. Adicional total: suma de brechas positivas por tienda.';
+  ? 'Ingresos nuevos = DEV + Muertos + Cajas + Probador, sin arrastre. '+ 'Plantilla requerida = '+(currentDay?'pendientes de ambas etapas (incluyen ingresos de hoy; capacidad de un día completo)':'carga inicial de ambas etapas')+' ÷ ('+fmt(dailyGoal)+' × '+workdays+' días laborables), redondeada hacia arriba. Adicional recomendado: sólo refuerzo positivo con productividad ≥90% de la meta; la brecha teórica se conserva en el diagnóstico. Total: refuerzos recomendados sin descontar excedentes.'
+  : 'Sin días laborables registrados: validar plantilla. Adicional total: suma de refuerzos recomendados por tienda con productividad ≥90%.';
  return {rows,total:totalRow(rows),note,staffingThreshold,staffingColumns:2};
 }
 window.OR448_BUILD_SUMMARY=buildSummary;
@@ -184,7 +184,7 @@ function renderTable({rows,total}){
    td.appendChild(metric(number,productivity));
    return td;
  };
- ['#','Tienda','Score %','Colabs. con productividad','Colabs. adicionales','Total ingresado (pzas.)','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos','Diagnóstico plantilla']
+ ['#','Tienda','Score %','Colabs. con productividad','Colabs. adicionales recomendados','Total ingresado (pzas.)','Pendiente por ubicar','Pzas prom. x Colaborador','% Productividad vs Meta','Acond.','Ubicado','Recorridos','Diagnóstico plantilla']
  .forEach(t=>head.append(node('th','',t)));
  thead.append(head);table.append(thead);
  const body=node('tbody'),rendered=[];

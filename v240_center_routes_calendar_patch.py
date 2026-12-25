@@ -710,6 +710,10 @@ body.v238-module-operativo #operPeriodMode{
   }
   function centerHtml(data,mode,value){
     const mt=data?.center_card_metrics||data?.metrics||{},rec=data?.recovery_by_store||[],stores=data?.stores||[];
+    // Mostrar las piezas capturadas, no las piezas computables para el avance.
+    // El porcentaje y pendientes conservan el tope del 100% por cada tienda.
+    const cardDisplay={...mt,acondicionado:mt.acondicionado_registrado??data?.metrics?.acondicionado??mt.acondicionado,
+      ubicado:mt.ubicado_registrado??data?.metrics?.ubicado??mt.ubicado};
     let out='';
     // No ocultar falta de cobertura bajo ceros: la fecha de ingreso
     // operativo puede ser posterior al último día en el Excel de ventas.
@@ -720,7 +724,7 @@ body.v238-module-operativo #operPeriodMode{
       out+='<div class="v240-source-note" role="status" style="margin:0 0 9px;padding:8px 11px;border-radius:7px;background:#fff6e7;color:#764200;border:1px solid #efd8a9;font-size:12px;line-height:1.4">'+
           esc(devWarning)+'</div>';
     }
-    if(typeof monthlyCrossTable==='function')out+=monthlyCrossTable(mt,mode==='day');
+    if(typeof monthlyCrossTable==='function')out+=monthlyCrossTable(cardDisplay,mode==='day');
     // El reporte diario comienza directamente con Detalle operativo.
     // Recuperación por tienda se conserva en semana, mes y año.
     if(mode!=='day' && typeof recoveryTable==='function'){

@@ -9,9 +9,9 @@ const source = fs.readFileSync(path.join(__dirname, '../../web/centro_indicadore
 const window = {};
 vm.runInNewContext(source, {window, document: {readyState: 'loading', addEventListener() {}}});
 const build = window.OR448_BUILD_SUMMARY;
-const day = {period_type: 'day', period_value: '2026-12-15'};
+const day = {period_type: 'day', period_value: '2026-12-15', today:'2026-12-16'};
 
-test('sin productividad medible se muestra toda la brecha y se valida plantilla', () => {
+test('sin productividad medible se conserva la brecha teórica sin recomendar refuerzos', () => {
   const stores = [
     {store: 'A', total_pzs: 785, acondicionado: 785, ubicado: 785, pendiente_ubicar: 0},
     {store: 'B', ingresos: 785, pendiente_ubicar: 785},
@@ -19,20 +19,20 @@ test('sin productividad medible se muestra toda la brecha y se valida plantilla'
     {store: 'D', total_pzs: 0},
   ];
   const {rows, total} = build({stores}, null, day);
-  assert.ok(rows.every(r=>r.additionalCollaborators===r.requiredCollaborators && r.productivityPct===null && r.staffingDiagnosis==='Validar plantilla'));
-  assert.equal(total.additionalCollaborators, 7);
+  assert.ok(rows.every(r=>r.additionalCollaborators===0 && r.theoreticalGap===r.requiredCollaborators && r.productivityPct===null && r.staffingDiagnosis==='Validar plantilla'));
+  assert.equal(total.additionalCollaborators, 0);
   assert.equal(total.pendingUbicar, 1177);
   assert.equal(total.collaborators, 0);
 });
 
-test('se muestra la diferencia sin aplicar el umbral de productividad', () => {
+test('el refuerzo positivo sólo se recomienda a partir de 90% de productividad', () => {
   const request = (pieces, workload=2500) => build({
     goals:{productividad_diaria:1000},
-    stores:[{store:'A', total_pzs:workload/2, pendiente_ubicar:50}],
+    stores:[{store:'A', total_pzs:workload/2, acondicionado:1, pendiente_ubicar:50}],
     productivity:[{store:'A',name:'X',pieces}, {store:'A',name:'Y',pieces}],
   }, null, day).rows[0].additionalCollaborators;
-  assert.equal(request(899), 1);
-  assert.equal(request(899.9), 1);
+  assert.equal(request(899), 0);
+  assert.equal(request(899.9), 0);
   assert.equal(request(900), 1);
   assert.equal(request(999), 1);
   assert.equal(request(1000), 1);
@@ -44,23 +44,24 @@ test('se muestra la diferencia sin aplicar el umbral de productividad', () => {
 test('el total suma las brechas positivas por tienda y mantiene el diagnóstico', () => {
   const data = {
     goals:{productividad_diaria:1000},
-    stores:[{store:'A', total_pzs:1500}, {store:'B', total_pzs:5000}],
+    stores:[{store:'A', total_pzs:1500, acondicionado:1}, {store:'B', total_pzs:5000, acondicionado:1}],
     productivity:[{store:'A',name:'X',pieces:900}, {store:'B',name:'Y',pieces:300}],
   };
   const {total,rows}=build(data,null,day);
   assert.equal(total.productivityPct,60);
-  assert.equal(total.additionalCollaborators,11);
-  assert.equal(rows.find(r=>r.store==='B').additionalCollaborators,9);
+  assert.equal(total.additionalCollaborators,2);
+  assert.equal(rows.find(r=>r.store==='B').additionalCollaborators,0);
+  assert.equal(rows.find(r=>r.store==='B').theoreticalGap,9);
   const digital={use_digital:true,productivity:[
     {store:'A',employee_no:1,activity:'Acondicionado',pieces:450},
     {store:'A',employee_no:1,activity:'Ubicado',pieces:449},
     {store:'A',employee_no:1,activity:'Recolección',pieces:500},
   ]};
-  assert.equal(build(data,digital,day).total.additionalCollaborators,11);
+  assert.equal(build(data,digital,day).total.additionalCollaborators,2);
 });
 
 test('se respeta la base independiente de ubicación y la meta configurada', () => {
-  const stores = [{store: 'A', total_pzs: 100, total_para_ubicar: 450, pendiente_ubicar: 0}];
+  const stores = [{store: 'A', total_pzs: 100, total_para_ubicar: 450, acondicionado:1, pendiente_ubicar: 0}];
   const data = {stores, goals: {productividad_diaria: 500}, productivity:[{store:'A',name:'X',pieces:450}]};
   assert.equal(build(data, null, day).total.additionalCollaborators, 1);
   stores[0].total_para_ubicar = 0;
@@ -69,7 +70,7 @@ test('se respeta la base independiente de ubicación y la meta configurada', () 
 });
 
 test('la capacidad usa días laborables del periodo y el corte de los datos', () => {
-  const stores = [{store: 'Vallejo', total_pzs: 12000}];
+  const stores = [{store: 'Vallejo', total_pzs: 12000, acondicionado:1}];
   const required = (period_type, period_value, days, available_dates=[]) =>
     build({stores, available_dates, productivity:[{store:'Vallejo',name:'X',pieces:784*days}]},
       null, {period_type, period_value}).total.additionalCollaborators;
@@ -101,8 +102,8 @@ test('totales ponderados sobre el filtro y por tienda, sin duplicar las capturas
   assert.equal(rows.length, 2);
   assert.equal(total.additionalCollaborators, 0);
   assert.equal(total.collaborators, 3);
-  assert.equal(total.average, 100);
-  assert.equal(total.productivityPct, 100*300/(784*27*3));
+  assert.equal(total.average, 1120/3);
+  assert.equal(total.productivityPct, 100*1120/(784*27*3));
   assert.equal(total.acond, 50);
   assert.equal(total.ubicado, 25);
   assert.equal(total.recorridos, 75);
@@ -114,7 +115,7 @@ test('totales ponderados sobre el filtro y por tienda, sin duplicar las capturas
 });
 
 test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () => {
-  const stores = Array.from({length:17}, (_,i) => ({store:'Tienda '+i, total_pzs:784, pendiente_ubicar:1}));
+  const stores = Array.from({length:17}, (_,i) => ({store:'Tienda '+i, total_pzs:784, acondicionado:1, pendiente_ubicar:1}));
   const productivity = stores.map(r=>({store:r.store,name:'X',pieces:784}));
   const {total} = build({stores,productivity}, null, day);
   assert.equal(total.additionalCollaborators, 17);
@@ -127,32 +128,34 @@ test('todas las tiendas cuentan aunque se muestren sólo las primeras diez', () 
 
  test('distingue plantilla teórica, refuerzo y diagnóstico, incluso sin capturas', () => {
  const {rows,total}=build({goals:{productividad_diaria:1000},stores:[
- {store:'A',total_pzs:2500},{store:'B',total_pzs:2500},{store:'C',total_pzs:1000}
+ {store:'A',total_pzs:2500,acondicionado:1},{store:'B',total_pzs:2500,acondicionado:1},{store:'C',total_pzs:1000}
  ],productivity:[{store:'A',name:'X',pieces:900},{store:'B',name:'Y',pieces:650}]},null,day);
  const by=Object.fromEntries(rows.map(r=>[r.store,r]));
  assert.equal(by.A.requiredCollaborators,5);
  assert.equal(by.A.additionalCollaborators,4);
  assert.equal(by.A.staffingDiagnosis,'Evaluar refuerzo');
  assert.equal(by.B.requiredCollaborators,5);
- assert.equal(by.B.additionalCollaborators,4);
+ assert.equal(by.B.additionalCollaborators,0);
+ assert.equal(by.B.theoreticalGap,4);
  assert.equal(by.B.staffingDiagnosis,'Baja productividad');
  assert.equal(by.C.requiredCollaborators,2);
- assert.equal(by.C.additionalCollaborators,2);
+ assert.equal(by.C.additionalCollaborators,0);
+ assert.equal(by.C.theoreticalGap,2);
  assert.equal(by.C.staffingDiagnosis,'Validar plantilla');
  assert.equal(total.requiredCollaborators,12);
- assert.equal(total.additionalCollaborators,10);
+ assert.equal(total.additionalCollaborators,4);
  assert.equal(total.staffingDiagnosis,'1 por validar');
  });
 
  test('muestra excedentes negativos sin descontarlos del total adicional', () => {
   const {rows,total}=build({goals:{productividad_diaria:1000},stores:[
-    {store:'A',total_pzs:1000},{store:'B',total_pzs:1500},{store:'C',total_pzs:500}
-  ],productivity:[{store:'A',name:'X',pieces:800},{store:'A',name:'Y',pieces:900},{store:'A',name:'Z',pieces:700},{store:'B',name:'X',pieces:600}]},null,day);
+    {store:'A',total_pzs:1000,acondicionado:1},{store:'B',total_pzs:1500,acondicionado:1},{store:'C',total_pzs:500}
+  ],productivity:[{store:'A',name:'X',pieces:800},{store:'A',name:'Y',pieces:900},{store:'A',name:'Z',pieces:700},{store:'B',name:'X',pieces:950}]},null,day);
   const by=Object.fromEntries(rows.map(r=>[r.store,r]));
   assert.equal(by.A.additionalCollaborators,-1);
   assert.equal(by.B.additionalCollaborators,2);
-  assert.equal(by.C.additionalCollaborators,1);
-  assert.equal(total.additionalCollaborators,3);
+  assert.equal(by.C.additionalCollaborators,0);
+  assert.equal(total.additionalCollaborators,2);
  });
 
  test('ingresos suma solo los cuatro orígenes y excluye saldos anteriores', () => {

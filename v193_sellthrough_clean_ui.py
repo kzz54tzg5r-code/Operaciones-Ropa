@@ -51,7 +51,14 @@ def install(m):
   const p1=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
 
   function hideLegacy(){
-    qa('#analysisNav [data-sub="sellthrough"]').forEach(x=>x.style.display='none');
+    // El botón anterior comparte la clave de administración. No debe entrar
+    // a la deduplicación de V411 ni ser reabierto por el ajuste responsivo.
+    qa('#analysisNav [data-sub="sellthrough"]').forEach(x=>{
+      x.hidden=true;x.classList.add('hidden');x.setAttribute('aria-hidden','true');
+      x.setAttribute('aria-selected','false');x.tabIndex=-1;
+      x.classList.remove('active');delete x.dataset.tabKey;
+      x.style.setProperty('display','none','important');
+    });
     const old=q('#page-sellthrough');if(old)old.style.display='none';
   }
 
@@ -64,6 +71,9 @@ def install(m):
       b.innerHTML='<span style="font-size:20px">%</span> Sell Through';
       const more=nav.querySelector('[data-sub="more"]');
       nav.insertBefore(b,more||null);
+      // No exhibir un reporte desactivado por el administrador aunque el
+      // botón se monte después de la respuesta de visibilidad inicial.
+      try{if(typeof TAB_VISIBILITY!=='undefined'&&TAB_VISIBILITY['commercial.sellthrough']===false){b.hidden=true;b.classList.add('hidden');b.setAttribute('aria-hidden','true');}}catch(_){}
     }
     if(!q('#page-sellthrough-clean')){
       const page=document.createElement('section');
@@ -159,6 +169,7 @@ def install(m):
 
   function open(){
     ensure();hideLegacy();
+    try{MAIN='analysis';SUB='sellthrough-clean';}catch(_){}
     qa('.page').forEach(x=>x.classList.toggle('active',x.id==='page-sellthrough-clean'));
     qa('#analysisNav [data-sub]').forEach(x=>x.classList.toggle('active',x.dataset.sub==='sellthrough-clean'));
     const cf=q('.commercialFilter');if(cf)cf.style.display='block';
