@@ -553,7 +553,7 @@
       const rect=cell.getBoundingClientRect();
       if(rect.width<=0)return;
       // V503: bounding rectangles are visually scaled in fit-to-width mode; CSS band positions must stay in table-local pixels.
-      const scale=table.parentElement?.matches('.or503-sheet[data-or503-mode="fit"]')&&matchMedia('(max-width:900px)').matches&&cell.offsetWidth>0?rect.width/cell.offsetWidth:1;
+      const scale=table.parentElement?.matches('.or503-sheet[data-or503-mode="fit"]')&&matchMedia('(max-width:1024px)').matches&&cell.offsetWidth>0?rect.width/cell.offsetWidth:1;
       for(const {start,end,band} of nodes){
         const first=th.cells[start].getBoundingClientRect();
         const last=th.cells[end-1].getBoundingClientRect();

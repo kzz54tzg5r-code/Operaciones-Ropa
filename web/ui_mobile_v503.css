@@ -1,47 +1,47 @@
 /* V503: original desktop tables on phones/tablets, with a fit-to-width sheet view and readable original-size mode. Desktop and print are not changed. */
 .or503-sheet-tools{display:none}
-@media screen and (max-width:900px){
-  html body.or-ui-v501 #appView #page-operativo .or503-sheet-tools{
+@media screen and (max-width:1024px){
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools{
     display:flex!important;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0 5px;min-width:0;max-width:100%;color:#173b70
   }
-  html body.or-ui-v501 #appView #page-operativo .or503-sheet-tools button{
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools button{
     min-height:44px!important;padding:7px 11px!important;font-size:12px!important;line-height:1.2!important;
     border:1px solid #cbd9e8!important;background:#fff!important;color:#173b70!important;border-radius:7px!important;
     font-weight:650!important;white-space:normal!important;box-shadow:none!important
   }
-  html body.or-ui-v501 #appView #page-operativo .or503-sheet-tools button[aria-pressed="true"]{background:#164d85!important;color:white!important;border-color:#164d85!important}
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools button[aria-pressed="true"]{background:#164d85!important;color:white!important;border-color:#164d85!important}
   .or503-sheet-tools .or503-hint{font-size:11px;line-height:1.3;color:#57718e;flex:1 1 100%;margin:0}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet){
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet){
     display:block!important;position:relative!important;width:100%!important;max-width:100%!important;min-width:0!important;
     max-height:none!important;height:auto!important;overflow-x:auto!important;overflow-y:hidden!important;
     overscroll-behavior-x:contain!important;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom!important;
     scrollbar-width:auto!important;box-sizing:border-box!important
   }
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)::-webkit-scrollbar{display:block!important;height:8px!important}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)::-webkit-scrollbar-thumb{background:#9eafc1;border-radius:5px}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table{
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)::-webkit-scrollbar{display:block!important;height:8px!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)::-webkit-scrollbar-thumb{background:#9eafc1;border-radius:5px}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table{
     display:table!important;table-layout:auto!important;width:max-content!important;min-width:var(--or503-table-width,1120px)!important;max-width:none!important;
     margin:0!important;border-collapse:separate!important;border-spacing:0!important;
     transform:none!important;transform-origin:top left!important;font-variant-numeric:tabular-nums!important
   }
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table :is(th,td){
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table :is(th,td){
     position:static!important;inset:auto!important;z-index:auto!important;
     width:auto!important;min-width:80px!important;max-width:none!important;
-    padding:6px 7px!important;box-sizing:border-box!important;overflow:visible!important;text-overflow:clip!important;
+    padding:6px 7px!important;box-sizing:border-box!important;overflow:hidden!important;text-overflow:clip!important;
     font-size:12px!important;line-height:1.25!important;white-space:nowrap!important;
     word-break:normal!important;overflow-wrap:normal!important;box-shadow:none!important
   }
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table th{white-space:normal!important;vertical-align:middle!important}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):first-child:not([colspan]){min-width:43px!important}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):nth-child(2):not([colspan]){min-width:125px!important}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table :is(th,td)[colspan]{min-width:0!important}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table th.or-group-overlay-cell-v442{position:relative!important;padding:0!important;min-width:0!important;overflow:hidden!important}
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet) > table .or-group-band-v442{position:absolute!important;white-space:nowrap!important;overflow:hidden!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table th{white-space:normal!important;vertical-align:middle!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):first-child:not([colspan]){min-width:43px!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):nth-child(2):not([colspan]){min-width:125px!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table :is(th,td)[colspan]{min-width:0!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table th.or-group-overlay-cell-v442{position:relative!important;padding:0!important;min-width:0!important;overflow:hidden!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table .or-group-band-v442{position:absolute!important;white-space:nowrap!important;overflow:hidden!important}
   /* Keep entire sheet in view without changing its internal column widths. */
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)[data-or503-mode="fit"][data-or503-ready="1"]{
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)[data-or503-mode="fit"][data-or503-ready="1"]{
     height:var(--or503-fit-height)!important;overflow:hidden!important;touch-action:pan-y pinch-zoom!important
   }
-  html body.or-ui-v501.or-ui-v500 #appView #page-operativo :is(.or503-sheet,#or503-sheet)[data-or503-mode="fit"][data-or503-ready="1"] > table{
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)[data-or503-mode="fit"][data-or503-ready="1"] > table{
     transform:scale(var(--or503-scale,1))!important
   }
   html body.or-ui-v501 #appView #page-operativo :is(.or448-table-card,.or448-summary,.cm-range-table-wrap){min-width:0!important;max-width:100%!important}
@@ -55,3 +55,257 @@
   html body.or-ui-v501 #appView .or-ui-rail-help button{min-width:44px!important;min-height:44px!important}
 }
 @media print{.or503-sheet-tools{display:none!important}}
+
+/* V508: compact touch layout. Does not affect data, permissions, desktop or printing. */
+@media screen and (max-width:1024px) {
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table {
+    width:max-content!important; table-layout:auto!important; min-width:var(--or503-table-width,760px)!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table :is(th,td) {
+    font-size:12px!important; min-width:72px!important; padding:5px 6px!important;
+    line-height:1.28!important; overflow:hidden!important; text-overflow:clip!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table th {
+    white-space:normal!important; overflow-wrap:normal!important; height:auto!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table :is(th,td)[colspan] {
+    min-width:0!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table .or-group-overlay-cell-v442 {
+    position:relative!important;height:34px!important;padding:0!important;overflow:hidden!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table .or-group-band-v442 {
+    position:absolute!important;display:flex!important;align-items:center!important;justify-content:center!important;
+    font-size:12px!important;line-height:1.15!important;white-space:nowrap!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):first-child:not([colspan]) {min-width:50px!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet) > table.or503-ranked :is(th,td):nth-child(2):not([colspan]) {min-width:125px!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)[data-or503-mode="original"] > table.or503-ranked :is(th,td):first-child:not([colspan]) {
+    position:sticky!important;left:0!important;z-index:3!important;background:#fff!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)[data-or503-mode="original"] > table.or503-ranked :is(th,td):nth-child(2):not([colspan]) {
+    position:sticky!important;left:var(--or503-rank-width,50px)!important;z-index:3!important;background:#fff!important;
+  }
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)[data-or503-mode="original"] > table.or503-ranked tbody tr:nth-child(even)>td:nth-child(-n+2) {background:#eaf1f9!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)[data-or503-mode="original"] > table.or503-ranked thead tr:last-child>th:nth-child(-n+2) {background:#154a7f!important;color:white!important;z-index:4!important}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) :is(.or503-sheet,#or503-sheet)[data-or503-mode="original"] > table.or503-ranked tfoot td:nth-child(-n+2) {background:#dceafb!important}
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools{
+    margin:4px 0!important;gap:4px!important;
+  }
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools button{
+    min-height:34px!important;height:auto!important;padding:5px 9px!important;font-size:11px!important;
+  }
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools .or503-hint{font-size:10px!important;line-height:1.2!important}
+}
+@media screen and (max-width:900px){
+  html body.or-ui-v501.or-ui-v500 #appView .shell>.main{
+    padding-left:max(5px,env(safe-area-inset-left,0px))!important;
+    padding-right:max(5px,env(safe-area-inset-right,0px))!important;
+  }
+  html body.or-ui-v501.or-ui-v500 #appView .or-ui-mobilebar{
+    min-height:42px!important;padding:4px 8px!important;margin-bottom:4px!important;
+  }
+  html body.or-ui-v501.or-ui-v500 #appView .or-ui-mobilebar button{min-height:34px!important;padding:4px 8px!important;font-size:13px!important}
+  html body.or-ui-v501.or-ui-v500 #appView .main>.hero{min-height:42px!important;padding:7px 9px!important;margin-bottom:4px!important}
+  html body.or-ui-v501.or-ui-v500 #appView .main>.hero h1{font-size:17px!important}
+  html body.or-ui-v501.or-ui-v500 #appView .main>.hero #heroSub{font-size:10px!important}
+  html body.or-ui-v501.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs){
+    min-height:42px!important;padding:3px!important;gap:3px!important;scroll-snap-type:none!important;
+  }
+  html body.or-ui-v501.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs)>button{
+    min-width:94px!important;min-height:42px!important;padding:4px 6px!important;gap:3px!important;font-size:10.5px!important;
+  }
+  html body.or-ui-v501.or-ui-v500.or363-navigation #appView .main :is(#operativoNav,#analysisNav,#v200OperationTabs) :is(.rt-tab-label,.v203-tab-label){font-size:10.5px!important}
+  html body.or-ui-v501 #appView .or-ui-rail-help{margin:0!important;gap:3px!important;font-size:10px!important}
+  html body.or-ui-v501 #appView .or-ui-rail-help button{min-height:28px!important;min-width:32px!important;font-size:15px!important;padding:2px 5px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar{padding:5px!important;margin-bottom:5px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or-report-filter-brand{padding:0 0 4px!important;gap:4px!important;min-height:0!important;margin:0!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or-report-filter-brand :is(b,small){font-size:10px!important;line-height:1.2!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or-report-filter-brand small{display:none!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar>.or-report-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or-fcontrol{padding:0!important;gap:2px!important;min-height:0!important;margin:0!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or-fcontrol label,
+  html body.or-ui-v501.or-ui-v500 #appView #globalFilters .filter label{font-size:10px!important;line-height:1.15!important}
+  /* Keep the native iOS date field at 16px to prevent involuntary focus zoom.
+     Selects also keep 16px; compactness comes from the height and spacing. */
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or-fcontrol :is(select,input),
+  html body.or-ui-v501.or-ui-v500 #appView #globalFilters .filter :is(select,input){
+    min-height:34px!important;height:34px!important;padding:3px 5px!important;font-size:16px!important;
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar :is(#operPeriodApply,button){min-height:34px!important;height:auto!important;padding:4px 6px!important;font-size:12px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .v266-period-buttons{gap:3px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #globalFilters{gap:4px!important;padding:5px!important}
+  html body.or-ui-v501.or-ui-v500 #appView #globalFilters .filter{min-width:0!important;margin:0!important}
+  body.or-ui-commercial>main{padding:7px max(5px,env(safe-area-inset-right,0px)) 18px max(5px,env(safe-area-inset-left,0px))!important}
+  body.or-ui-commercial>header{min-height:44px!important;padding:5px 8px!important;gap:4px!important}
+  body.or-ui-commercial main>h1{font-size:19px!important;line-height:1.2!important;margin:7px 0!important}
+  body.or-ui-commercial main>nav{gap:3px!important;padding:3px!important;margin:5px 0!important}
+  body.or-ui-commercial main>nav>a.btn{min-height:34px!important;padding:3px 7px!important;font-size:11px!important}
+  body.or-ui-commercial .filters.panel{padding:5px!important;gap:4px!important}
+  body.or-ui-commercial .filters{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px!important}
+  body.or-ui-commercial .filters label{font-size:10px!important;line-height:1.2!important}
+  body.or-ui-commercial .filters :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select){min-height:34px!important;height:34px!important;font-size:16px!important;padding:3px 7px!important}
+  body.or-ui-commercial .filters select{padding-right:26px!important}
+  body.or-ui-commercial .filters .rc-calendar{height:34px!important;padding:0 6px!important}
+  body.or-ui-commercial .filters .rc-calendar input{min-height:32px!important;height:32px!important;padding:0!important}
+  body.or-ui-commercial .filters>:is(button,a.btn){min-height:34px!important;padding:4px 6px!important;font-size:12px!important}
+  body.or-ui-commercial .scroll{max-width:100%!important;overflow-x:auto!important;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
+  body.or-ui-commercial .scroll table{table-layout:auto!important;min-width:max-content!important;width:100%!important}
+  body.or-ui-commercial .scroll table :is(th,td){font-size:12px!important;line-height:1.25!important;padding:5px 6px!important;white-space:nowrap!important}
+}
+@media screen and (max-width:1024px){
+  /* Other Operativo/Análisis/Bonos tables use the same readable density.
+     Wide tables retain native horizontal scrolling rather than squashing figures. */
+  html body.or-ui-v501 #appView table.v273-mobile-table.v273-scroll{
+    table-layout:auto!important;width:max-content!important;max-width:none!important;
+  }
+  html body.or-ui-v501 #appView table.v273-mobile-table.v273-scroll thead th,
+  html body.or-ui-v501 #appView table.v273-mobile-table.v273-scroll tbody :is(th,td),
+  html body.or-ui-v501 #appView table.v273-mobile-table.v273-scroll tfoot td{
+    font-size:11.5px!important;line-height:1.25!important;padding:4px 6px!important;
+    white-space:nowrap!important;overflow:hidden!important;overflow-wrap:normal!important;word-break:normal!important;
+  }
+  html body.or-ui-v501 #appView table.v273-mobile-table.v273-fit thead th,
+  html body.or-ui-v501 #appView table.v273-mobile-table.v273-fit tbody td{
+    font-size:10.5px!important;line-height:1.25!important;min-height:0!important;height:auto!important;padding:4px 3px!important;
+  }
+  html body.or-ui-v501 #appView table.v273-mobile-table.v273-fit thead th .v273-line{
+    white-space:normal!important;overflow-wrap:normal!important;
+  }
+  html body.or-ui-v501 #appView :is(.compact-filter,.filters-inline) {padding:5px!important;gap:4px!important}
+  html body.or-ui-v501 #appView .compact-filter .filter-caption{font-size:10px!important;line-height:1.2!important}
+  html body.or-ui-v501 #appView .compact-filter .switch{min-height:30px!important;padding:3px 6px!important;font-size:11px!important}
+}
+@media screen and (max-width:900px){
+  /* The older 9B/Center rules specify a 3-column desktop placement.
+     Reset explicit tracks only on small screens; the same controls and visibility remain. */
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoPeriodBar>.or-report-filter-grid{
+    display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    grid-auto-flow:row!important;gap:4px!important;align-items:end!important;
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoPeriodBar>.or-report-filter-grid>
+  :is(#operPeriodModeWrap,#operPeriodSelectWrap,#operStoreWrap,#operAreaWrap,#operActivityWrap,#operStartWrap,#operEndWrap,#operPeriodApply,#centerLaneRefresh){
+    grid-column:auto!important;grid-row:auto!important;grid-template-rows:auto!important;
+    min-width:0!important;min-height:0!important;width:100%!important;max-width:100%!important;
+    margin:0!important;row-gap:2px!important;align-self:end!important;
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoPeriodBar>.or-report-filter-grid>.v266-period-view{
+    grid-column:1/-1!important;grid-row:auto!important;order:-1!important;margin:0!important;
+  }
+}
+
+/* V509: a phone report has its own reading layout. Original sheet and exports remain intact. */
+.or509-reader,.or509-filter-toggle,.or509-block-mode{display:none!important}
+@media screen and (max-width:600px){
+  :is(html body.or-ui-v501 #appView, body.or-ui-commercial main) .or503-sheet-tools .or509-block-mode{display:inline-flex!important;align-items:center;justify-content:center}
+  :is(html body.or-ui-v501 #appView, body.or-ui-commercial main) .or503-sheet-tools{
+    display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px!important;margin:6px 0!important;
+  }
+  :is(html body.or-ui-v501 #appView, body.or-ui-commercial main) .or503-sheet-tools .or503-hint{grid-column:1/-1}
+  :is(html body.or-ui-v501.or-ui-v500 #appView,body.or-ui-commercial main) .or503-sheet[data-or503-mode="blocks"],
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoDynamicContent .or503-sheet[data-or503-mode="blocks"]{
+    height:0!important;min-height:0!important;max-height:0!important;overflow:hidden!important;border:0!important;padding:0!important;margin:0!important;
+  }
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or509-reader.or509-visible{
+    display:block!important;width:100%!important;min-width:0;max-width:100%;margin:0 0 12px;background:white;border:1px solid #d2e0ec;border-radius:9px;box-sizing:border-box;overflow:clip;
+  }
+  .or509-group-controls{display:grid!important;grid-template-columns:42px minmax(0,1fr) 42px;gap:5px;padding:7px;background:#edf3fa;align-items:center}
+  .or509-group-controls button,.or509-group-controls select{
+    width:100%!important;min-width:0!important;min-height:40px!important;height:40px!important;box-sizing:border-box;
+    border:1px solid #cadaeb!important;background:#fff!important;color:#1f497d!important;border-radius:7px!important;padding:4px 7px!important;font-weight:700!important;
+  }
+  .or509-group-controls button{font-size:24px!important;line-height:1!important}
+  .or509-group-controls button:disabled{opacity:.4}
+  .or509-group-controls select{font-size:16px!important;text-overflow:ellipsis}
+  .or509-reader-grid{width:100%;color:#243b53}
+  .or509-reader-row{display:grid!important;grid-template-columns:minmax(0,1.2fr) repeat(var(--or509-metrics,2),minmax(0,1fr));border-bottom:1px solid #e2eaf3;min-width:0;align-items:stretch}
+  .or509-reader-row:last-child{border-bottom:0}
+  .or509-reader-row:nth-child(odd){background:#f3f7fc}
+  .or509-reader-row>div{min-width:0;padding:8px 6px;display:flex;align-items:center;justify-content:flex-end;text-align:right;font-size:12px;line-height:1.35;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  .or509-reader-row .or509-reader-key{justify-content:flex-start;text-align:left;font-weight:650}
+  .or509-reader-head{background:#1f497d!important;color:white!important;font-weight:700}
+  .or509-reader-head>div{font-size:11px;justify-content:center;text-align:center;line-height:1.25;overflow-wrap:normal}
+  .or509-reader-head .or509-reader-key{justify-content:flex-start;text-align:left}
+  .or509-reader-total{background:#dceafb!important;font-weight:750}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or509-filter-toggle{
+    display:inline-flex!important;align-items:center;min-height:34px!important;margin-left:auto;white-space:nowrap;
+    background:#fff!important;color:#1f497d!important;border:1px solid #cbd9e8!important;font-size:11px!important;border-radius:7px!important;width:100%!important;justify-content:center;margin:0 0 4px!important;
+  }
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoPeriodBar.or509-collapsed>.or-report-filter-grid{display:none!important}
+}
+@media print{.or509-reader,.or509-filter-toggle{display:none!important}}
+
+@media screen and (max-width:1024px){
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoDynamicContent .or503-sheet[data-or503-mode="fit"][data-or503-ready="1"]{
+    height:var(--or503-fit-height)!important;min-height:0!important;max-height:var(--or503-fit-height)!important;overflow:hidden!important;
+  }
+}
+
+/* V510 — application-like report viewer, no browser fullscreen API required. */
+.or510-focus,.or510-report-dialog{display:none}
+@media screen and (max-width:1024px){
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools .or510-focus{
+    display:inline-flex!important;align-items:center;justify-content:center;min-width:36px!important;padding:0!important;
+    font-size:21px!important;color:#1f497d!important;background:#edf3fa!important;
+  }
+  .or510-report-dialog[open]{
+    display:flex!important;flex-direction:column;box-sizing:border-box;padding:0;border:0;border-radius:0;
+    width:100vw!important;max-width:none!important;height:100dvh!important;max-height:none!important;margin:0!important;
+    inset:0!important;background:#f3f6fb;color:#243b53;overflow:hidden;position:fixed;
+    font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+  }
+  .or510-report-dialog::backdrop{background:#102e56dd}
+  .or510-report-header{
+    display:flex;align-items:center;justify-content:space-between;flex:0 0 auto;gap:12px;
+    padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 10px max(12px,env(safe-area-inset-left,0px));background:#1f497d;color:white;
+  }
+  .or510-report-title{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .or510-report-title strong{font-size:19px;letter-spacing:-.25px;line-height:1.2}
+  .or510-report-title small{font-size:12px;color:#e3edf8}
+  .or510-close{flex:0 0 42px;width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:#ffffff19;color:white;font-size:29px;line-height:1}
+  .or510-report-controls{display:flex;gap:5px;align-items:center;flex-shrink:0;background:white;padding:8px 9px;border-bottom:1px solid #d7e1ed}
+  .or510-report-controls button{min-height:38px;padding:0 16px;border:1px solid #c9d8e7;border-radius:20px;background:#fff;color:#1f497d;font-weight:700;font-size:12px}
+  .or510-report-controls button[aria-pressed=true]{background:#1f497d;color:white;border-color:#1f497d}
+  .or510-status{margin-left:auto;padding:0 4px;text-align:right;font-size:11px;color:#58718e}
+  .or510-report-viewport{flex:1 1 auto;min-height:0;width:100%;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:env(safe-area-inset-bottom,0px);background:#f3f6fb}
+  .or510-report-sheet{width:max-content;min-width:100%;background:white;overflow:visible}
+  .or510-report-dialog[data-or510-mode=fit] .or510-report-sheet{width:100%;height:var(--or510-height);overflow:hidden}
+  .or510-report-dialog[data-or510-mode=fit] .or510-report-table{transform:translateX(var(--or510-center,0px)) scale(var(--or510-scale));transform-origin:top left}
+  .or510-report-table{border-collapse:separate!important;border-spacing:0!important;max-width:none!important;margin:0!important;font-size:12px;line-height:1.25;font-variant-numeric:tabular-nums}
+  .or510-report-table :is(th,td){padding:7px 6px!important;min-width:0!important;box-sizing:border-box!important;border-bottom:1px solid #dbe5ee!important;vertical-align:middle!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:clip!important;font-size:12px!important;line-height:1.25!important}
+  .or510-report-table thead th{background:#1f497d;color:white!important;white-space:normal!important;text-align:center!important}
+  .or510-report-table tbody tr:nth-child(even){background:#edf3fa}
+  .or510-report-table td{text-align:right}
+  .or510-report-table .or-group-overlay-cell-v442{position:relative!important;height:32px!important;padding:0!important;overflow:hidden!important}
+  .or510-report-table .or-group-band-v442{position:absolute!important;display:flex!important;align-items:center;justify-content:center;background:#245b92;color:white;height:100%;border-right:1px solid #ffffff88;font-size:12px!important}
+  .or510-report-dialog[data-or510-mode=read] .or510-report-table thead{position:sticky;top:0;z-index:5}
+  .or510-report-dialog[data-or510-mode=read] .or510-report-table.or510-ranked :is(th,td):first-child:not([colspan]){position:sticky!important;left:0;z-index:2;background:#f8faff}
+  .or510-report-dialog[data-or510-mode=read] .or510-report-table.or510-ranked :is(th,td):nth-child(2):not([colspan]){position:sticky!important;left:var(--or510-rank-width,50px);z-index:2;background:#f8faff;text-align:left}
+  .or510-report-dialog[data-or510-mode=read] .or510-report-table.or510-ranked thead th:nth-child(-n+2){background:#1f497d!important;color:white!important;z-index:6}
+}
+@media screen and (max-width:600px){
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools{grid-template-columns:repeat(3,minmax(0,1fr)) 39px!important;gap:3px!important}
+  :is(html body.or-ui-v501 #appView,body.or-ui-commercial main) .or503-sheet-tools button{font-size:10px!important;padding:4px!important}
+  .or509-reader-row>div{font-size:13px;padding:8px 7px}
+  .or509-reader-head>div{font-size:11px}
+  .or509-group-controls{gap:4px;background:#f3f6fa;padding:6px}
+  .or509-reader-row:nth-child(odd){background:#f6f8fc}
+}
+@media print{.or510-report-dialog,.or510-focus{display:none!important}}
+.or510-dialog-blocks,.or510-filter-strip{display:none!important}
+@media screen and (max-width:600px){
+  .or510-report-dialog .or510-dialog-blocks{display:inline-flex!important;align-items:center}
+  .or510-report-dialog[data-or510-mode=blocks] .or510-report-sheet{display:none!important}
+  .or510-report-dialog[data-or510-mode=blocks] .or509-reader.or509-visible{display:block!important;margin:8px;background:#fff;border:1px solid #d2e0ec;border-radius:10px;box-sizing:border-box;overflow:auto}
+  .or510-report-dialog .or509-reader-head{position:sticky;top:0}
+  .or510-report-dialog .or510-report-controls{gap:4px;padding:8px 6px}
+  .or510-report-dialog .or510-report-controls button{padding:0 9px;font-size:11px}
+  .or510-report-dialog .or510-status{font-size:10px}
+  html body.or-ui-v501.or-ui-v500 #appView #page-operativo #operativoPeriodBar .or510-filter-strip{
+    display:flex!important;align-items:center;justify-content:space-between;gap:5px;padding:2px 4px!important;width:100%;min-width:0;
+  }
+  .or510-filter-caption{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3;color:#193c68}
+  .or510-filter-caption strong{font-size:11px}
+  .or510-filter-summary{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#516b88}
+  html body.or-ui-v501.or-ui-v500 #appView #operativoPeriodBar .or510-filter-strip .or509-filter-toggle{width:auto!important;flex:0 0 auto;margin:0!important;padding:4px 8px!important}
+}

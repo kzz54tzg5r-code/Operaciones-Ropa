@@ -543,25 +543,42 @@ def install(m):
     return .95;
   }
 
+  // V508: V503/V508 owns wide, read-only operational sheets. The former
+  // single-cell grouped header (colspan=16) was interpreted as ONE column,
+  // causing forced inline width:100% and destruction of its group bands.
+  // The final row carries the actual columns; never run two layout engines.
+  function managedSheet(table){
+    const wrap=table?.parentElement;
+    const headers=table?.tHead?.rows;
+    return !!(matchMedia('(max-width:1024px)').matches &&
+      table?.closest('#appView') &&
+      wrap?.matches('.or448-scroll,.cm-range-table-wrap,.tablewrap,.or356-scroll,.or448-annual-wrap,.scroll') &&
+      wrap.querySelectorAll(':scope > table').length===1 &&
+      headers?.length && headers[headers.length-1].cells.length>=7 &&
+      !table.querySelector('input,select,textarea,button,[contenteditable="true"]'));
+  }
+
   function decorate(table){
-    if(!table || table.closest('.hidden'))return;
-    const headRow=table.tHead?.rows?.[0] || table.querySelector('thead tr');
+    if(!table || table.closest('.hidden') || managedSheet(table))return;
+    const headRows=Array.from(table.tHead?.rows||[]);
+    const headRow=headRows[headRows.length-1] || table.querySelector('thead tr');
     if(!headRow)return;
     const ths=Array.from(headRow.cells).filter(c=>c.tagName==='TH');
     if(!ths.length)return;
 
     table.classList.add('v273-mobile-table');
-    table.style.setProperty('--v273-cols',String(ths.length));
+    const columns=Math.max(ths.length,...headRows.map(row=>Array.from(row.cells).reduce((n,c)=>n+(c.colSpan||1),0)));
+    table.style.setProperty('--v273-cols',String(columns));
     // A 390px phone can read a six-column summary, not a ten-column ledger.
     // Keep desktop/tablet parity but never squeeze currency into broken digits.
     const viewport=window.innerWidth||document.documentElement.clientWidth||1024;
-    const fitLimit=viewport<=360?5:viewport<=700?6:viewport<=900?9:12;
+    const fitLimit=viewport<=360?3:viewport<=700?4:viewport<=900?6:8;
     // Centro Operativo: miniatura fiel de la tabla para evitar cifras partidas.
     // El botón de ampliación permite leer cualquier columna a tamaño completo.
     // Wide operational reports must remain readable, not scaled to a 390px screen.
     // Their scroll container keeps the complete laptop column structure.
     const centerWide=false;
-    const fits=ths.length<=fitLimit;
+    const fits=headRows.length<=1 && columns<=fitLimit;
     table.classList.toggle('v273-fit',fits);
     table.classList.toggle('v273-scroll',!fits && !centerWide);
     table.classList.toggle('v273-zoom',centerWide);
@@ -620,7 +637,7 @@ def install(m):
       th.classList.toggle('v273-left',left);
       th.title=raw;
 
-      if(!interactive){
+      if(!interactive && !th.querySelector('.or-group-band-v442')){
         // With horizontal scrolling there is space for real, readable labels.
         // Old multiline headers are restored if the viewport changes.
         if(!fits){
@@ -756,7 +773,7 @@ def install(m):
       if(hint?.classList.contains('v292-scroll-hint'))hint.remove();
     }
     qa('thead th',table).forEach(th=>{
-      if(th.dataset.v273Original){
+      if(th.dataset.v273Original && !th.classList.contains('or-group-overlay-cell-v442')){
         // Avoid childList churn: setting identical text repeatedly retriggers
         // our observer and can cause a persistent desktop re-render loop.
         if(th.dataset.v273Signature || th.textContent.trim()!==th.dataset.v273Original){
@@ -772,7 +789,17 @@ def install(m):
 
   function scan(){
     const mobileTablet=matchMedia('(max-width:1024px)').matches;
-    qa('table').forEach(table=>mobileTablet?decorate(table):restoreDesktop(table));
+    qa('table').forEach(table=>{
+      if(table.closest('.or510-report-dialog'))return;
+      if(managedSheet(table)){
+        // Restore only state that this legacy module owns. Never rewrite
+        // a grouped header with its original text after V442 added bands.
+        if(table.classList.contains('v273-mobile-table'))restoreDesktop(table);
+        return;
+      }
+      if(mobileTablet)decorate(table);
+      else if(table.classList.contains('v273-mobile-table'))restoreDesktop(table);
+    });
   }
 
   let timer=0;
